@@ -215,49 +215,49 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 
 ## 8. Demo 验收场景
 
-### Demo A：Research 场景闭环（V1.0 P0，核心必过）
+### Demo A：Research 场景闭环（V1.0 P0，核心必过）— ✅ 已完成
 
 > **起步路径统一修正**：从首页 Research 场景卡起步（不再从手动创建 Project/Team 起步），与 M2.5 垂直切片保持一致。
 
-1. **阶段 1（M2.5 单 Agent 切片）**：新用户注册首登（自动置备完成）→ 首页点击 Research 场景卡 → 输入调研主题提交（≤3 步、前置配置=0）→ 单 Agent 执行 → 生成并查看/下载首份 Markdown Artifact，验证三埋点写入 `events` 及配置/执行双快照 SHA-256 校验通过。
-2. **阶段 2（M5 多 Agent 团队完整版）**：用户在 Research 场景卡下选择（或默认使用）多 Agent Research Team（Planner / Researcher / Analyst / Writer / Reviewer）→ Planner 生成 DAG 计划 → Orchestrator 验证并按依赖调度各 Agent → 进入 Human Approval 人工审批 → 批准后交付最终 Markdown 报告 Artifact，且完整执行链通过 SHA-256 完整性校验。
+- [x] **阶段 1（M2.5 单 Agent 切片）**：新用户注册首登（自动置备完成）→ 首页点击 Research 场景卡 → 输入调研主题提交（≤3 步、前置配置=0）→ 单 Agent 执行 → 生成并查看/下载首份 Markdown Artifact，验证三埋点写入 `events` 及配置/执行双快照 SHA-256 校验通过。
+- [x] **阶段 2（M5 多 Agent 团队完整版）**：用户在 Research 场景卡下选择（或默认使用）多 Agent Research Team（Planner / Researcher / Analyst / Writer / Reviewer）→ Planner 生成 DAG 计划 → Orchestrator 验证并按依赖调度各 Agent → 进入 Human Approval 人工审批 → 批准后交付最终 Markdown 报告 Artifact，且完整执行链通过 SHA-256 完整性校验。
 
-### Demo B：Development 只读 Patch 场景（V1.1 P2，非 V1.0 阻塞项）
+### Demo B：Development 只读 Patch 场景（V1.1 P2，非 V1.0 阻塞项）— ⏳ V1.1 待推进
 
-1. 关联只读 Git 仓库地址 → 只读克隆代码到本地隔离工作区；
-2. Planner 拆解任务 → Developer 生成代码变更、Tester 运行测试、Reviewer 审查；
-3. 生成本地 `.patch` / `.diff` Code Patch Artifact 与变更说明；
-4. 进入 Human Approval 人工审批 → 审批通过后由用户自行下载并在本地应用推送。
+- [ ] 1. 关联只读 Git 仓库地址 → 只读克隆代码到本地隔离工作区；
+- [ ] 2. Planner 拆解任务 → Developer 生成代码变更、Tester 运行测试、Reviewer 审查；
+- [ ] 3. 生成本地 `.patch` / `.diff` Code Patch Artifact 与变更说明；
+- [ ] 4. 进入 Human Approval 人工审批 → 审批通过后由用户自行下载并在本地应用推送。
 
-### Demo C：执行引擎异常恢复（V1.0 P0，核心必过）
+### Demo C：执行引擎异常恢复（V1.0 P0，核心必过）— ✅ 已完成
 
-1. 启动包含多步骤与外部/有副作用工具的 Mission；
-2. Worker 执行中途人为强制终止 Worker 进程；
-3. 重启 Worker，验证系统基于 Execution Lease 与持久化状态自动恢复任务；
-4. 检查数据库状态与外部调用记录，确认未重复产生已确认的不可逆副作用。
+- [x] 1. 启动包含多步骤与外部/有副作用工具的 Mission；
+- [x] 2. Worker 执行中途人为强制终止 Worker 进程（Pre-M0 SP-4 实测跨进程强杀恢复 + M4 Lease 过期恢复测试）；
+- [x] 3. 重启 Worker，验证系统基于 Execution Lease 与持久化状态自动恢复任务；
+- [x] 4. 检查数据库状态与外部调用记录，确认未重复产生已确认的不可逆副作用。
 
 ---
 
 ## 9. 核心验收清单（Acceptance Criteria）
 
-| 编号 | 验收要求 | 交付版本 | 优先级 | 备注 |
-|---|---|---|---|---|
-| **AC-01** | A 租户无法读取、修改或关联引用 B 租户的任何资源与文件 | V1.0 | **P0（不可妥协）** | 含 API、Worker 与 Artifact 下载 |
-| **AC-02** | Agent 无权限时无法调用工具，提示词无法绕过 `PolicyEngine` | V1.0 | **P0（不可妥协）** | 含参数与策略负面测试 |
-| **AC-03** | 单 Agent Tool Use Loop 及首页 Quick Ask 正常运行 | V1.0 | P0 | 超时、最大循环与 Token 限制生效 |
-| **AC-04** | Planner 能生成合法 DAG，非法/成环计划被 Orchestrator 拦截 | V1.0 | P0 | 依赖校验全覆盖 |
-| **AC-05** | 至少 3 个 Agent 能够按 DAG 依赖顺序协作完成一项 Mission | V1.0 | P0 | 多 Agent 协作闭环 |
-| **AC-06** | 人工审批能够暂停执行并在批准/驳回后正确流转或恢复 | V1.0 | **P0（不可妥协）** | 含 `WaitingApproval → Completed` |
-| **AC-07** | 修改 Agent/Team/Workflow 配置不影响历史执行；双快照 + Append-Only + SHA-256 校验通过 | V1.0 | **P0（不可妥协）** | 含 DB 触发器拒改与只读巡检校验 |
-| **AC-08** | Worker 崩溃重启后能够自动恢复未完成任务 | V1.0 | **P0（不可妥协）** | 对应 Demo C |
-| **AC-09** | 任务重试不会重复产生已确认的不可逆外部副作用 | V1.0 | P0 | 幂等键 + 调用记录保护 |
-| **AC-10** | 能够准确统计模型 Token/费用，并触发限额保护 | V1.0 | P1 | 整数最小单位计费 |
-| **AC-11** | Artifact 可查看、鉴权下载、追溯来源并校验内容 SHA-256 | V1.0 | P0 | 含租户路径隔离 |
-| **AC-12a** | Research 场景通过验证（M2.5 零配置 ≤3 步首报告 + M5 多 Agent Demo A） | V1.0 | **P0** | V1.0 核心业务闭环 |
-| **AC-12b** | Content 场景通过验证（首页开放 Content 卡） | V1.1 | P1 | 不阻塞 V1.0 发布 |
-| **AC-12c** | Development 只读克隆 → 本地 Patch Artifact 场景通过验证（Demo B） | V1.1 | P2 | 不含远端 PR，不阻塞 V1.0 发布 |
-| **AC-13** | SQLite 与 PostgreSQL 双数据库迁移及核心集成测试全部通过 | V1.0（M3 起） | P0 | 保障混合部署与 PG 演进 |
-| **AC-14** | 凭据接口严禁明文回显，仅返回白名单 DTO 字段 | V1.0 | **P0（不可妥协）** | 防范凭据泄露风险 |
+| 编号 | 验收要求 | 交付版本 | 优先级 | 状态 | 备注 |
+|---|---|---|---|---|---|
+| **AC-01** | A 租户无法读取、修改或关联引用 B 租户的任何资源与文件 | V1.0 | **P0（不可妥协）** | ✅ 已完成 | 含 API、Worker 与 Artifact 下载 |
+| **AC-02** | Agent 无权限时无法调用工具，提示词无法绕过 `PolicyEngine` | V1.0 | **P0（不可妥协）** | ✅ 已完成 | 含参数与策略负面测试 |
+| **AC-03** | 单 Agent Tool Use Loop 及首页 Quick Ask 正常运行 | V1.0 | P0 | ✅ 已完成 | 超时、最大循环与 Token 限制生效 |
+| **AC-04** | Planner 能生成合法 DAG，非法/成环计划被 Orchestrator 拦截 | V1.0 | P0 | ✅ 已完成 | 依赖校验全覆盖 |
+| **AC-05** | 至少 3 个 Agent 能够按 DAG 依赖顺序协作完成一项 Mission | V1.0 | P0 | ✅ 已完成 | 多 Agent 协作闭环（已达 5 Agent） |
+| **AC-06** | 人工审批能够暂停执行并在批准/驳回后正确流转或恢复 | V1.0 | **P0（不可妥协）** | ✅ 已完成 | 含 `WaitingApproval → Completed` |
+| **AC-07** | 修改 Agent/Team/Workflow 配置不影响历史执行；双快照 + Append-Only + SHA-256 校验通过 | V1.0 | **P0（不可妥协）** | ✅ 已完成 | 含 DB 触发器拒改与只读巡检校验 |
+| **AC-08** | Worker 崩溃重启后能够自动恢复未完成任务 | V1.0 | **P0（不可妥协）** | ✅ 已完成 | 对应 Demo C |
+| **AC-09** | 任务重试不会重复产生已确认的不可逆外部副作用 | V1.0 | P0 | ✅ 已完成 | 幂等键 + 调用记录保护 |
+| **AC-10** | 能够准确统计模型 Token/费用，并触发限额保护 | V1.0 | P1 | ✅ 已完成 | 整数最小单位计费 |
+| **AC-11** | Artifact 可查看、鉴权下载、追溯来源并校验内容 SHA-256 | V1.0 | P0 | ✅ 已完成 | 含租户路径隔离 |
+| **AC-12a** | Research 场景通过验证（M2.5 零配置 ≤3 步首报告 + M5 多 Agent Demo A） | V1.0 | **P0** | ✅ 已完成 | V1.0 核心业务闭环 |
+| **AC-12b** | Content 场景通过验证（首页开放 Content 卡） | V1.1 | P1 | ⏳ 待推进 | 不阻塞 V1.0 发布 |
+| **AC-12c** | Development 只读克隆 → 本地 Patch Artifact 场景通过验证（Demo B） | V1.1 | P2 | ⏳ 待推进 | 不含远端 PR，不阻塞 V1.0 发布 |
+| **AC-13** | SQLite 与 PostgreSQL 双数据库迁移及核心集成测试全部通过 | V1.0（M3 起） | P0 | ✅ 已完成 | 保障混合部署与 PG 演进 |
+| **AC-14** | 凭据接口严禁明文回显，仅返回白名单 DTO 字段 | V1.0 | **P0（不可妥协）** | ✅ 已完成 | 防范凭据泄露风险 |
 
 ---
 

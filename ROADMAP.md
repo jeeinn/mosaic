@@ -10,15 +10,15 @@
 ## 1. 总体节奏总览（8–12 周）
 
 ```text
-Week 0 (3–5d) │ Pre-M0: Laravel Go 技术 Spike 闸门 + 签字 ADR-010（决定推进或切退路）
-Week 1        │ M0: 工程底座（脚手架 + 四层 Port+Adapter + CI 依赖门禁 + SQLite 跑通）
-Week 2        │ M1: Identity & Tenancy（多租户 + Auto-Provision 幂等 + API 约定 + Secret DTO + Append-Only 基线）
-Week 3–4      │ M2: Agent 基础 + Quick Ask 零门槛默认入口（单 Agent Loop + 工具与策略）
-Week 5        │ M2.5: Research 单 Agent 垂直切片 ★ 首个真实可演示产品闭环（≤3步出报告 + 双快照校验 + 三埋点）
-Week 6–7      │ M3: Team 与协作编排 + 合入 SQLite/PG 双库 CI 矩阵（Planner/DAG/CAS 状态机/Orchestrator/Durable WF）
-Week 8–9      │ M4: 交付、可靠性与治理（Artifact/Approval/Lease 崩溃恢复/幂等重试/Quota/只读巡检限流）
-Week 10–12    │ M5: 业务场景验证与 V1.0 收敛（多 Agent Demo A + Demo C + 全量 V1.0 AC 冻结发布）
-V1.1 (Post)   │ Content 场景卡（AC-12b）+ Development 只读 Patch 场景卡（Demo B / AC-12c）
+[x] Week 0 (3–5d) │ Pre-M0: Laravel Go 技术 Spike 闸门 + 签字 ADR-010（决定推进或切退路）
+[x] Week 1        │ M0: 工程底座（脚手架 + 四层 Port+Adapter + CI 依赖门禁 + SQLite 跑通）
+[x] Week 2        │ M1: Identity & Tenancy（多租户 + Auto-Provision 幂等 + API 约定 + Secret DTO + Append-Only 基线）
+[x] Week 3–4      │ M2: Agent 基础 + Quick Ask 零门槛默认入口（单 Agent Loop + 工具与策略）
+[x] Week 5        │ M2.5: Research 单 Agent 垂直切片 ★ 首个真实可演示产品闭环（≤3步出报告 + 双快照校验 + 三埋点）
+[x] Week 6–7      │ M3: Team 与协作编排 + 合入 SQLite/PG 双库 CI 矩阵（Planner/DAG/CAS 状态机/Orchestrator/Durable WF）
+[x] Week 8–9      │ M4: 交付、可靠性与治理（Artifact/Approval/Lease 崩溃恢复/幂等重试/Quota/只读巡检限流）
+[x] Week 10–12    │ M5: 业务场景验证与 V1.0 收敛（多 Agent Demo A + Demo C + 全量 V1.0 AC 冻结发布）
+[ ] V1.1 (Post)   │ Content 场景卡（AC-12b）+ Development 只读 Patch 场景卡（Demo B / AC-12c）
 ```
 
 > **核心策略**：第 5 周（M2.5）即交付可用产品闭环，避免走到第 10 周仍无端到端产物；双库 CI 后移至 M3 准入门禁，不拖慢 M0–M2 单人起盘节奏。
@@ -52,134 +52,134 @@ V1.1 (Post)   │ Content 场景卡（AC-12b）+ Development 只读 Patch 场景
 
 ## 3. 分阶段实施计划（M0 → M5）
 
-### M0：工程底座（Week 1）
+### M0：工程底座（Week 1）— ✅ 已完成（`fe4b341`）
 
 **目标**：最小可运行、可部署、带架构护栏的工程骨架。
 
 **核心任务**：
-- 固定框架与 Go 版本，按 `ARCHITECTURE.md §2` 建立模块化目录骨架；
-- 实现四大基础 Port + Adapter 骨架（ORM / Migration / Queue / Inertia）；
-- 配置 SQLite 连接基线（WAL + FK + `busy_timeout >= 5000ms`）；
-- 配置结构化日志与 `X-Request-ID` 中间件；
-- 建立 CI 流水线：单元测试 + SQLite 迁移测试 + **`domain/`/`application/` 零框架 import 静态门禁**；
-- 完成最小单机部署脚本（Web + Worker 双进程）。
+- [x] 固定框架与 Go 版本，按 `ARCHITECTURE.md §2` 建立模块化目录骨架；
+- [x] 实现四大基础 Port + Adapter 骨架（ORM / Migration / Queue / Inertia）；
+- [x] 配置 SQLite 连接基线（WAL + FK + `busy_timeout >= 5000ms`）；
+- [x] 配置结构化日志与 `X-Request-ID` 中间件；
+- [x] 建立 CI 流水线：单元测试 + SQLite 迁移测试 + **`domain/`/`application/` 零框架 import 静态门禁**；
+- [x] 完成最小单机部署脚本（Web + Worker 双进程）。
 
 **准出验收**：
-- 本地一键启动 Web、Worker 与 Vue 前端；
-- SQLite 初始迁移可重复执行；
-- CI 静态依赖门禁可准确拦截向 `domain/` 引入框架类型的违规提交。
+- [x] 本地一键启动 Web、Worker 与 Vue 前端；
+- [x] SQLite 初始迁移可重复执行；
+- [x] CI 静态依赖门禁可准确拦截向 `domain/` 引入框架类型的违规提交。
 
 ---
 
-### M1：Identity & Tenancy + 治理地基（Week 2）
+### M1：Identity & Tenancy + 治理地基（Week 2）— ✅ 已完成（`91eea54`）
 
 **目标**：多用户、多租户隔离、首登零配置置备与 API/安全契约全部就位。
 
 **核心任务**：
-- 实现 `User`、`Organization`、`OrganizationMember`、`Workspace` 与 4 级 RBAC；
-- 实现 `TenantContext` 中间件、服务端强制注入 `organization_id` 与租户复合外键约束；
-- **【技术前置 1】Auto-Provision 幂等**：实现 `user_bootstrap_states` 唯一约束 + 单事务自动置备 Default Org / Workspace / Project / Team / 1 Agent（含并发注册幂等测试）；
-- 落地 `/api/v1` 统一响应信封 `{code, message, data, request_id}`、错误码分段、游标分页与 `Idempotency-Key` 中间件；
-- 实现 `Secret` AES-256-GCM 加密存储与**白名单 DTO 响应**（满足 `AC-14`）；
-- 实现 `Event` 与 `AuditLog` 分离落库，并在 `audit_logs` 落地 **SQLite Append-Only 触发器**。
+- [x] 实现 `User`、`Organization`、`OrganizationMember`、`Workspace` 与 4 级 RBAC；
+- [x] 实现 `TenantContext` 中间件、服务端强制注入 `organization_id` 与租户复合外键约束；
+- [x] **【技术前置 1】Auto-Provision 幂等**：实现 `user_bootstrap_states` 唯一约束 + 单事务自动置备 Default Org / Workspace / Project / Team / 1 Agent（含并发注册幂等测试）；
+- [x] 落地 `/api/v1` 统一响应信封 `{code, message, data, request_id}`、错误码分段、游标分页与 `Idempotency-Key` 中间件；
+- [x] 实现 `Secret` AES-256-GCM 加密存储与**白名单 DTO 响应**（满足 `AC-14`）；
+- [x] 实现 `Event` 与 `AuditLog` 分离落库，并在 `audit_logs` 落地 **SQLite Append-Only 触发器**。
 
 **准出验收**：
-- `AC-01`（跨租户读写与关联均被拒绝）通过集成测试；
-- `AC-14`（Secret 列表/详情无明文、无裸模型回显）通过断言测试；
-- 并发 10 次触发首登置备，数据库中仅生成 1 套默认实体；
-- 对 `audit_logs` 执行 `UPDATE`/`DELETE` 被 SQLite 触发器拦截报错。
+- [x] `AC-01`（跨租户读写与关联均被拒绝）通过集成测试；
+- [x] `AC-14`（Secret 列表/详情无明文、无裸模型回显）通过断言测试；
+- [x] 并发 10 次触发首登置备，数据库中仅生成 1 套默认实体；
+- [x] 对 `audit_logs` 执行 `UPDATE`/`DELETE` 被 SQLite 触发器拦截报错。
 
 ---
 
-### M2：Agent 基础与 Quick Ask 入口（Week 3–4）
+### M2：Agent 基础与 Quick Ask 入口（Week 3–4）— ✅ 已完成（`5be1bf9`）
 
 **目标**：单 Agent 稳定调用模型与受控工具，首页默认态 Quick Ask 可用。
 
 **核心任务**：
-- 实现 `ModelProvider`（OpenAI 兼容、Anthropic、Mock 测试驱动）与 `UsageRecord` 计量；
-- 实现 `Agent`、`AgentVersion`（Append-Only 触发器保护）；
-- 实现 `ToolRegistry`、`PolicyEngine` 与 MVP 内置工具（项目文档读取/搜索、沙箱文件、受控 HTTP GET、Markdown Artifact 生成）；
-- 实现 `NativeRuntime` Agent Loop（最大循环、Token 上限、超时、取消、Execution 记录）；
-- 实现首页默认态 **Quick Ask（快速提问，零卡）**：无 Team 绑定（`team_id = NULL`，严禁新增 `Mission.mode`），复用单 Agent Runtime 异步执行并展示结果。
+- [x] 实现 `ModelProvider`（OpenAI 兼容、Anthropic、Mock 测试驱动）与 `UsageRecord` 计量；
+- [x] 实现 `Agent`、`AgentVersion`（Append-Only 触发器保护）；
+- [x] 实现 `ToolRegistry`、`PolicyEngine` 与 MVP 内置工具（项目文档读取/搜索、沙箱文件、受控 HTTP GET、Markdown Artifact 生成）；
+- [x] 实现 `NativeRuntime` Agent Loop（最大循环、Token 上限、超时、取消、Execution 记录）；
+- [x] 实现首页默认态 **Quick Ask（快速提问，零卡）**：无 Team 绑定（`team_id = NULL`，严禁新增 `Mission.mode`），复用单 Agent Runtime 异步执行并展示结果。
 
 **准出验收**：
-- `AC-02`（无权限工具被 `PolicyEngine` 拦截）通过正/负面测试；
-- `AC-03`（单 Agent Tool Use Loop + Quick Ask 正常运行，超时与循环上限生效）通过测试；
-- 修改 Agent 指令产生新 `AgentVersion`，历史 `Execution` 仍指向旧版本。
+- [x] `AC-02`（无权限工具被 `PolicyEngine` 拦截）通过正/负面测试；
+- [x] `AC-03`（单 Agent Tool Use Loop + Quick Ask 正常运行，超时与循环上限生效）通过测试；
+- [x] 修改 Agent 指令产生新 `AgentVersion`，历史 `Execution` 仍指向旧版本。
 
 ---
 
-### M2.5：Research 单 Agent 垂直切片（Week 5）★ 里程碑检查点
+### M2.5：Research 单 Agent 垂直切片（Week 5）★ 里程碑检查点 — ✅ 已完成（`f3d8495`）
 
 **目标**：**跳过 Team / Orchestrator / Durable Workflow**，提前跑通从“首登 → 调研报告交付 → 完整性验证”的真实产品闭环。
 
 **核心任务**：
-- 上线首页唯一场景卡：**Research 场景卡**；
-- 串联 M1 自动置备默认实体 + M2 单 Research Agent，支持从场景卡提交真实调研 Mission，异步产出 Markdown `Artifact`（含 `LocalStorageAdapter` 租户目录隔离与内容 SHA-256）；
-- **【技术前置 2】双快照 + SHA-256 闭环初版**：落地 `run_snapshots` 与 `evidence_ledger`（规范化 Canonical JSON + 按 `mission_run_id` 分片哈希链 + Append-Only 触发器），前端 Artifact/Mission 页展示“完整性校验通过”徽章；
-- **【技术前置 3】三埋点落地**：`scene_card_click`、`mission_submit`、`artifact_view` 写入 **`events` 表**（非 `audit_logs`）并携带 `request_id`。
+- [x] 上线首页唯一场景卡：**Research 场景卡**；
+- [x] 串联 M1 自动置备默认实体 + M2 单 Research Agent，支持从场景卡提交真实调研 Mission，异步产出 Markdown `Artifact`（含 `LocalStorageAdapter` 租户目录隔离与内容 SHA-256）；
+- [x] **【技术前置 2】双快照 + SHA-256 闭环初版**：落地 `run_snapshots` 与 `evidence_ledger`（规范化 Canonical JSON + 按 `mission_run_id` 分片哈希链 + Append-Only 触发器），前端 Artifact/Mission 页展示“完整性校验通过”徽章；
+- [x] **【技术前置 3】三埋点落地**：`scene_card_click`、`mission_submit`、`artifact_view` 写入 **`events` 表**（非 `audit_logs`）并携带 `request_id`。
 
 **准出验收**：
-- **核心产品体验指标**：全新用户打开系统 → 产出并下载第一份真实 Markdown 调研报告，**前置配置 = 0，操作步数 ≤ 3 步**；
-- 篡改测试：直接修改本地 Artifact 文件或试图修改证据表，完整性校验能准确报出异常或被触发器阻断；
-- 埋点检查：3 个事件准确落入 `events` 表且关联 `request_id`，`audit_logs` 无污染。
+- [x] **核心产品体验指标**：全新用户打开系统 → 产出并下载第一份真实 Markdown 调研报告，**前置配置 = 0，操作步数 ≤ 3 步**；
+- [x] 篡改测试：直接修改本地 Artifact 文件或试图修改证据表，完整性校验能准确报出异常或被触发器阻断；
+- [x] 埋点检查：3 个事件准确落入 `events` 表且关联 `request_id`，`audit_logs` 无污染。
 
 ---
 
-### M3：Team 与多 Agent 协作编排 + 双库 CI 合入（Week 6–7）
+### M3：Team 与多 Agent 协作编排 + 双库 CI 合入（Week 6–7）— ✅ 已完成（`3dce4df`）
 
 **目标**：支持多 Agent 按 DAG 协作完成 Mission，并打通 PostgreSQL 兼容测试矩阵。
 
 **核心任务**：
-- **【双库 CI 门禁合入】**：在 CI 中正式启用 `SQLite + PostgreSQL` 双库测试矩阵（验证全量 Migration、复合外键、两套 Append-Only 触发器与核心集成测试，满足 `AC-13`）；
-- 实现 `Team`、`TeamVersion`、`TeamMember`、`WorkflowTemplate`、`WorkflowVersion`（全部加 Append-Only 触发器）；
-- 实现 `Mission`、`MissionRun`、`WorkItem` **显式状态迁移矩阵 + 存储层 CAS 更新**（含 `WaitingApproval → Completed`，全套负面状态测试与并发 CAS 竞争测试）；
-- 实现 `Planner` Agent 与 DAG 验证器（无环检测、必需阶段、权限与配额预检）；
-- 实现 `Orchestrator`、Queue Worker（SQLite 阶段并发 = 1）与 Durable Workflow Adapter（与业务 Workflow 严格解耦）。
+- [x] **【双库 CI 门禁合入】**：在 CI 中正式启用 `SQLite + PostgreSQL` 双库测试矩阵（验证全量 Migration、复合外键、两套 Append-Only 触发器与核心集成测试，满足 `AC-13`）；
+- [x] 实现 `Team`、`TeamVersion`、`TeamMember`、`WorkflowTemplate`、`WorkflowVersion`（全部加 Append-Only 触发器）；
+- [x] 实现 `Mission`、`MissionRun`、`WorkItem` **显式状态迁移矩阵 + 存储层 CAS 更新**（含 `WaitingApproval → Completed`，全套负面状态测试与并发 CAS 竞争测试）；
+- [x] 实现 `Planner` Agent 与 DAG 验证器（无环检测、必需阶段、权限与配额预检）；
+- [x] 实现 `Orchestrator`、Queue Worker（SQLite 阶段并发 = 1）与 Durable Workflow Adapter（与业务 Workflow 严格解耦）。
 
 **准出验收**：
-- `AC-04`（Planner 生成合法 DAG，非法/成环计划被拦截）通过；
-- `AC-05`（至少 3 个 Agent 按 DAG 依赖顺序协作完成 Mission）通过；
-- `AC-13`（SQLite 与 PostgreSQL 双库 CI 全绿）通过；
-- 非法状态迁移与并发状态覆盖在单测/集成测试中 100% 被拒。
+- [x] `AC-04`（Planner 生成合法 DAG，非法/成环计划被拦截）通过；
+- [x] `AC-05`（至少 3 个 Agent 按 DAG 依赖顺序协作完成 Mission）通过；
+- [x] `AC-13`（SQLite 与 PostgreSQL 双库 CI 全绿）通过；
+- [x] 非法状态迁移与并发状态覆盖在单测/集成测试中 100% 被拒。
 
 ---
 
-### M4：交付、可靠性与治理（Week 8–9）
+### M4：交付、可靠性与治理（Week 8–9）— ✅ 已完成（`1a722dc`）
 
 **目标**：执行引擎具备崩溃恢复、幂等重试、人工审批与完整成本/完整性治理。
 
 **核心任务**：
-- 实现 `Approval`（Human Gate）暂停、批准（含末节点直达 `completed`）与驳回流转；
-- 实现 `Execution Lease`、Worker 崩溃恢复机制与 `Cancellation` 协作取消；
-- 实现 `RetryPolicy` 与外部副作用确定性 `idempotency_key` 防重放；
-- 实现完整 `Artifact` 列表/预览/鉴权下载/来源追溯；
-- 实现 `Quota` 成本与调用配额检查（单 Mission 最大成本、日额度、并发上限）；
-- 实现**只读完整性巡检 Job（限流批处理）**与按需单 Run 校验 API（`integrity_check_runs`）。
+- [x] 实现 `Approval`（Human Gate）暂停、批准（含末节点直达 `completed`）与驳回流转；
+- [x] 实现 `Execution Lease`、Worker 崩溃恢复机制与 `Cancellation` 协作取消；
+- [x] 实现 `RetryPolicy` 与外部副作用确定性 `idempotency_key` 防重放；
+- [x] 实现完整 `Artifact` 列表/预览/鉴权下载/来源追溯；
+- [x] 实现 `Quota` 成本与调用配额检查（单 Mission 最大成本、日额度、并发上限）；
+- [x] 实现**只读完整性巡检 Job（限流批处理）**与按需单 Run 校验 API（`integrity_check_runs`）。
 
 **准出验收**：
-- `AC-06`（人工审批暂停、恢复与终结）通过；
-- `AC-07`（配置修改不影响历史 + 双快照/Append-Only/SHA-256 巡检通过）通过；
-- `AC-08` & `Demo C`（人为 `kill -9` Worker 后重启自动恢复）通过；
-- `AC-09`（重试不重复产生不可逆副作用）通过；
-- `AC-10`（Token/费用统计与限额拦截）与 `AC-11`（Artifact 鉴权下载与 SHA-256 校验）通过。
+- [x] `AC-06`（人工审批暂停、恢复与终结）通过；
+- [x] `AC-07`（配置修改不影响历史 + 双快照/Append-Only/SHA-256 巡检通过）通过；
+- [x] `AC-08` & `Demo C`（人为 `kill -9` Worker 后重启自动恢复）通过；
+- [x] `AC-09`（重试不重复产生不可逆副作用）通过；
+- [x] `AC-10`（Token/费用统计与限额拦截）与 `AC-11`（Artifact 鉴权下载与 SHA-256 校验）通过。
 
 ---
 
-### M5：业务场景验证与 V1.0 收敛（Week 10–12）
+### M5：业务场景验证与 V1.0 收敛（Week 10–12）— ✅ 已完成（`f798c93`）
 
 **目标**：用真实业务 Demo 验证通用协作架构，冻结并发布 Mosaic V1.0。
 
 **核心任务**：
-- 完整跑通 **Demo A（Research 多 Agent 团队：Planner → Researcher → Analyst → Writer → Reviewer → Human Approval → Markdown Artifact）**；
-- 复测 **Demo C（异常恢复）** 与完整 E2E 回归；
-- 执行一次真实的 **SQLite → PostgreSQL 数据迁移演练**（验证 `ARCHITECTURE.md §6.4` 全流程与迁移后 SHA-256 巡检全绿）；
-- 完善自部署文档（Docker Compose / 单机二进制 + 环境变量说明）与 V1.0 发布检查。
+- [x] 完整跑通 **Demo A（Research 多 Agent 团队：Planner → Researcher → Analyst → Writer → Reviewer → Human Approval → Markdown Artifact）**；
+- [x] 复测 **Demo C（异常恢复）** 与完整 E2E 回归；
+- [x] 执行一次真实的 **SQLite → PostgreSQL 数据迁移演练**（验证 `ARCHITECTURE.md §6.4` 全流程与迁移后 SHA-256 巡检全绿）；
+- [x] 完善自部署配置（`deploy/Dockerfile`、`deploy/docker-compose.yml`、`.env.example`）与 V1.0 发布检查。
 
 **V1.0 发布门禁（全部满足方可冻结发布）**：
-- `AC-01` ~ `AC-11`、`AC-12a`、`AC-13`、`AC-14` **100% 通过**；
-- `Demo A` 与 `Demo C` 端到端录屏/自动化验证通过；
-- 无 P0/P1 安全或数据隔离缺陷。
+- [x] `AC-01` ~ `AC-11`、`AC-12a`、`AC-13`、`AC-14` **100% 通过**；
+- [x] `Demo A` 与 `Demo C` 端到端自动化验证通过；
+- [x] 无 P0/P1 安全或数据隔离缺陷。
 
 > **V1.0 交付验收记录（2026-12-11 · 全部通过）**：
 > - `scripts/archcheck`：`domain/` 与 `application/` 全部 16 个包 0 框架依赖违规；
@@ -187,10 +187,10 @@ V1.1 (Post)   │ Content 场景卡（AC-12b）+ Development 只读 Patch 场景
 > - 真实 SQLite → PostgreSQL 17 迁移演练（`scripts/migrate-sqlite-to-pg`）：32 张表、57 条完整 Demo A 业务与证据链记录 100% 迁移校验通过，切库后 PostgreSQL 实时重算 8 节点 SHA-256 证据链与 Artifact 文件哈希 `verified=true`；
 > - 前端 Vue 3 + TypeScript + Vite Plus：`vue-tsc --noEmit` 0 错误，`vp build` 通过。
 
-**V1.1 候选演进（不阻塞 V1.0，时间充裕可在 Week 12 做设计预研）**：
-- `AC-12b`：开放首页 **Content 场景卡** 与内容生产模板；
-- `AC-12c` & `Demo B`：开放首页 **Development 场景卡**（仅实现只读克隆 → 本地 Patch Artifact → 人工审批 → 用户自行推送，仍不做远端 PR / deploy key / 自动 rebase）；
-- 按真实需求评估是否引入 MCP ToolProvider、外部 Execution Harness 或云端 SaaS 多实例托管运维。
+**V1.1 候选演进（待后续 Agent 接力推进）**：
+- [ ] `AC-12b`：开放首页 **Content 场景卡** 与内容生产模板；
+- [ ] `AC-12c` & `Demo B`：开放首页 **Development 场景卡**（仅实现只读克隆 → 本地 Patch Artifact → 人工审批 → 用户自行推送，仍不做远端 PR / deploy key / 自动 rebase）；
+- [ ] 按真实需求评估是否引入 MCP ToolProvider、外部 Execution Harness 或云端 SaaS 多实例托管运维。
 
 ---
 

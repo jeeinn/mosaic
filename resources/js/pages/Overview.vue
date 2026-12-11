@@ -98,7 +98,19 @@ interface IntegrityCheckSummary {
     checked_runs: number;
     verified_runs: number;
     tampered_runs: number;
+    issues_json?: string;
     created_at: string;
+}
+
+interface ModelProviderSummary {
+    id: string;
+    name: string;
+    provider_type: string;
+    base_url?: string;
+    default_model: string;
+    secret_id?: string;
+    is_default: boolean;
+    status: string;
 }
 
 const props = defineProps<{
@@ -129,11 +141,18 @@ const decidingApproval = ref(false);
 const allArtifacts = ref<ArtifactSummary[]>([]);
 const previewArtifact = ref<{ artifact: ArtifactSummary; content: string } | null>(null);
 
-// 设置（凭据白名单、巡检）
+// 设置（凭据白名单、模型提供商、巡检）
 const secrets = ref<SecretSummary[]>([]);
 const secretName = ref('');
 const secretProvider = ref('openai');
 const secretValue = ref('');
+const providers = ref<ModelProviderSummary[]>([]);
+const providerName = ref('');
+const providerType = ref('openai');
+const providerBaseURL = ref('');
+const providerModel = ref('gpt-4o-mini');
+const providerSecretID = ref('');
+const providerIsDefault = ref(true);
 const integrityRuns = ref<IntegrityCheckSummary[]>([]);
 const inspecting = ref(false);
 
@@ -157,11 +176,57 @@ async function loadArtifacts() {
 
 async function loadSettings() {
     if (!props.user) return;
-    const [secRes, chkRes] = await Promise.all([fetch('/api/v1/secrets'), fetch('/api/v1/integrity-checks')]);
+    const [secRes, provRes, chkRes] = await Promise.all([
+        fetch('/api/v1/secrets'),
+        fetch('/api/v1/model-providers'),
+        fetch('/api/v1/integrity-checks'),
+    ]);
     const secJson = (await secRes.json()) as { code: number; data?: { items: SecretSummary[] } };
-    if (secJson.code === 0 && secJson.data) secrets.value = secJson.data.items;
+    if (secJson.code === 0 && secJson.data) {
+        secrets.value = secJson.data.items;
+        if (!providerSecretID.value && secrets.value.length > 0) {
+            providerSecretID.value = secrets.value[0].secret_id;
+        }
+    }
+    const provJson = (await provRes.json()) as { code: number; data?: { items: ModelProviderSummary[] } };
+    if (provJson.code === 0 && provJson.data) providers.value = provJson.data.items;
     const chkJson = (await chkRes.json()) as { code: number; data?: { items: IntegrityCheckSummary[] } };
     if (chkJson.code === 0 && chkJson.data) integrityRuns.value = chkJson.data.items;
+}
+
+function parseIssues(raw?: string): Array<{ mission_run_id: string; issues: string[] }> {
+    if (!raw) return [];
+    try {
+        const parsed = JSON.parse(raw) as Array<{ mission_run_id: string; issues: string[] }>;
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+}
+
+async function createProvider() {
+    if (!providerName.value.trim() || !providerModel.value.trim()) return;
+    errorMsg.value = '';
+    const res = await fetch('/api/v1/model-providers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            name: providerName.value,
+            provider_type: providerType.value,
+            base_url: providerBaseURL.value,
+            default_model: providerModel.value,
+            secret_id: providerType.value === 'mock' ? '' : providerSecretID.value,
+            is_default: providerIsDefault.value,
+        }),
+    });
+    const json = (await res.json()) as { code: number; message: string };
+    if (json.code === 0) {
+        providerName.value = '';
+        providerBaseURL.value = '';
+        await loadSettings();
+    } else {
+        errorMsg.value = json.message;
+    }
 }
 
 function switchTab(tab: TabKey) {
@@ -674,9 +739,12 @@ onMounted(() => {
         <!-- TAB 3: 设置与完整性巡检 -->
         <section v-if="activeTab === 'settings'" class="space-y-5">
             <div class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
-                <h2 class="text-sm font-semibold text-zinc-900">模型凭据（Secret 白名单脱敏）</h2>
+                <h2 class="text-sm font-semibold text-zinc-900">1. 模型凭据（Secret 白名单脱敏）</h2>
+                <p class="mt-1 text-xs text-zinc-500">
+                    凭据仅加密存库，对外只返回掩码预览；保存后请在下方绑定为默认模型提供商（官方 OpenAI / Anthropic 可不填自定义端点）。
+                </p>
                 <form class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-4" @submit.prevent="createSecret">
-                    <input v-model="secretName" placeholder="名称（如 openai-main）" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                    <input v-model="secretName" placeholder="凭据名称（如 openai-key）" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
                     <select v-model="secretProvider" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
                         <option value="openai">OpenAI 兼容</option>
                         <option value="anthropic">Anthropic</option>
@@ -693,10 +761,54 @@ onMounted(() => {
             </div>
 
             <div class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+                <h2 class="text-sm font-semibold text-zinc-900">2. 模型提供商与端点（ModelProvider）</h2>
+                <p class="mt-1 text-xs text-zinc-500">
+                    官方端点可留空 Base URL（OpenAI 默认 <code class="font-mono">https://api.openai.com/v1</code>，Anthropic 默认 <code class="font-mono">https://api.anthropic.com</code>）；接入 DeepSeek / OpenRouter / 私有网关时填写自定义 Base URL。
+                </p>
+                <form class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2" @submit.prevent="createProvider">
+                    <input v-model="providerName" placeholder="提供商名称（如 openai-prod）" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                    <select v-model="providerType" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                        <option value="openai">OpenAI 兼容</option>
+                        <option value="anthropic">Anthropic</option>
+                        <option value="mock">内置 Mock（本地演示）</option>
+                    </select>
+                    <input v-model="providerBaseURL" placeholder="Base URL（可选，留空用官方端点）" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                    <input v-model="providerModel" placeholder="默认模型（如 gpt-4o-mini / deepseek-chat）" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                    <select
+                        v-if="providerType !== 'mock'"
+                        v-model="providerSecretID"
+                        class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
+                    >
+                        <option value="" disabled>选择上方已保存的 Secret</option>
+                        <option v-for="sec in secrets" :key="sec.secret_id" :value="sec.secret_id">
+                            {{ sec.name }} ({{ sec.masked_preview }})
+                        </option>
+                    </select>
+                    <div class="flex items-center justify-between gap-2">
+                        <label class="flex items-center gap-1.5 text-xs text-zinc-600">
+                            <input v-model="providerIsDefault" type="checkbox" />
+                            设为组织默认
+                        </label>
+                        <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white">保存提供商</button>
+                    </div>
+                </form>
+                <p v-if="errorMsg" class="mt-2 text-xs text-red-600">{{ errorMsg }}</p>
+                <ul v-if="providers.length > 0" class="mt-3 space-y-1.5 text-xs">
+                    <li v-for="p in providers" :key="p.id" class="flex flex-wrap items-center justify-between gap-2 rounded bg-zinc-50 px-3 py-2">
+                        <span>
+                            <strong>{{ p.name }}</strong> ({{ p.provider_type }} · {{ p.default_model }})
+                            <span v-if="p.is_default" class="ml-1 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] text-emerald-800">默认</span>
+                        </span>
+                        <span class="font-mono text-[11px] text-zinc-500">{{ p.base_url || '官方默认端点' }}</span>
+                    </li>
+                </ul>
+            </div>
+
+            <div class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
                 <div class="flex items-center justify-between">
                     <div>
-                        <h2 class="text-sm font-semibold text-zinc-900">只读完整性巡检（SHA-256 证据链）</h2>
-                        <p class="mt-0.5 text-xs text-zinc-500">限流批处理扫描组织内全部 MissionRun 与磁盘 Artifact 哈希一致性。</p>
+                        <h2 class="text-sm font-semibold text-zinc-900">3. 只读完整性巡检（真实 SHA-256 证据链校验）</h2>
+                        <p class="mt-0.5 text-xs text-zinc-500">限流批处理逐条重算数据库证据链与磁盘 Artifact 文件的真实 SHA-256。</p>
                     </div>
                     <button
                         type="button"
@@ -707,10 +819,19 @@ onMounted(() => {
                         {{ inspecting ? '巡检中...' : '立即执行巡检' }}
                     </button>
                 </div>
-                <ul v-if="integrityRuns.length > 0" class="mt-3 space-y-1.5 text-xs">
-                    <li v-for="chk in integrityRuns" :key="chk.id" class="flex items-center justify-between rounded bg-zinc-50 px-3 py-2 font-mono">
-                        <span>{{ chk.status }} · 已查 {{ chk.checked_runs }} / 通过 {{ chk.verified_runs }} / 篡改 {{ chk.tampered_runs }}</span>
-                        <span class="text-zinc-400">{{ chk.id }}</span>
+                <ul v-if="integrityRuns.length > 0" class="mt-3 space-y-2 text-xs">
+                    <li v-for="chk in integrityRuns" :key="chk.id" class="rounded bg-zinc-50 px-3 py-2">
+                        <div class="flex items-center justify-between font-mono">
+                            <span :class="chk.tampered_runs > 0 ? 'text-amber-700' : 'text-emerald-700'">
+                                {{ chk.status }} · 已查 {{ chk.checked_runs }} / 通过 {{ chk.verified_runs }} / 异常 {{ chk.tampered_runs }}
+                            </span>
+                            <span class="text-zinc-400">{{ chk.id }}</span>
+                        </div>
+                        <ul v-if="parseIssues(chk.issues_json).length > 0" class="mt-1.5 space-y-1 border-t border-zinc-200 pt-1.5 font-mono text-[11px] text-amber-800">
+                            <li v-for="item in parseIssues(chk.issues_json)" :key="item.mission_run_id">
+                                {{ item.mission_run_id }}: {{ item.issues.join('; ') }}
+                            </li>
+                        </ul>
                     </li>
                 </ul>
             </div>
