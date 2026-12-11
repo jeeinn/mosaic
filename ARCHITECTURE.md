@@ -176,7 +176,7 @@ ExecutionLoop (护栏检查：循环次数/Token/超时/取消)
 
 所有内置工具必须显式声明：`name`、`description`、`input_schema`、`required_permission`、`timeout`、`has_side_effect`、`requires_approval`。
 - 项目文档读取与搜索（只读）
-- 项目受控工作区文件读/写（租户与项目目录沙箱）
+- 项目受控工作区文件读（`project.file.read`，路径限制在当前租户与项目的 `files/` 目录；不做任意写）
 - 受控 HTTP GET 检索（带 SSRF 内网地址阻断与超时限制）
 - Markdown Artifact 创建工具（自动计算内容 SHA-256 并登记）
 

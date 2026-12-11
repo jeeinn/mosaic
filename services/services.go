@@ -66,6 +66,7 @@ func (b builtinToolBuilder) BuildForRun(workspaceID, projectID, missionRunID, ex
 	return []domrt.Tool{
 		tools.ProjectDocumentsSearchTool{ProjectID: projectID, Docs: b.docs},
 		tools.ProjectDocumentsReadTool{Docs: b.docs},
+		tools.ProjectFileReadTool{WorkspaceID: workspaceID, ProjectID: projectID, Storage: b.storage},
 		tools.HTTPGetTool{},
 		tools.IdempotentToolWrapper{
 			Inner:        mdTool,

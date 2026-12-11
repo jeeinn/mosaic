@@ -142,6 +142,23 @@ const developmentTopic = ref('');
 const developmentRepo = ref('');
 const developmentSubmitting = ref(false);
 
+interface ProjectSummary {
+    id: string;
+    name: string;
+    kind: string;
+}
+interface ProjectDocument {
+    id: string;
+    title: string;
+    content: string;
+}
+const projects = ref<ProjectSummary[]>([]);
+const documentProjectID = ref('');
+const documents = ref<ProjectDocument[]>([]);
+const docTitle = ref('');
+const docContent = ref('');
+const docSaving = ref(false);
+
 // 人工审批
 const approvalNote = ref('');
 const decidingApproval = ref(false);
@@ -165,12 +182,93 @@ const providerIsDefault = ref(true);
 const integrityRuns = ref<IntegrityCheckSummary[]>([]);
 const inspecting = ref(false);
 
+interface MemberRow {
+    id: string;
+    user_id: string;
+    role: string;
+}
+interface QuotaRow {
+    max_mission_cost_micro_usd: number;
+    daily_model_calls: number;
+    max_concurrent_missions: number;
+}
+interface AuditRow {
+    id: string;
+    action: string;
+    target_type: string;
+    result: string;
+}
+interface AgentRow {
+    id: string;
+    name: string;
+    description: string;
+}
+interface TeamRow {
+    id: string;
+    name: string;
+    description: string;
+}
+const members = ref<MemberRow[]>([]);
+const quota = ref<QuotaRow | null>(null);
+const auditLogs = ref<AuditRow[]>([]);
+const agents = ref<AgentRow[]>([]);
+const teams = ref<TeamRow[]>([]);
+
 async function loadInitial() {
     if (!props.user) return;
     const res = await fetch('/api/v1/organizations');
     const json = (await res.json()) as { code: number; data?: { items: Organization[] } };
     if (json.code === 0 && json.data) {
         orgs.value = json.data.items;
+    }
+    await loadProjects();
+}
+
+async function loadProjects() {
+    const res = await fetch('/api/v1/projects');
+    const json = (await res.json()) as { code: number; data?: { items: ProjectSummary[] } };
+    if (json.code !== 0 || !json.data) return;
+    projects.value = json.data.items;
+    const research = json.data.items.find((p) => p.kind === 'research') ?? json.data.items[0];
+    if (research && !documentProjectID.value) {
+        documentProjectID.value = research.id;
+    }
+    await loadDocuments();
+}
+
+async function loadDocuments() {
+    if (!documentProjectID.value) return;
+    const res = await fetch(`/api/v1/documents?project_id=${encodeURIComponent(documentProjectID.value)}&q=`);
+    const json = (await res.json()) as { code: number; data?: { items: ProjectDocument[] } };
+    if (json.code === 0 && json.data) {
+        documents.value = json.data.items;
+    }
+}
+
+async function saveDocument() {
+    if (!documentProjectID.value || !docTitle.value.trim()) return;
+    docSaving.value = true;
+    errorMsg.value = '';
+    try {
+        const res = await fetch('/api/v1/documents', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                project_id: documentProjectID.value,
+                title: docTitle.value,
+                content: docContent.value,
+            }),
+        });
+        const json = (await res.json()) as { code: number; message: string };
+        if (json.code !== 0) {
+            errorMsg.value = json.message || '资料保存失败';
+            return;
+        }
+        docTitle.value = '';
+        docContent.value = '';
+        await loadDocuments();
+    } finally {
+        docSaving.value = false;
     }
 }
 
@@ -185,10 +283,15 @@ async function loadArtifacts() {
 
 async function loadSettings() {
     if (!props.user) return;
-    const [secRes, provRes, chkRes] = await Promise.all([
+    const [secRes, provRes, chkRes, memRes, quotaRes, auditRes, agentRes, teamRes] = await Promise.all([
         fetch('/api/v1/secrets'),
         fetch('/api/v1/model-providers'),
         fetch('/api/v1/integrity-checks'),
+        fetch('/api/v1/members'),
+        fetch('/api/v1/quotas'),
+        fetch('/api/v1/audit-logs'),
+        fetch('/api/v1/agents'),
+        fetch('/api/v1/teams'),
     ]);
     const secJson = (await secRes.json()) as { code: number; data?: { items: SecretSummary[] } };
     if (secJson.code === 0 && secJson.data) {
@@ -201,6 +304,16 @@ async function loadSettings() {
     if (provJson.code === 0 && provJson.data) providers.value = provJson.data.items;
     const chkJson = (await chkRes.json()) as { code: number; data?: { items: IntegrityCheckSummary[] } };
     if (chkJson.code === 0 && chkJson.data) integrityRuns.value = chkJson.data.items;
+    const memJson = (await memRes.json()) as { code: number; data?: { items: MemberRow[] } };
+    if (memJson.code === 0 && memJson.data) members.value = memJson.data.items;
+    const quotaJson = (await quotaRes.json()) as { code: number; data?: QuotaRow };
+    if (quotaJson.code === 0 && quotaJson.data) quota.value = quotaJson.data;
+    const auditJson = (await auditRes.json()) as { code: number; data?: { items: AuditRow[] } };
+    if (auditJson.code === 0 && auditJson.data) auditLogs.value = auditJson.data.items;
+    const agentJson = (await agentRes.json()) as { code: number; data?: { items: AgentRow[] } };
+    if (agentJson.code === 0 && agentJson.data) agents.value = agentJson.data.items;
+    const teamJson = (await teamRes.json()) as { code: number; data?: { items: TeamRow[] } };
+    if (teamJson.code === 0 && teamJson.data) teams.value = teamJson.data.items;
 }
 
 function parseIssues(raw?: string): Array<{ mission_run_id: string; issues: string[] }> {
@@ -745,6 +858,54 @@ onMounted(() => {
                         </div>
                     </form>
                 </div>
+
+                <div class="mt-3 rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
+                    <h3 class="text-base font-semibold text-zinc-900">项目资料</h3>
+                    <p class="mt-1 text-xs leading-relaxed text-zinc-600">
+                        写入当前项目的参考文档。Research 与 Content 的 <span class="font-mono">project.read</span> 只会检索这里的标题和正文。
+                    </p>
+                    <label class="mt-3 block text-xs font-medium text-zinc-700">项目</label>
+                    <select
+                        v-model="documentProjectID"
+                        class="mt-1.5 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                        @change="loadDocuments"
+                    >
+                        <option v-for="proj in projects" :key="proj.id" :value="proj.id">
+                            {{ proj.name }}（{{ proj.kind }}）
+                        </option>
+                    </select>
+                    <ul v-if="documents.length" class="mt-3 space-y-2">
+                        <li v-for="doc in documents" :key="doc.id" class="rounded-lg bg-zinc-50 px-3 py-2 text-xs">
+                            <p class="font-medium text-zinc-900">{{ doc.title }}</p>
+                            <p class="mt-1 line-clamp-3 whitespace-pre-wrap text-zinc-600">{{ doc.content }}</p>
+                        </li>
+                    </ul>
+                    <p v-else class="mt-3 text-xs text-zinc-400">这个项目还没有资料。</p>
+                    <form class="mt-3 space-y-2 border-t border-zinc-100 pt-3" @submit.prevent="saveDocument">
+                        <input
+                            v-model="docTitle"
+                            type="text"
+                            required
+                            placeholder="资料标题"
+                            class="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                        />
+                        <textarea
+                            v-model="docContent"
+                            rows="3"
+                            placeholder="正文，供项目内检索"
+                            class="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                        />
+                        <div class="flex justify-end">
+                            <button
+                                type="submit"
+                                :disabled="docSaving || !docTitle.trim()"
+                                class="rounded-md bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+                            >
+                                {{ docSaving ? '保存中...' : '保存资料' }}
+                            </button>
+                        </div>
+                    </form>
+                </div>
             </section>
 
             <!-- Mission 执行详情、DAG 进度、人工审批与 Artifact -->
@@ -1035,6 +1196,44 @@ onMounted(() => {
                             </li>
                         </ul>
                     </li>
+                </ul>
+            </div>
+
+            <div class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+                <h2 class="text-sm font-semibold text-zinc-900">4. 成员、配额与审计</h2>
+                <p v-if="quota" class="mt-2 font-mono text-[11px] text-zinc-600">
+                    单任务上限 {{ quota.max_mission_cost_micro_usd }} micro-USD · 每日调用 {{ quota.daily_model_calls }} · 并发
+                    {{ quota.max_concurrent_missions }}
+                </p>
+                <ul class="mt-3 space-y-1 text-xs">
+                    <li v-for="mem in members" :key="mem.id" class="rounded bg-zinc-50 px-3 py-1.5">
+                        <span class="font-mono">{{ mem.user_id }}</span>
+                        <span class="ml-2 text-zinc-500">{{ mem.role }}</span>
+                    </li>
+                </ul>
+                <ul class="mt-3 space-y-1 text-[11px] text-zinc-600">
+                    <li v-for="log in auditLogs" :key="log.id">
+                        {{ log.action }} · {{ log.target_type }} · {{ log.result }}
+                    </li>
+                    <li v-if="auditLogs.length === 0" class="text-zinc-400">暂无审计记录</li>
+                </ul>
+            </div>
+
+            <div class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+                <h2 class="text-sm font-semibold text-zinc-900">5. Agent 与 Team</h2>
+                <ul class="mt-3 space-y-1 text-xs">
+                    <li v-for="agt in agents" :key="agt.id" class="rounded bg-zinc-50 px-3 py-1.5">
+                        <span class="font-medium">{{ agt.name }}</span>
+                        <span class="ml-2 text-zinc-500">{{ agt.description }}</span>
+                    </li>
+                    <li v-if="agents.length === 0" class="text-zinc-400">暂无 Agent</li>
+                </ul>
+                <ul class="mt-3 space-y-1 text-xs">
+                    <li v-for="tm in teams" :key="tm.id" class="rounded bg-zinc-50 px-3 py-1.5">
+                        <span class="font-medium">{{ tm.name }}</span>
+                        <span class="ml-2 text-zinc-500">{{ tm.description }}</span>
+                    </li>
+                    <li v-if="teams.length === 0" class="text-zinc-400">暂无 Team。发起 Content 或 Development 后会自动生成。</li>
                 </ul>
             </div>
         </section>

@@ -127,6 +127,66 @@ func (t ProjectDocumentsReadTool) Execute(ctx context.Context, tc tenancy.Tenant
 	return string(b), nil
 }
 
+// --- Built-in Tool: project.file.read (tenant/project sandbox) ---
+
+type ProjectFileReadTool struct {
+	WorkspaceID string
+	ProjectID   string
+	Storage     domrt.ArtifactStorage
+}
+
+func (t ProjectFileReadTool) Spec() domrt.ToolSpec {
+	return domrt.ToolSpec{
+		Name:               "project.file.read",
+		Description:        "Read a text file inside the current project sandbox. Paths outside that directory are rejected.",
+		RequiredFields:     []string{"path"},
+		RequiredPermission: "project.read",
+		Timeout:            10 * time.Second,
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"path": map[string]any{"type": "string", "description": "Relative path inside the project sandbox"},
+			},
+			"required": []string{"path"},
+		},
+	}
+}
+
+func sandboxRel(raw string) (string, error) {
+	raw = strings.TrimSpace(strings.ReplaceAll(raw, "\\", "/"))
+	if raw == "" || strings.HasPrefix(raw, "/") || strings.Contains(raw, "..") || strings.Contains(raw, ":") {
+		return "", fmt.Errorf("project.file.read: path escapes the project sandbox")
+	}
+	clean := path.Clean(raw)
+	if clean == "." || strings.HasPrefix(clean, "..") || strings.Contains(clean, ":") {
+		return "", fmt.Errorf("project.file.read: path escapes the project sandbox")
+	}
+	return clean, nil
+}
+
+func (t ProjectFileReadTool) Execute(ctx context.Context, tc tenancy.TenantContext, args map[string]any) (string, error) {
+	raw, _ := args["path"].(string)
+	rel, err := sandboxRel(raw)
+	if err != nil {
+		return "", err
+	}
+	ws := t.WorkspaceID
+	if ws == "" {
+		ws = "default"
+	}
+	key := fmt.Sprintf("organizations/%s/workspaces/%s/projects/%s/files/%s", tc.OrganizationID, ws, t.ProjectID, rel)
+	rc, err := t.Storage.Get(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	defer rc.Close()
+	body, err := io.ReadAll(io.LimitReader(rc, 64*1024))
+	if err != nil {
+		return "", err
+	}
+	return string(body), nil
+}
+
 // --- Built-in Tool 3: http.get (with SSRF guard) ---
 
 type HTTPGetTool struct {
