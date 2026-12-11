@@ -12,22 +12,97 @@ import (
 	domwf "mosaic/domain/workflow"
 )
 
-type StartResearchTeamMissionInput struct {
+// StartPresetMissionInput is the zero-config scene-card payload (topic only; project falls back to bootstrap).
+type StartPresetMissionInput struct {
 	Topic           string
+	RepoURL         string
 	ProjectID       string
 	ModelProviderID string
 }
 
+// StartResearchTeamMissionInput keeps the Demo A call site stable.
+type StartResearchTeamMissionInput = StartPresetMissionInput
+
+type presetRole struct {
+	Name           string
+	Responsibility string
+	Instructions   string
+	AllowedTools   []string
+}
+
+type scenePreset struct {
+	TeamName        string
+	TeamDescription string
+	WorkflowName    string
+	WorkflowDesc    string
+	AgentNote       string
+	Roles           []presetRole
+	Stages          []domwf.StageSpec
+}
+
+func researchPreset() scenePreset {
+	return scenePreset{
+		TeamName:        "Mosaic Research Team (5 Agents)",
+		TeamDescription: "Auto-provisioned 5-Agent Research Team for Demo A (Planner, Researcher, Analyst, Writer, Reviewer).",
+		WorkflowName:    "Research 5-Agent + Human Approval",
+		WorkflowDesc:    "Planning -> Research -> Analysis -> Report -> Review -> Human Approval",
+		AgentNote:       "Preset Demo A ",
+		Roles: []presetRole{
+			{
+				Name:           "Research Planner",
+				Responsibility: "planning",
+				Instructions:   "Break down the research objective into clear dimensions, evaluation criteria, and information gaps.",
+				AllowedTools:   []string{"project.read"},
+			},
+			{
+				Name:           "Research Researcher",
+				Responsibility: "research",
+				Instructions:   "Gather factual evidence, architecture details, and comparisons relevant to the research objective.",
+				AllowedTools:   []string{"project.read"},
+			},
+			{
+				Name:           "Research Analyst",
+				Responsibility: "analysis",
+				Instructions:   "Synthesize collected evidence, highlight trade-offs, risks, and quantitative/qualitative comparisons.",
+				AllowedTools:   []string{"project.read"},
+			},
+			{
+				Name:           "Research Writer",
+				Responsibility: "report",
+				Instructions:   "Write a thorough Markdown technical selection report and save it via artifact.markdown.create.",
+				AllowedTools:   []string{"project.read", "artifact.markdown.create"},
+			},
+			{
+				Name:           "Research Reviewer",
+				Responsibility: "review",
+				Instructions:   "Audit completeness, factual consistency, citations, and executive readiness before Human Approval.",
+				AllowedTools:   []string{"project.read"},
+			},
+		},
+		Stages: []domwf.StageSpec{
+			{Name: "planning", Required: true},
+			{Name: "research", Required: true},
+			{Name: "analysis", Required: true},
+			{Name: "report", Required: true},
+			{Name: "review", Required: true},
+			{Name: "human_approval", Required: true, RequiresApproval: true},
+		},
+	}
+}
+
 // StartDefaultResearchTeamMission implements PRD.md Demo A (Stage 2):
 // Zero-config 5-Agent Research Team (Planner -> Researcher -> Analyst -> Writer -> Reviewer -> Human Approval).
-// Idempotently ensures the 5 specialized agents, team, and workflow template exist for the active organization.
 func (s *Service) StartDefaultResearchTeamMission(ctx context.Context, tc tenancy.TenantContext, in StartResearchTeamMissionInput) (SubmitTeamMissionResult, error) {
+	return s.startScenePresetMission(ctx, tc, in, researchPreset(), "research topic is required")
+}
+
+func (s *Service) startScenePresetMission(ctx context.Context, tc tenancy.TenantContext, in StartPresetMissionInput, preset scenePreset, emptyTopic string) (SubmitTeamMissionResult, error) {
 	if !tc.Role.CanWriteResources() {
 		return SubmitTeamMissionResult{}, shared.ErrForbidden
 	}
 	topic := strings.TrimSpace(in.Topic)
 	if topic == "" {
-		return SubmitTeamMissionResult{}, fmt.Errorf("%w: research topic is required", shared.ErrInvalidArgument)
+		return SubmitTeamMissionResult{}, fmt.Errorf("%w: %s", shared.ErrInvalidArgument, emptyTopic)
 	}
 
 	projectID := strings.TrimSpace(in.ProjectID)
@@ -57,20 +132,14 @@ func (s *Service) StartDefaultResearchTeamMission(ctx context.Context, tc tenanc
 		}
 	}
 
-	// Ensure 5-Agent Research Team exists in organization
-	const teamName = "Mosaic Research Team (5 Agents)"
-	teamID, err := s.ensurePresetResearchTeam(ctx, tc, workspaceID, teamName)
+	teamID, err := s.ensurePresetTeam(ctx, tc, workspaceID, preset)
 	if err != nil {
 		return SubmitTeamMissionResult{}, err
 	}
-
-	// Ensure 6-Stage Research WorkflowTemplate (with Human Approval final gate) exists
-	const wfName = "Research 5-Agent + Human Approval"
-	wfID, err := s.ensurePresetResearchWorkflow(ctx, tc, wfName)
+	wfID, err := s.ensurePresetWorkflow(ctx, tc, preset)
 	if err != nil {
 		return SubmitTeamMissionResult{}, err
 	}
-
 	return s.SubmitTeamMission(ctx, tc, SubmitTeamMissionInput{
 		ProjectID:          projectID,
 		TeamID:             teamID,
@@ -80,13 +149,13 @@ func (s *Service) StartDefaultResearchTeamMission(ctx context.Context, tc tenanc
 	})
 }
 
-func (s *Service) ensurePresetResearchTeam(ctx context.Context, tc tenancy.TenantContext, workspaceID, teamName string) (string, error) {
+func (s *Service) ensurePresetTeam(ctx context.Context, tc tenancy.TenantContext, workspaceID string, preset scenePreset) (string, error) {
 	teams, err := s.teams.List(ctx, tc)
 	if err != nil {
 		return "", err
 	}
 	for _, t := range teams {
-		if t.Name == teamName {
+		if t.Name == preset.TeamName {
 			return t.ID, nil
 		}
 	}
@@ -100,48 +169,9 @@ func (s *Service) ensurePresetResearchTeam(ctx context.Context, tc tenancy.Tenan
 		agentByName[a.Name] = a
 	}
 
-	type roleDef struct {
-		Name           string
-		Responsibility string
-		Instructions   string
-		AllowedTools   []string
-	}
-	defs := []roleDef{
-		{
-			Name:           "Research Planner",
-			Responsibility: "planning",
-			Instructions:   "Break down the research objective into clear dimensions, evaluation criteria, and information gaps.",
-			AllowedTools:   []string{"project.read"},
-		},
-		{
-			Name:           "Research Researcher",
-			Responsibility: "research",
-			Instructions:   "Gather factual evidence, architecture details, and comparisons relevant to the research objective.",
-			AllowedTools:   []string{"project.read"},
-		},
-		{
-			Name:           "Research Analyst",
-			Responsibility: "analysis",
-			Instructions:   "Synthesize collected evidence, highlight trade-offs, risks, and quantitative/qualitative comparisons.",
-			AllowedTools:   []string{"project.read"},
-		},
-		{
-			Name:           "Research Writer",
-			Responsibility: "report",
-			Instructions:   "Write a thorough Markdown technical selection report and save it via artifact.markdown.create.",
-			AllowedTools:   []string{"project.read", "artifact.markdown.create"},
-		},
-		{
-			Name:           "Research Reviewer",
-			Responsibility: "review",
-			Instructions:   "Audit completeness, factual consistency, citations, and executive readiness before Human Approval.",
-			AllowedTools:   []string{"project.read"},
-		},
-	}
-
 	now := s.clock.NowUTC()
-	members := make([]domtm.MemberSpec, 0, len(defs))
-	for _, d := range defs {
+	members := make([]domtm.MemberSpec, 0, len(preset.Roles))
+	for _, d := range preset.Roles {
 		agt, ok := agentByName[d.Name]
 		if !ok {
 			agentID := shared.NewID(shared.PrefixAgent)
@@ -158,7 +188,7 @@ func (s *Service) ensurePresetResearchTeam(ctx context.Context, tc tenancy.Tenan
 				ID:               agentID,
 				OrganizationID:   tc.OrganizationID,
 				Name:             d.Name,
-				Description:      "Preset Demo A " + d.Responsibility + " agent.",
+				Description:      preset.AgentNote + d.Responsibility + " agent.",
 				CurrentVersionID: verID,
 				CreatedAt:        now,
 				UpdatedAt:        now,
@@ -189,8 +219,8 @@ func (s *Service) ensurePresetResearchTeam(ctx context.Context, tc tenancy.Tenan
 
 	tm, _, err := s.CreateTeam(ctx, tc, CreateTeamInput{
 		WorkspaceID: workspaceID,
-		Name:        teamName,
-		Description: "Auto-provisioned 5-Agent Research Team for Demo A (Planner, Researcher, Analyst, Writer, Reviewer).",
+		Name:        preset.TeamName,
+		Description: preset.TeamDescription,
 		Members:     members,
 	})
 	if err != nil {
@@ -199,27 +229,20 @@ func (s *Service) ensurePresetResearchTeam(ctx context.Context, tc tenancy.Tenan
 	return tm.ID, nil
 }
 
-func (s *Service) ensurePresetResearchWorkflow(ctx context.Context, tc tenancy.TenantContext, wfName string) (string, error) {
+func (s *Service) ensurePresetWorkflow(ctx context.Context, tc tenancy.TenantContext, preset scenePreset) (string, error) {
 	list, err := s.wfTemplates.List(ctx, tc)
 	if err != nil {
 		return "", err
 	}
 	for _, w := range list {
-		if w.Name == wfName {
+		if w.Name == preset.WorkflowName {
 			return w.ID, nil
 		}
 	}
 	tpl, _, err := s.CreateWorkflowTemplate(ctx, tc, CreateWorkflowInput{
-		Name:        wfName,
-		Description: "Planning -> Research -> Analysis -> Report -> Review -> Human Approval",
-		Stages: []domwf.StageSpec{
-			{Name: "planning", Required: true},
-			{Name: "research", Required: true},
-			{Name: "analysis", Required: true},
-			{Name: "report", Required: true},
-			{Name: "review", Required: true},
-			{Name: "human_approval", Required: true, RequiresApproval: true},
-		},
+		Name:        preset.WorkflowName,
+		Description: preset.WorkflowDesc,
+		Stages:      preset.Stages,
 	})
 	if err != nil {
 		return "", err

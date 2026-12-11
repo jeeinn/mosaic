@@ -18,7 +18,8 @@
 [x] Week 6–7      │ M3: Team 与协作编排 + 合入 SQLite/PG 双库 CI 矩阵（Planner/DAG/CAS 状态机/Orchestrator/Durable WF）
 [x] Week 8–9      │ M4: 交付、可靠性与治理（Artifact/Approval/Lease 崩溃恢复/幂等重试/Quota/只读巡检限流）
 [x] Week 10–12    │ M5: 业务场景验证与 V1.0 收敛（多 Agent Demo A + Demo C + 全量 V1.0 AC 冻结发布）
-[ ] V1.1 (Post)   │ Content 场景卡（AC-12b）+ Development 只读 Patch 场景卡（Demo B / AC-12c）
+[x] V1.1          │ Content 场景卡（AC-12b：文章 Markdown + 标题备选 + 引用 + 人工审批）
+[x] V1.1          │ Development 只读 Patch 场景卡（Demo B / AC-12c）
 ```
 
 > **核心策略**：第 5 周（M2.5）即交付可用产品闭环，避免走到第 10 周仍无端到端产物；双库 CI 后移至 M3 准入门禁，不拖慢 M0–M2 单人起盘节奏。
@@ -188,8 +189,8 @@
 > - 前端 Vue 3 + TypeScript + Vite Plus：`vue-tsc --noEmit` 0 错误，`vp build` 通过。
 
 **V1.1 候选演进（待后续 Agent 接力推进）**：
-- [ ] `AC-12b`：开放首页 **Content 场景卡** 与内容生产模板；
-- [ ] `AC-12c` & `Demo B`：开放首页 **Development 场景卡**（仅实现只读克隆 → 本地 Patch Artifact → 人工审批 → 用户自行推送，仍不做远端 PR / deploy key / 自动 rebase）；
+- [x] `AC-12b`：开放首页 **Content 场景卡**。零配置 5-Agent（Planner / Researcher / Writer / Editor / Reviewer）→ Human Approval → `article.md`（标题备选、正文、引用）。接口 `POST /api/v1/content/team-missions`。
+- [x] `AC-12c` & `Demo B`：开放首页 **Development 场景卡**。公开 HTTPS 只读克隆 → Planner / Developer / Tester / Reviewer → `change.patch` → Human Approval。仍不做远端 PR / deploy key / 自动 rebase，也不执行仓库内测试命令。接口 `POST /api/v1/development/team-missions`。
 - [ ] 按真实需求评估是否引入 MCP ToolProvider、外部 Execution Harness 或云端 SaaS 多实例托管运维。
 
 ---

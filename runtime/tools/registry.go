@@ -224,7 +224,12 @@ func (t MarkdownArtifactCreateTool) Execute(ctx context.Context, tc tenancy.Tena
 	if safeName == "." || safeName == "/" || safeName == "" {
 		safeName = "report.md"
 	}
-	if !strings.HasSuffix(strings.ToLower(safeName), ".md") {
+	lowerName := strings.ToLower(safeName)
+	kind, mime := "markdown", "text/markdown"
+	switch {
+	case strings.HasSuffix(lowerName, ".patch"), strings.HasSuffix(lowerName, ".diff"):
+		kind, mime = "code_patch", "text/x-diff"
+	case !strings.HasSuffix(lowerName, ".md"):
 		safeName += ".md"
 	}
 
@@ -248,8 +253,8 @@ func (t MarkdownArtifactCreateTool) Execute(ctx context.Context, tc tenancy.Tena
 		MissionRunID:   t.MissionRunID,
 		ExecutionID:    t.ExecutionID,
 		Name:           safeName,
-		ArtifactType:   "markdown",
-		MIMEType:       "text/markdown",
+		ArtifactType:   kind,
+		MIMEType:       mime,
 		StoragePath:    storageKey,
 		ContentSHA256:  shaHex,
 		SizeBytes:      sizeBytes,

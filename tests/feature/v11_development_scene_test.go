@@ -1,0 +1,172 @@
+package feature_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"mosaic/tests"
+)
+
+// TestV11DevelopmentSceneAC12c verifies PRD.md Demo B / AC-12c:
+// public repo URL -> read-only clone -> 4 agents -> change.patch -> human approval -> download.
+func TestV11DevelopmentSceneAC12c(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Fatal("git is required for the read-only clone")
+	}
+	t.Setenv("MOSAIC_ALLOW_FILE_GIT", "1")
+	client := tests.New(t)
+	registerUser(t, client, "DevUser", "dev-b@mosaic.dev", "password123")
+
+	client.PostJSON("/api/v1/development/team-missions", map[string]string{
+		"topic":    "add a health check",
+		"repo_url": "https://127.0.0.1/repo.git",
+	}).AssertStatus(http.StatusBadRequest)
+	client.PostJSON("/api/v1/development/team-missions", map[string]string{
+		"topic":    "add a health check",
+		"repo_url": "http://github.com/acme/repo.git",
+	}).AssertStatus(http.StatusBadRequest)
+
+	badRes := client.PostJSON("/api/v1/development/team-missions", map[string]string{
+		"topic":    "add a health check",
+		"repo_url": "file:///C:/no-such-mosaic-repo-ac12c",
+	}).AssertStatus(http.StatusAccepted)
+	var badOut struct {
+		MissionRun struct {
+			ID string `json:"id"`
+		} `json:"mission_run"`
+	}
+	_ = json.Unmarshal(decodeEnv(t, badRes.Body).Data, &badOut)
+	failed := client.GetJSON("/api/v1/mission-runs/" + badOut.MissionRun.ID).AssertOK()
+	if !strings.Contains(failed.Body, `"status":"failed"`) {
+		t.Fatalf("missing repo should fail the run: %s", failed.Body)
+	}
+
+	topic := "为健康检查增加测试"
+	repo := initLocalGitRepo(t)
+	client.PostJSON("/api/v1/events", map[string]any{
+		"event_type": "scene_card_click",
+		"payload":    map[string]any{"scene_type": "development"},
+	}).AssertStatus(http.StatusCreated)
+
+	subRes := client.PostJSON("/api/v1/development/team-missions", map[string]string{
+		"topic":    topic,
+		"repo_url": repo,
+	}).AssertStatus(http.StatusAccepted)
+	var subOut struct {
+		MissionRun struct {
+			ID string `json:"id"`
+		} `json:"mission_run"`
+	}
+	_ = json.Unmarshal(decodeEnv(t, subRes.Body).Data, &subOut)
+
+	pausedRes := client.GetJSON("/api/v1/mission-runs/" + subOut.MissionRun.ID).AssertOK()
+	var paused struct {
+		MissionRun struct {
+			Status string `json:"status"`
+		} `json:"mission_run"`
+		WorkItems []struct {
+			StageName string `json:"stage_name"`
+		} `json:"work_items"`
+		Executions []struct {
+			AgentVersionID string `json:"agent_version_id"`
+		} `json:"executions"`
+		Approvals []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"approvals"`
+		Artifacts []struct {
+			ID           string `json:"id"`
+			Name         string `json:"name"`
+			ArtifactType string `json:"artifact_type"`
+		} `json:"artifacts"`
+		Integrity struct {
+			Verified bool     `json:"verified"`
+			Issues   []string `json:"issues"`
+		} `json:"integrity"`
+	}
+	_ = json.Unmarshal(decodeEnv(t, pausedRes.Body).Data, &paused)
+	if paused.MissionRun.Status != "waiting_approval" {
+		t.Fatalf("development status %q body %s", paused.MissionRun.Status, pausedRes.Body)
+	}
+	stages := map[string]bool{}
+	for _, wi := range paused.WorkItems {
+		stages[wi.StageName] = true
+	}
+	for _, name := range []string{"planning", "develop", "test", "review"} {
+		if !stages[name] {
+			t.Fatalf("missing stage %s in %+v", name, paused.WorkItems)
+		}
+	}
+	agents := map[string]bool{}
+	for _, ex := range paused.Executions {
+		agents[ex.AgentVersionID] = true
+	}
+	if len(agents) != 4 || len(paused.Approvals) != 1 || !paused.Integrity.Verified {
+		t.Fatalf("agents=%d approvals=%+v integrity=%+v", len(agents), paused.Approvals, paused.Integrity)
+	}
+	if len(paused.Artifacts) != 1 || paused.Artifacts[0].Name != "change.patch" || paused.Artifacts[0].ArtifactType != "code_patch" {
+		t.Fatalf("artifact %+v", paused.Artifacts)
+	}
+
+	body := client.Get("/api/v1/artifacts/" + paused.Artifacts[0].ID + "/download").AssertOK().Body
+	for _, want := range []string{topic, "变更说明", "diff --git"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("patch missing %q\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "git push") {
+		t.Fatalf("patch contains a push instruction")
+	}
+
+	client.PostJSON("/api/v1/approvals/"+paused.Approvals[0].ID+"/decide", map[string]string{
+		"decision": "approved",
+	}).AssertOK()
+	finalRes := client.GetJSON("/api/v1/mission-runs/" + subOut.MissionRun.ID).AssertOK()
+	var final struct {
+		MissionRun struct {
+			Status string `json:"status"`
+		} `json:"mission_run"`
+		Integrity struct {
+			Verified         bool `json:"verified"`
+			CheckedEntries   int  `json:"checked_entries"`
+			CheckedArtifacts int  `json:"checked_artifacts"`
+		} `json:"integrity"`
+	}
+	_ = json.Unmarshal(decodeEnv(t, finalRes.Body).Data, &final)
+	if final.MissionRun.Status != "completed" || !final.Integrity.Verified || final.Integrity.CheckedEntries != 7 || final.Integrity.CheckedArtifacts != 1 {
+		t.Fatalf("completion %+v status=%s", final.Integrity, final.MissionRun.Status)
+	}
+}
+
+func initLocalGitRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init")
+	git("config", "user.email", "test@mosaic.local")
+	git("config", "user.name", "mosaic-test")
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "README.md")
+	git("commit", "-m", "init")
+	p := filepath.ToSlash(dir)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p}).String()
+}

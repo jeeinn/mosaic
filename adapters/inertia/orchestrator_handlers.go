@@ -229,3 +229,61 @@ func (h *OrchestratorHandlers) StartResearchTeamMission(r *web.Request) *web.Res
 		RequestID: tenancy.RequestIDFromContext(r),
 	})
 }
+
+type startDevelopmentTeamReq struct {
+	Topic           string `json:"topic"`
+	RepoURL         string `json:"repo_url"`
+	ProjectID       string `json:"project_id"`
+	ModelProviderID string `json:"model_provider_id"`
+}
+
+func (h *OrchestratorHandlers) StartDevelopmentTeamMission(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[startDevelopmentTeamReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	res, err := h.svc.StartDefaultDevelopmentTeamMission(r, tc, orchestrator.StartPresetMissionInput{
+		Topic:           req.Topic,
+		RepoURL:         req.RepoURL,
+		ProjectID:       req.ProjectID,
+		ModelProviderID: req.ModelProviderID,
+	})
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return jsonWithStatus(http.StatusAccepted, Envelope{
+		Code:      CodeOK,
+		Message:   "accepted",
+		Data:      res,
+		RequestID: tenancy.RequestIDFromContext(r),
+	})
+}
+
+func (h *OrchestratorHandlers) StartContentTeamMission(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[startResearchTeamReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	res, err := h.svc.StartDefaultContentTeamMission(r, tc, orchestrator.StartPresetMissionInput{
+		Topic:           req.Topic,
+		ProjectID:       req.ProjectID,
+		ModelProviderID: req.ModelProviderID,
+	})
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return jsonWithStatus(http.StatusAccepted, Envelope{
+		Code:      CodeOK,
+		Message:   "accepted",
+		Data:      res,
+		RequestID: tenancy.RequestIDFromContext(r),
+	})
+}

@@ -616,8 +616,17 @@ func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantCont
 	}
 
 	promptText := fmt.Sprintf("Mission Goal: %s\nStage: %s\nTask: %s%s", msn.Goal, wi.StageName, wi.Description, upstreamBuf.String())
-	if strings.EqualFold(wi.StageName, "report") {
+	switch strings.ToLower(wi.StageName) {
+	case "report":
 		promptText = "[Research] " + msn.Goal + upstreamBuf.String()
+	case "writing":
+		promptText = "[Content] " + msn.Goal + upstreamBuf.String()
+	case "develop":
+		listing, err := readOnlyCloneListing(ctx, msn.Goal)
+		if err != nil {
+			return err
+		}
+		promptText = "[Development] " + msn.Goal + upstreamBuf.String() + "\n\n### Read-only clone\n" + listing
 	}
 	_, inputRaw, _ := shared.PayloadHash(map[string]any{"work_item_id": wi.ID, "stage": wi.StageName, "prompt": promptText})
 

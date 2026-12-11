@@ -96,9 +96,9 @@ Mosaic 将全部配置按使用频率与作用域划分为 **四层（L0–L3）
 | 场景 | 首页卡片开放版本 | 优先级 | 范围说明 |
 |---|---|---|---|
 | **Quick Ask（快速提问）** | V1.0（首页默认输入态，零卡） | P0 | 复用单 Agent Runtime，零配置即问即答 |
-| **Research（研究与调研）** | **V1.0（首页唯一场景卡）** | **P0** | M2.5 先行单 Agent 垂直切片；M5 交付完整多 Agent Research Team 协作闭环 |
-| **Content（内容生产）** | V1.1 开放卡片 | P1 | 复用通用多 Agent 内核，V1.0 不在首页展示卡片 |
-| **Development（软件研发）** | V1.1 开放卡片 | P2 | **严格收敛为只读克隆 → 本地 Patch Artifact → 人工审批 → 用户自行推送**，V1.0 不在首页展示卡片 |
+| **Research（研究与调研）** | **V1.0 首页场景卡** | **P0** | M2.5 先行单 Agent 垂直切片；M5 交付完整多 Agent Research Team 协作闭环 |
+| **Content（内容生产）** | **V1.1 已开放** | P1 | 复用通用多 Agent 内核：Planner / Researcher / Writer / Editor / Reviewer，产物为文章 Markdown（标题备选、正文、引用） |
+| **Development（软件研发）** | **V1.1 已开放** | P2 | 只读克隆公开 HTTPS 仓库 → 本地 `change.patch` → 人工审批 → 用户自行下载、测试并推送。不执行仓库内命令，不做远端 PR / deploy key / rebase |
 
 > **一致性声明**：上述版本边界与第 8 节 Demo 验收、第 9 节 AC-12 拆分完全对齐，禁止在任何文档中将 Development 或 Content 列为 V1.0 阻塞发布项。
 
@@ -154,6 +154,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 - **典型用户目标**：“围绕 AI 编程工具的发展，生成一篇适合技术公众号发布的文章。”
 - **Agent Team**：Planner、Researcher、Writer、Editor、Reviewer。
 - **交付产物**：文章 Markdown、标题备选、素材与引用记录。
+- **交付路径**：首页 Content 卡提交主题 → `POST /api/v1/content/team-missions` → Writer 落盘 `article.md` → Human Approval → 下载与 SHA-256 校验。
 
 ### 5.3 Development：软件研发（V1.1 P2，严格收敛）
 
@@ -164,6 +165,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
   3. 输出标准 **Code Patch（`.diff` / `.patch`）Artifact** 与变更说明；
   4. 进入 **Human Approval** 人工审查，审批通过后由**用户自行下载 Patch 并本地应用/推送**。
 - **明确排除**：不提供远端 Git 推送、不自动创建 PR、不管理任务级 deploy key、不做分支 base 漂移自动 rebase 与 PR head 复用。
+- **交付路径**：首页 Development 卡提交公开仓库地址与变更目标 → `POST /api/v1/development/team-missions` → Worker 只读克隆 → Developer 落盘 `change.patch` → Human Approval → 用户下载后本地应用。只读令牌暂不接收，避免凭证进入任务快照。
 
 ---
 
@@ -222,12 +224,12 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 - [x] **阶段 1（M2.5 单 Agent 切片）**：新用户注册首登（自动置备完成）→ 首页点击 Research 场景卡 → 输入调研主题提交（≤3 步、前置配置=0）→ 单 Agent 执行 → 生成并查看/下载首份 Markdown Artifact，验证三埋点写入 `events` 及配置/执行双快照 SHA-256 校验通过。
 - [x] **阶段 2（M5 多 Agent 团队完整版）**：用户在 Research 场景卡下选择（或默认使用）多 Agent Research Team（Planner / Researcher / Analyst / Writer / Reviewer）→ Planner 生成 DAG 计划 → Orchestrator 验证并按依赖调度各 Agent → 进入 Human Approval 人工审批 → 批准后交付最终 Markdown 报告 Artifact，且完整执行链通过 SHA-256 完整性校验。
 
-### Demo B：Development 只读 Patch 场景（V1.1 P2，非 V1.0 阻塞项）— ⏳ V1.1 待推进
+### Demo B：Development 只读 Patch 场景（V1.1 P2，非 V1.0 阻塞项）— ✅ 已完成
 
-- [ ] 1. 关联只读 Git 仓库地址 → 只读克隆代码到本地隔离工作区；
-- [ ] 2. Planner 拆解任务 → Developer 生成代码变更、Tester 运行测试、Reviewer 审查；
-- [ ] 3. 生成本地 `.patch` / `.diff` Code Patch Artifact 与变更说明；
-- [ ] 4. 进入 Human Approval 人工审批 → 审批通过后由用户自行下载并在本地应用推送。
+- [x] 1. 关联只读 Git 仓库地址 → 只读克隆代码到本地隔离工作区；
+- [x] 2. Planner 拆解任务 → Developer 生成代码变更、Tester 审查补丁中的测试片段、Reviewer 审查；
+- [x] 3. 生成本地 `.patch` Code Patch Artifact 与变更说明；
+- [x] 4. 进入 Human Approval 人工审批 → 审批通过后由用户自行下载并在本地应用推送。
 
 ### Demo C：执行引擎异常恢复（V1.0 P0，核心必过）— ✅ 已完成
 
@@ -254,8 +256,8 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 | **AC-10** | 能够准确统计模型 Token/费用，并触发限额保护 | V1.0 | P1 | ✅ 已完成 | 整数最小单位计费 |
 | **AC-11** | Artifact 可查看、鉴权下载、追溯来源并校验内容 SHA-256 | V1.0 | P0 | ✅ 已完成 | 含租户路径隔离 |
 | **AC-12a** | Research 场景通过验证（M2.5 零配置 ≤3 步首报告 + M5 多 Agent Demo A） | V1.0 | **P0** | ✅ 已完成 | V1.0 核心业务闭环 |
-| **AC-12b** | Content 场景通过验证（首页开放 Content 卡） | V1.1 | P1 | ⏳ 待推进 | 不阻塞 V1.0 发布 |
-| **AC-12c** | Development 只读克隆 → 本地 Patch Artifact 场景通过验证（Demo B） | V1.1 | P2 | ⏳ 待推进 | 不含远端 PR，不阻塞 V1.0 发布 |
+| **AC-12b** | Content 场景通过验证（首页开放 Content 卡） | V1.1 | P1 | ✅ 已完成 | 5-Agent 内容团队 + `article.md`（标题备选 / 正文 / 引用）+ 人工审批 |
+| **AC-12c** | Development 只读克隆 → 本地 Patch Artifact 场景通过验证（Demo B） | V1.1 | P2 | ✅ 已完成 | 公开 HTTPS 只读克隆 + `change.patch`；不含远端 PR。不执行仓库内测试命令 |
 | **AC-13** | SQLite 与 PostgreSQL 双数据库迁移及核心集成测试全部通过 | V1.0（M3 起） | P0 | ✅ 已完成 | 保障混合部署与 PG 演进 |
 | **AC-14** | 凭据接口严禁明文回显，仅返回白名单 DTO 字段 | V1.0 | **P0（不可妥协）** | ✅ 已完成 | 防范凭据泄露风险 |
 
@@ -266,7 +268,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 为了保证单人 + Coding Agent 在 8–12 周内稳定交付，V1.0 明确**不做**以下内容（非永久禁止，而是当前阶段不承担其复杂度）：
 
 1. **不做远端 Git 写入与 PR 自动化**：不做远端 `git push`、自动创建/更新 PR、任务级 deploy key 管理、base 漂移检测与自动 rebase。
-2. **不做多场景首页铺开**：V1.0 首页只展示 Research 一张场景卡（加默认态 Quick Ask），Content 与 Development 卡延至 V1.1。
+2. **不做多场景首页铺开**：V1.0 首页只展示 Research 一张场景卡（加默认态 Quick Ask）。V1.1 已开放 Content 与 Development 卡。
 3. **不做复杂可视化 Workflow 拖拽编辑器**：仅提供模板选择与列表/时间线视图。
 4. **不做重型基础设施**：不引入 Kubernetes、Kafka、NATS、向量数据库；无真实压测证据前不引入 Redis。
 5. **不做多种数据库隔离模式**：仅采用 Shared Database + Shared Schema + `organization_id`（PG RLS 留作云端 SaaS 阶段纵深防御）。

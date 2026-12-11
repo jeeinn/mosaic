@@ -127,11 +127,20 @@ const submitting = ref(false);
 const errorMsg = ref('');
 const activeRun = ref<RunDetail | null>(null);
 
-// V1.0 唯一场景卡：Research（支持单 Agent 快速模式 / 5-Agent 团队 + 人工审批 Demo A）
+// 场景卡：Research（V1.0）、Content（AC-12b）、Development（AC-12c）
 const showResearchPanel = ref(false);
 const researchTopic = ref('');
 const researchTeamMode = ref(true);
 const researchSubmitting = ref(false);
+
+const showContentPanel = ref(false);
+const contentTopic = ref('');
+const contentSubmitting = ref(false);
+
+const showDevelopmentPanel = ref(false);
+const developmentTopic = ref('');
+const developmentRepo = ref('');
+const developmentSubmitting = ref(false);
 
 // 人工审批
 const approvalNote = ref('');
@@ -320,6 +329,91 @@ async function submitResearch() {
     }
 }
 
+async function openContentCard() {
+    showContentPanel.value = true;
+    if (props.user) {
+        void fetch('/api/v1/events', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                event_type: 'scene_card_click',
+                payload: { scene_type: 'content' },
+            }),
+        });
+    }
+}
+
+async function submitContent() {
+    if (!contentTopic.value.trim()) return;
+    errorMsg.value = '';
+    previewArtifact.value = null;
+    contentSubmitting.value = true;
+    try {
+        const res = await fetch('/api/v1/content/team-missions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ topic: contentTopic.value }),
+        });
+        const json = (await res.json()) as {
+            code: number;
+            message: string;
+            data?: { mission_run: { id: string } };
+        };
+        if (json.code !== 0 || !json.data) {
+            errorMsg.value = json.message || '内容任务提交失败';
+            return;
+        }
+        contentTopic.value = '';
+        showContentPanel.value = false;
+        await pollRun(json.data.mission_run.id);
+    } finally {
+        contentSubmitting.value = false;
+    }
+}
+
+async function openDevelopmentCard() {
+    showDevelopmentPanel.value = true;
+    if (props.user) {
+        void fetch('/api/v1/events', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                event_type: 'scene_card_click',
+                payload: { scene_type: 'development' },
+            }),
+        });
+    }
+}
+
+async function submitDevelopment() {
+    if (!developmentTopic.value.trim() || !developmentRepo.value.trim()) return;
+    errorMsg.value = '';
+    previewArtifact.value = null;
+    developmentSubmitting.value = true;
+    try {
+        const res = await fetch('/api/v1/development/team-missions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ topic: developmentTopic.value, repo_url: developmentRepo.value }),
+        });
+        const json = (await res.json()) as {
+            code: number;
+            message: string;
+            data?: { mission_run: { id: string } };
+        };
+        if (json.code !== 0 || !json.data) {
+            errorMsg.value = json.message || '研发任务提交失败';
+            return;
+        }
+        developmentTopic.value = '';
+        developmentRepo.value = '';
+        showDevelopmentPanel.value = false;
+        await pollRun(json.data.mission_run.id);
+    } finally {
+        developmentSubmitting.value = false;
+    }
+}
+
 async function decideApproval(approvalID: string, decision: 'approved' | 'rejected') {
     if (!activeRun.value) return;
     decidingApproval.value = true;
@@ -479,11 +573,11 @@ onMounted(() => {
                 </div>
             </section>
 
-            <!-- V1.0 唯一场景入口卡：Research -->
+            <!-- 场景入口：Research（V1.0）+ Content（V1.1） -->
             <section v-if="user" class="mt-5">
                 <div class="mb-2 flex items-center justify-between">
-                    <h2 class="text-xs font-medium tracking-wide text-zinc-500 uppercase">V1.0 场景入口</h2>
-                    <span class="text-[11px] text-zinc-400">0 前置配置 · 支持单 Agent 快速切片与 5-Agent 团队审批协作</span>
+                    <h2 class="text-xs font-medium tracking-wide text-zinc-500 uppercase">场景入口</h2>
+                    <span class="text-[11px] text-zinc-400">Research、Content 与 Development 均在人工审批后交付</span>
                 </div>
 
                 <div class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
@@ -539,6 +633,114 @@ onMounted(() => {
                                 class="rounded-md bg-emerald-700 px-4 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
                             >
                                 {{ researchSubmitting ? '执行中...' : '启动调研 Mission' }}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="mt-3 rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
+                    <div class="flex items-start justify-between gap-4">
+                        <div>
+                            <span class="inline-block rounded bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
+                                Content · 内容生产
+                            </span>
+                            <h3 class="mt-2 text-base font-semibold text-zinc-900">技术文章与标题备选</h3>
+                            <p class="mt-1 text-xs leading-relaxed text-zinc-600">
+                                由 Planner → Researcher → Writer → Editor → Reviewer 协作交付文章 Markdown（标题备选、正文、引用），经人工审批后写入 SHA-256 证据链。
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            class="shrink-0 rounded-md bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800"
+                            @click="openContentCard"
+                        >
+                            发起写作
+                        </button>
+                    </div>
+
+                    <form v-if="showContentPanel" class="mt-4 border-t border-zinc-100 pt-4" @submit.prevent="submitContent">
+                        <label class="block text-xs font-medium text-zinc-700">文章主题</label>
+                        <input
+                            v-model="contentTopic"
+                            type="text"
+                            required
+                            placeholder="例如：围绕 AI 编程工具的发展，写一篇适合技术公众号发布的文章"
+                            class="mt-1.5 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-900 focus:outline-none"
+                        />
+                        <div class="mt-3 flex justify-end gap-2">
+                            <button
+                                type="button"
+                                class="rounded-md border border-zinc-300 px-3 py-1.5 text-xs text-zinc-600 hover:bg-zinc-50"
+                                @click="showContentPanel = false"
+                            >
+                                取消
+                            </button>
+                            <button
+                                type="submit"
+                                :disabled="contentSubmitting || !contentTopic.trim()"
+                                class="rounded-md bg-sky-700 px-4 py-1.5 text-xs font-medium text-white hover:bg-sky-800 disabled:opacity-50"
+                            >
+                                {{ contentSubmitting ? '执行中...' : '启动写作 Mission' }}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="mt-3 rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
+                    <div class="flex items-start justify-between gap-4">
+                        <div>
+                            <span class="inline-block rounded bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                                Development · 只读补丁
+                            </span>
+                            <h3 class="mt-2 text-base font-semibold text-zinc-900">本地代码补丁</h3>
+                            <p class="mt-1 text-xs leading-relaxed text-zinc-600">
+                                只读克隆公开 HTTPS 仓库，由 Planner → Developer → Tester → Reviewer 交付 change.patch。不推送远端、不创建 PR。审批后请自行下载并在本地应用。
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            class="shrink-0 rounded-md bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800"
+                            @click="openDevelopmentCard"
+                        >
+                            发起补丁
+                        </button>
+                    </div>
+
+                    <form v-if="showDevelopmentPanel" class="mt-4 space-y-3 border-t border-zinc-100 pt-4" @submit.prevent="submitDevelopment">
+                        <div>
+                            <label class="block text-xs font-medium text-zinc-700">公开仓库 HTTPS 地址</label>
+                            <input
+                                v-model="developmentRepo"
+                                type="url"
+                                required
+                                placeholder="https://github.com/org/repo"
+                                class="mt-1.5 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-900 focus:outline-none"
+                            />
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-zinc-700">变更目标</label>
+                            <input
+                                v-model="developmentTopic"
+                                type="text"
+                                required
+                                placeholder="例如：为健康检查增加一个测试"
+                                class="mt-1.5 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-900 focus:outline-none"
+                            />
+                        </div>
+                        <div class="flex justify-end gap-2">
+                            <button
+                                type="button"
+                                class="rounded-md border border-zinc-300 px-3 py-1.5 text-xs text-zinc-600 hover:bg-zinc-50"
+                                @click="showDevelopmentPanel = false"
+                            >
+                                取消
+                            </button>
+                            <button
+                                type="submit"
+                                :disabled="developmentSubmitting || !developmentTopic.trim() || !developmentRepo.trim()"
+                                class="rounded-md bg-amber-700 px-4 py-1.5 text-xs font-medium text-white hover:bg-amber-800 disabled:opacity-50"
+                            >
+                                {{ developmentSubmitting ? '执行中...' : '启动补丁 Mission' }}
                             </button>
                         </div>
                     </form>
@@ -665,13 +867,13 @@ onMounted(() => {
                                     class="rounded border border-zinc-300 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100"
                                     @click="openArtifact(art.id)"
                                 >
-                                    预览报告
+                                    预览
                                 </button>
                                 <a
                                     :href="`/api/v1/artifacts/${art.id}/download`"
                                     class="rounded bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-zinc-800"
                                 >
-                                    下载 .md
+                                    下载
                                 </a>
                             </div>
                         </li>

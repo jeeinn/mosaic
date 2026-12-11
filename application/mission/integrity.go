@@ -63,10 +63,14 @@ func (s *Service) VerifyRunIntegrity(ctx context.Context, tc tenancy.TenantConte
 	if !tc.Role.CanRead() {
 		return domgov.RunIntegrityReport{}, shared.ErrForbidden
 	}
-	// Ensure run belongs to caller's organization
-	if _, err := s.missions.FindRun(ctx, tc, runID); err != nil {
+	// Ensure run belongs to caller's organization.
+	// Artifact evidence is appended in FinalizeRun, so a still-open team run
+	// can have the file on disk before that ledger node exists.
+	run, err := s.missions.FindRun(ctx, tc, runID)
+	if err != nil {
 		return domgov.RunIntegrityReport{}, err
 	}
+	sealDeferred := run.Status == dommsn.RunRunning || run.Status == dommsn.RunWaitingApproval
 
 	report := domgov.RunIntegrityReport{
 		MissionRunID: runID,
@@ -160,7 +164,9 @@ func (s *Service) VerifyRunIntegrity(ctx context.Context, tc tenancy.TenantConte
 			report.Issues = append(report.Issues, fmt.Sprintf("artifact %s file tampered: disk=%s db=%s", art.ID, liveSHA, art.ContentSHA256))
 		}
 		if ledgerSHA, ok := ledgerArtifactHashes[art.ID]; !ok {
-			report.Issues = append(report.Issues, fmt.Sprintf("artifact %s missing from evidence_ledger", art.ID))
+			if !sealDeferred {
+				report.Issues = append(report.Issues, fmt.Sprintf("artifact %s missing from evidence_ledger", art.ID))
+			}
 		} else if ledgerSHA != liveSHA {
 			report.Issues = append(report.Issues, fmt.Sprintf("artifact %s ledger hash mismatch: disk=%s ledger=%s", art.ID, liveSHA, ledgerSHA))
 		}
