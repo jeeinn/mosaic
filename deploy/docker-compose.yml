@@ -1,0 +1,39 @@
+# Minimal single-machine deployment: Web + Worker sharing SQLite & local Artifact storage.
+# SQLite baseline (ADR-008 / ADR-010): DB_MAX_CONNECTIONS=1, Worker --concurrency=1.
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "8000:8000"
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: sqlite:/app/storage/mosaic.sqlite
+      DB_MAX_CONNECTIONS: "1"
+      QUEUE_CONNECTION: database
+      WORKFLOW_STORE: database
+    volumes:
+      - mosaic_storage:/app/storage
+    command: ["/bin/sh", "-c", "/app/mosaic migrate && /app/mosaic"]
+
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: sqlite:/app/storage/mosaic.sqlite
+      DB_MAX_CONNECTIONS: "1"
+      QUEUE_CONNECTION: database
+      WORKFLOW_STORE: database
+    volumes:
+      - mosaic_storage:/app/storage
+    depends_on:
+      - web
+    command: ["/app/mosaic", "queue:work", "--concurrency=1", "--sleep=1"]
+
+volumes:
+  mosaic_storage:

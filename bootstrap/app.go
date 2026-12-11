@@ -1,0 +1,67 @@
+package bootstrap
+
+import (
+	laravel "go.laravel.com"
+	"go.laravel.com/auth"
+	"go.laravel.com/config"
+	"go.laravel.com/db"
+	"go.laravel.com/db/postgres"
+	"go.laravel.com/db/sqlite"
+	"go.laravel.com/inertia"
+	"go.laravel.com/web"
+
+	inertiaadapter "mosaic/adapters/inertia"
+	"mosaic/commands"
+	"mosaic/database/migrations"
+	"mosaic/database/schema"
+	"mosaic/database/seeders"
+	"mosaic/jobs"
+	"mosaic/listeners"
+	"mosaic/models"
+	"mosaic/resources"
+	"mosaic/routes"
+	"mosaic/services"
+	"mosaic/workflows"
+)
+
+func Options() laravel.Options {
+	return laravel.Options{
+		Routes: laravel.Routes{
+			Web:      routes.Web,
+			API:      routes.API,
+			Channels: routes.Channels,
+			Health:   "/up",
+		},
+		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
+			m.Web.Append(inertiaadapter.RequestIDMiddleware{})
+			m.Web.Append(auth.Session[models.User]{})
+			m.Web.Append(inertia.Middleware{
+				Share:     share,
+				ErrorPage: "Error",
+			})
+
+			m.API.Append(inertiaadapter.RequestIDMiddleware{})
+		},
+		Views: resources.Views,
+
+		Drivers:    []db.Driver{sqlite.Driver, postgres.Driver},
+		Migrations: migrations.All,
+		Schema:     schema.Dumps,
+		Seeders:    seeders.All,
+
+		Commands:  commands.All,
+		Schedule:  commands.Schedule,
+		Listeners: listeners.All,
+		Jobs:      jobs.All,
+		Workflows: workflows.All,
+
+		Services: laravel.BuildServices(services.New),
+	}
+}
+
+func share(r *web.Request) (inertia.Props, error) {
+	return inertia.Props{
+		"name":   config.From(r).App.Name,
+		"status": r.Session().Get("status"),
+	}, nil
+}
