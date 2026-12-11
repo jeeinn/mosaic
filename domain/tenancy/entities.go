@@ -34,12 +34,12 @@ func (r Role) IsValid() bool {
 	}
 }
 
-func (r Role) CanManageOrg() bool       { return r == RoleOwner }
-func (r Role) CanManageMembers() bool   { return r == RoleOwner || r == RoleAdmin }
-func (r Role) CanManageSecrets() bool   { return r == RoleOwner || r == RoleAdmin }
-func (r Role) CanViewAuditLogs() bool   { return r == RoleOwner || r == RoleAdmin }
-func (r Role) CanWriteResources() bool  { return r == RoleOwner || r == RoleAdmin || r == RoleMember }
-func (r Role) CanRead() bool            { return r.IsValid() }
+func (r Role) CanManageOrg() bool      { return r == RoleOwner }
+func (r Role) CanManageMembers() bool  { return r == RoleOwner || r == RoleAdmin }
+func (r Role) CanManageSecrets() bool  { return r == RoleOwner || r == RoleAdmin }
+func (r Role) CanViewAuditLogs() bool  { return r == RoleOwner || r == RoleAdmin }
+func (r Role) CanWriteResources() bool { return r == RoleOwner || r == RoleAdmin || r == RoleMember }
+func (r Role) CanRead() bool           { return r.IsValid() }
 
 type User struct {
 	ID           string    `json:"id"`
@@ -85,6 +85,15 @@ type Project struct {
 	Description    string      `json:"description"`
 	CreatedAt      time.Time   `json:"created_at"`
 	UpdatedAt      time.Time   `json:"updated_at"`
+}
+
+// ProjectRepo is a read-only repository linked to a project (DOMAIN-MODEL.md §4.1).
+type ProjectRepo struct {
+	ID             string    `json:"id"`
+	OrganizationID string    `json:"organization_id"`
+	ProjectID      string    `json:"project_id"`
+	CloneURL       string    `json:"clone_url"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 // BootstrapState is the idempotency anchor for first-login auto-provision (DOMAIN-MODEL.md §4.3).
@@ -148,6 +157,7 @@ type TenancyRepository interface {
 	ListWorkspaces(ctx context.Context, tc TenantContext) ([]Workspace, error)
 	CreateProject(ctx context.Context, tc TenantContext, proj Project) error
 	ListProjects(ctx context.Context, tc TenantContext, workspaceID string) ([]Project, error)
+	EnsureProjectRepo(ctx context.Context, tc TenantContext, repo ProjectRepo) (ProjectRepo, error)
 }
 
 // Ensure shared is referenced cleanly for future helpers.

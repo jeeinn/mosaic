@@ -68,6 +68,72 @@ func (s *Service) StartDefaultDevelopmentTeamMission(ctx context.Context, tc ten
 	if err != nil {
 		return SubmitTeamMissionResult{}, err
 	}
+	if !tc.Role.CanWriteResources() {
+		return SubmitTeamMissionResult{}, shared.ErrForbidden
+	}
+	workspaceID, err := s.developmentWorkspaceID(ctx, tc)
+	if err != nil {
+		return SubmitTeamMissionResult{}, err
+	}
+	projectID, err := s.ensureDevelopmentProject(ctx, tc, workspaceID)
+	if err != nil {
+		return SubmitTeamMissionResult{}, err
+	}
+	if _, err := s.tenancy.EnsureProjectRepo(ctx, tc, tenancy.ProjectRepo{
+		ID:             shared.NewID(shared.PrefixProjectRepo),
+		OrganizationID: tc.OrganizationID,
+		ProjectID:      projectID,
+		CloneURL:       repo,
+		CreatedAt:      s.clock.NowUTC(),
+	}); err != nil {
+		return SubmitTeamMissionResult{}, err
+	}
+	in.ProjectID = projectID
 	in.Topic = task + "\nrepo: " + repo
 	return s.startScenePresetMission(ctx, tc, in, developmentPreset(), "development topic is required")
+}
+
+func (s *Service) developmentWorkspaceID(ctx context.Context, tc tenancy.TenantContext) (string, error) {
+	if tc.WorkspaceID != "" {
+		return tc.WorkspaceID, nil
+	}
+	boot, ok, err := s.tenancy.FindBootstrapState(ctx, tc.UserID)
+	if err != nil {
+		return "", err
+	}
+	if ok && boot.DefaultOrganizationID == tc.OrganizationID && boot.DefaultWorkspaceID != "" {
+		return boot.DefaultWorkspaceID, nil
+	}
+	projs, err := s.tenancy.ListProjects(ctx, tc, "")
+	if err != nil || len(projs) == 0 {
+		return "", fmt.Errorf("%w: no workspace available in organization", shared.ErrNotFound)
+	}
+	return projs[0].WorkspaceID, nil
+}
+
+func (s *Service) ensureDevelopmentProject(ctx context.Context, tc tenancy.TenantContext, workspaceID string) (string, error) {
+	projs, err := s.tenancy.ListProjects(ctx, tc, workspaceID)
+	if err != nil {
+		return "", err
+	}
+	for _, proj := range projs {
+		if proj.Kind == tenancy.ProjectKindDevelopment {
+			return proj.ID, nil
+		}
+	}
+	now := s.clock.NowUTC()
+	proj := tenancy.Project{
+		ID:             shared.NewID(shared.PrefixProject),
+		OrganizationID: tc.OrganizationID,
+		WorkspaceID:    workspaceID,
+		Kind:           tenancy.ProjectKindDevelopment,
+		Name:           "Development",
+		Description:    "Read-only repositories and local patches.",
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	if err := s.tenancy.CreateProject(ctx, tc, proj); err != nil {
+		return "", err
+	}
+	return proj.ID, nil
 }

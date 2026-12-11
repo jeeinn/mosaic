@@ -416,6 +416,57 @@ func (TenancyRepository) ListProjects(ctx context.Context, tc tenancy.TenantCont
 	return out, nil
 }
 
+type projectRepoRow struct {
+	ID             string    `db:"id"`
+	OrganizationID string    `db:"organization_id"`
+	ProjectID      string    `db:"project_id"`
+	CloneURL       string    `db:"clone_url"`
+	CreatedAt      time.Time `db:"created_at"`
+}
+
+func (TenancyRepository) EnsureProjectRepo(ctx context.Context, tc tenancy.TenantContext, repo tenancy.ProjectRepo) (tenancy.ProjectRepo, error) {
+	if repo.OrganizationID != tc.OrganizationID {
+		return tenancy.ProjectRepo{}, shared.ErrCrossTenantAccess
+	}
+	load := func() (tenancy.ProjectRepo, error) {
+		row, err := db.SelectOne[projectRepoRow](ctx,
+			`SELECT id, organization_id, project_id, clone_url, created_at
+			 FROM project_repos WHERE organization_id = ? AND project_id = ? AND clone_url = ?`,
+			tc.OrganizationID, repo.ProjectID, repo.CloneURL)
+		if err != nil {
+			return tenancy.ProjectRepo{}, err
+		}
+		return tenancy.ProjectRepo{
+			ID:             row.ID,
+			OrganizationID: row.OrganizationID,
+			ProjectID:      row.ProjectID,
+			CloneURL:       row.CloneURL,
+			CreatedAt:      row.CreatedAt.UTC(),
+		}, nil
+	}
+	existing, err := load()
+	if err == nil {
+		return existing, nil
+	}
+	if !isNotFound(err) && !errors.Is(err, sql.ErrNoRows) {
+		return tenancy.ProjectRepo{}, err
+	}
+	_, err = db.Exec(ctx,
+		`INSERT INTO project_repos (id, organization_id, project_id, clone_url, created_at) VALUES (?, ?, ?, ?, ?)`,
+		repo.ID, tc.OrganizationID, repo.ProjectID, repo.CloneURL, repo.CreatedAt.UTC())
+	if err != nil {
+		if db.IsUniqueViolation(err) {
+			return load()
+		}
+		if db.FailureOf(err) == db.ForeignKeyViolation {
+			return tenancy.ProjectRepo{}, shared.ErrCrossTenantAccess
+		}
+		return tenancy.ProjectRepo{}, err
+	}
+	repo.OrganizationID = tc.OrganizationID
+	return repo, nil
+}
+
 func isNotFound(err error) bool {
 	if err == nil {
 		return false

@@ -19,6 +19,7 @@ var domainTables = []string{
 	"organization_members",
 	"workspaces",
 	"projects",
+	"project_repos",
 	"agents",
 	"agent_versions",
 	"teams",

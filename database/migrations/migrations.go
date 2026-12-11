@@ -14,4 +14,5 @@ var All = []db.Migration{
 	{Name: "2026_12_11_000025_create_evidence_ledger_tables", Run: createEvidenceLedgerTables},
 	{Name: "2026_12_11_000030_create_workflow_team_tables", Run: createWorkflowTeamTables},
 	{Name: "2026_12_11_000040_create_reliability_governance_tables", Run: createReliabilityGovernanceTables},
+	{Name: "2026_12_11_000050_create_project_repos_table", Run: createProjectReposTable},
 }

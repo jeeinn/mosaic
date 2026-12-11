@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.laravel.com/db"
+
 	"mosaic/tests"
 )
 
@@ -21,7 +23,7 @@ func TestV11DevelopmentSceneAC12c(t *testing.T) {
 	}
 	t.Setenv("MOSAIC_ALLOW_FILE_GIT", "1")
 	client := tests.New(t)
-	registerUser(t, client, "DevUser", "dev-b@mosaic.dev", "password123")
+	user := registerUser(t, client, "DevUser", "dev-b@mosaic.dev", "password123")
 
 	client.PostJSON("/api/v1/development/team-missions", map[string]string{
 		"topic":    "add a health check",
@@ -67,6 +69,9 @@ func TestV11DevelopmentSceneAC12c(t *testing.T) {
 
 	pausedRes := client.GetJSON("/api/v1/mission-runs/" + subOut.MissionRun.ID).AssertOK()
 	var paused struct {
+		Mission struct {
+			ProjectID string `json:"project_id"`
+		} `json:"mission"`
 		MissionRun struct {
 			Status string `json:"status"`
 		} `json:"mission_run"`
@@ -93,6 +98,21 @@ func TestV11DevelopmentSceneAC12c(t *testing.T) {
 	_ = json.Unmarshal(decodeEnv(t, pausedRes.Body).Data, &paused)
 	if paused.MissionRun.Status != "waiting_approval" {
 		t.Fatalf("development status %q body %s", paused.MissionRun.Status, pausedRes.Body)
+	}
+	if paused.Mission.ProjectID == "" || paused.Mission.ProjectID == user.Bootstrap.DefaultProjectID {
+		t.Fatalf("development mission should use its own project, got %q", paused.Mission.ProjectID)
+	}
+	kind, err := db.SelectOne[string](client.Context(), `SELECT kind FROM projects WHERE organization_id = ? AND id = ?`, user.Bootstrap.DefaultOrganizationID, paused.Mission.ProjectID)
+	if err != nil || kind != "development" {
+		t.Fatalf("project kind %q err=%v", kind, err)
+	}
+	repoCount, err := db.SelectOne[int64](client.Context(), `SELECT COUNT(*) FROM project_repos WHERE organization_id = ? AND project_id = ? AND clone_url = ?`, user.Bootstrap.DefaultOrganizationID, paused.Mission.ProjectID, repo)
+	if err != nil || repoCount != 1 {
+		t.Fatalf("project_repos count %d err=%v", repoCount, err)
+	}
+	defaultKind, err := db.SelectOne[string](client.Context(), `SELECT kind FROM projects WHERE organization_id = ? AND id = ?`, user.Bootstrap.DefaultOrganizationID, user.Bootstrap.DefaultProjectID)
+	if err != nil || defaultKind != "research" {
+		t.Fatalf("default project kind %q err=%v", defaultKind, err)
 	}
 	stages := map[string]bool{}
 	for _, wi := range paused.WorkItems {
