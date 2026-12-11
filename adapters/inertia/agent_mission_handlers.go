@@ -232,6 +232,20 @@ func (h *MissionHandlers) GetRunDetail(r *web.Request) *web.Response {
 	return OK(r, detail)
 }
 
+func (h *MissionHandlers) GetRunStream(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	runID := r.PathValue("run")
+	since := r.URL.Query().Get("since")
+	snap, err := h.svc.GetRunStream(r, tc, runID, since)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, snap)
+}
+
 type createDocReq struct {
 	ProjectID string `json:"project_id"`
 	Title     string `json:"title"`

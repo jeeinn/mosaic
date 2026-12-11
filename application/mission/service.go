@@ -49,6 +49,18 @@ type RunDetail struct {
 	Approvals  []dommsn.Approval          `json:"approvals,omitempty"`
 }
 
+// RunStreamSnapshot is a lightweight incremental polling payload (V1.2-T2).
+// It intentionally skips full integrity hash recomputation to avoid blocking SQLite writes.
+type RunStreamSnapshot struct {
+	Cursor     string             `json:"cursor"`
+	Changed    bool               `json:"changed"`
+	IsTerminal bool               `json:"is_terminal"`
+	MissionRun *dommsn.MissionRun `json:"mission_run,omitempty"`
+	WorkItems  []dommsn.WorkItem  `json:"work_items,omitempty"`
+	Executions []dommsn.Execution `json:"executions,omitempty"`
+	Approvals  []dommsn.Approval  `json:"approvals,omitempty"`
+}
+
 type Service struct {
 	tx              ports.TxManager
 	clock           ports.Clock
@@ -622,6 +634,51 @@ func (s *Service) GetRunDetail(ctx context.Context, tc tenancy.TenantContext, ru
 		WorkItems:  wis,
 		Executions: exes,
 		Artifacts:  arts,
+		Approvals:  aprs,
+	}, nil
+}
+
+func (s *Service) GetRunStream(ctx context.Context, tc tenancy.TenantContext, runID, since string) (RunStreamSnapshot, error) {
+	if !tc.Role.CanRead() {
+		return RunStreamSnapshot{}, shared.ErrForbidden
+	}
+	run, err := s.missions.FindRun(ctx, tc, runID)
+	if err != nil {
+		return RunStreamSnapshot{}, err
+	}
+	wis, err := s.missions.ListWorkItemsByRun(ctx, tc, runID)
+	if err != nil {
+		return RunStreamSnapshot{}, err
+	}
+	exes, err := s.missions.ListExecutionsByRun(ctx, tc, runID)
+	if err != nil {
+		return RunStreamSnapshot{}, err
+	}
+	var aprs []dommsn.Approval
+	if s.approvals != nil {
+		aprs, _ = s.approvals.ListByRun(ctx, tc, runID)
+	}
+
+	isTerminal := run.Status == dommsn.RunCompleted ||
+		run.Status == dommsn.RunFailed ||
+		run.Status == dommsn.RunCancelled ||
+		run.Status == dommsn.RunWaitingApproval
+
+	cursor := fmt.Sprintf("%s:%d:%d:%d:%d", run.Status, run.UpdatedAt.UnixNano(), len(wis), len(exes), len(aprs))
+	if since != "" && since == cursor {
+		return RunStreamSnapshot{
+			Cursor:     cursor,
+			Changed:    false,
+			IsTerminal: isTerminal,
+		}, nil
+	}
+	return RunStreamSnapshot{
+		Cursor:     cursor,
+		Changed:    true,
+		IsTerminal: isTerminal,
+		MissionRun: &run,
+		WorkItems:  wis,
+		Executions: exes,
 		Approvals:  aprs,
 	}, nil
 }

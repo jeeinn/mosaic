@@ -146,6 +146,9 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Get("/mission-runs/{run}", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).GetRunDetail(r)
 			})
+			scoped.Get("/mission-runs/{run}/stream", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).GetRunStream(r)
+			})
 			scoped.Get("/mission-runs/{run}/integrity", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).VerifyRunIntegrity(r)
 			})

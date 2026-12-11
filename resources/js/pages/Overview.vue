@@ -73,6 +73,7 @@ interface RunDetail {
     mission_run: {
         id: string;
         status: string;
+        error_message?: string;
         agent_version_id?: string;
         team_version_id?: string;
         workflow_version_id?: string;
@@ -527,19 +528,66 @@ function switchTab(tab: TabKey) {
     if (tab === 'settings') void loadSettings();
 }
 
+async function loadFullRun(runID: string) {
+    const res = await fetch(`/api/v1/mission-runs/${runID}`);
+    const json = (await res.json()) as { code: number; data?: RunDetail };
+    if (json.code === 0 && json.data) {
+        activeRun.value = json.data;
+    }
+}
+
 async function pollRun(runID: string) {
-    for (let i = 0; i < 45; i++) {
-        const res = await fetch(`/api/v1/mission-runs/${runID}`);
-        const json = (await res.json()) as { code: number; data?: RunDetail };
+    await loadFullRun(runID);
+    let cursor = '';
+    for (let i = 0; i < 60; i++) {
+        const qs = cursor ? `?since=${encodeURIComponent(cursor)}` : '';
+        const res = await fetch(`/api/v1/mission-runs/${runID}/stream${qs}`);
+        const json = (await res.json()) as {
+            code: number;
+            data?: {
+                cursor: string;
+                changed: boolean;
+                is_terminal: boolean;
+                mission_run?: RunDetail['mission_run'];
+                work_items?: RunDetail['work_items'];
+                executions?: RunDetail['executions'];
+                approvals?: RunDetail['approvals'];
+            };
+        };
         if (json.code === 0 && json.data) {
-            activeRun.value = json.data;
-            const st = json.data.mission_run.status;
-            if (st === 'completed' || st === 'failed' || st === 'cancelled' || st === 'waiting_approval') {
+            cursor = json.data.cursor;
+            if (json.data.changed && activeRun.value && json.data.mission_run) {
+                activeRun.value = {
+                    ...activeRun.value,
+                    mission_run: json.data.mission_run,
+                    work_items: json.data.work_items ?? activeRun.value.work_items,
+                    executions: json.data.executions ?? activeRun.value.executions,
+                    approvals: json.data.approvals ?? activeRun.value.approvals,
+                };
+            }
+            if (json.data.is_terminal) {
+                await loadFullRun(runID);
                 return;
             }
         }
-        await new Promise((resolve) => setTimeout(resolve, 400));
+        await new Promise((resolve) => setTimeout(resolve, 450));
     }
+}
+
+async function cancelActiveRun() {
+    if (!activeRun.value) return;
+    const runID = activeRun.value.mission_run.id;
+    const res = await fetch(`/api/v1/mission-runs/${runID}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'cancelled by user' }),
+    });
+    const json = (await res.json()) as { code: number; message?: string };
+    if (json.code !== 0) {
+        errorMsg.value = json.message || '取消失败';
+        return;
+    }
+    await loadFullRun(runID);
 }
 
 async function submitQuickAsk() {
@@ -1108,8 +1156,22 @@ onMounted(() => {
                         >
                             {{ activeRun.mission_run.status }}
                         </span>
+                        <button
+                            v-if="['queued', 'running', 'waiting_approval'].includes(activeRun.mission_run.status)"
+                            type="button"
+                            class="rounded border border-red-300 bg-red-50 px-2 py-0.5 text-xs text-red-700 hover:bg-red-100"
+                            @click="cancelActiveRun"
+                        >
+                            取消执行
+                        </button>
                     </div>
                 </div>
+                <p
+                    v-if="activeRun.mission_run.error_message"
+                    class="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+                >
+                    失败/中止原因：{{ activeRun.mission_run.error_message }}
+                </p>
 
                 <!-- Human Approval 审批卡 -->
                 <div
