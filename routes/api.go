@@ -171,6 +171,9 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Post("/teams", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).CreateTeam(r)
 			})
+			scoped.Put("/teams/{team}", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).UpdateTeam(r)
+			})
 			scoped.Get("/workflows", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).ListWorkflowTemplates(r)
 			})
@@ -179,6 +182,9 @@ func API(route *routing.Router, cfg *config.Config) {
 			})
 			scoped.Post("/workflows", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).CreateWorkflowTemplate(r)
+			})
+			scoped.Put("/workflows/{workflow}", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).UpdateWorkflowTemplate(r)
 			})
 			scoped.Post("/team-missions", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).SubmitTeamMission(r)

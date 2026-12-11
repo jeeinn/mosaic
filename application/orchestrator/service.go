@@ -27,7 +27,19 @@ type CreateTeamInput struct {
 	Members     []domtm.MemberSpec
 }
 
+type UpdateTeamInput struct {
+	Name        string
+	Description string
+	Members     []domtm.MemberSpec
+}
+
 type CreateWorkflowInput struct {
+	Name        string
+	Description string
+	Stages      []domwf.StageSpec
+}
+
+type UpdateWorkflowInput struct {
 	Name        string
 	Description string
 	Stages      []domwf.StageSpec
@@ -195,6 +207,80 @@ func (s *Service) CreateTeam(ctx context.Context, tc tenancy.TenantContext, in C
 	return tm, ver, nil
 }
 
+// UpdateTeam appends a new immutable TeamVersion without mutating historical versions (V1.2-T1 / AC-07).
+func (s *Service) UpdateTeam(ctx context.Context, tc tenancy.TenantContext, teamID string, in UpdateTeamInput) (domtm.Team, domtm.TeamVersion, error) {
+	if !tc.Role.CanWriteResources() {
+		return domtm.Team{}, domtm.TeamVersion{}, shared.ErrForbidden
+	}
+	existing, err := s.teams.FindByID(ctx, tc, teamID)
+	if err != nil {
+		return domtm.Team{}, domtm.TeamVersion{}, err
+	}
+	if len(in.Members) == 0 {
+		return domtm.Team{}, domtm.TeamVersion{}, fmt.Errorf("%w: at least 1 member is required", shared.ErrInvalidArgument)
+	}
+	resolved := make([]domtm.MemberSpec, 0, len(in.Members))
+	for _, m := range in.Members {
+		agt, err := s.agents.FindByID(ctx, tc, m.AgentID)
+		if err != nil {
+			return domtm.Team{}, domtm.TeamVersion{}, err
+		}
+		verID := m.AgentVersionID
+		if verID == "" {
+			verID = agt.CurrentVersionID
+		}
+		enabled := m.Enabled
+		if !enabled && strings.TrimSpace(m.Responsibility) != "" {
+			enabled = true
+		}
+		resolved = append(resolved, domtm.MemberSpec{
+			AgentID:        agt.ID,
+			AgentVersionID: verID,
+			Responsibility: strings.TrimSpace(strings.ToLower(m.Responsibility)),
+			Enabled:        enabled,
+		})
+	}
+
+	versions, err := s.teams.ListVersions(ctx, tc, teamID)
+	if err != nil {
+		return domtm.Team{}, domtm.TeamVersion{}, err
+	}
+	nextVerNum := len(versions) + 1
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		name = existing.Name
+	}
+	desc := strings.TrimSpace(in.Description)
+	if desc == "" {
+		desc = existing.Description
+	}
+	payloadHash, membersJSON, err := shared.PayloadHash(resolved)
+	if err != nil {
+		return domtm.Team{}, domtm.TeamVersion{}, err
+	}
+	now := s.clock.NowUTC()
+	ver := domtm.TeamVersion{
+		ID:             shared.NewID(shared.PrefixTeamVersion),
+		OrganizationID: tc.OrganizationID,
+		TeamID:         teamID,
+		VersionNumber:  nextVerNum,
+		MembersJSON:    string(membersJSON),
+		PayloadHash:    payloadHash,
+		CreatedAt:      now,
+	}
+	err = s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		return s.teams.AppendVersion(txCtx, tc, teamID, name, desc, ver, now)
+	})
+	if err != nil {
+		return domtm.Team{}, domtm.TeamVersion{}, err
+	}
+	existing.Name = name
+	existing.Description = desc
+	existing.CurrentVersionID = ver.ID
+	existing.UpdatedAt = now
+	return existing, ver, nil
+}
+
 func (s *Service) ListTeams(ctx context.Context, tc tenancy.TenantContext) ([]domtm.Team, error) {
 	if !tc.Role.CanRead() {
 		return nil, shared.ErrForbidden
@@ -209,18 +295,41 @@ func (s *Service) ListTeamVersions(ctx context.Context, tc tenancy.TenantContext
 	return s.teams.ListVersions(ctx, tc, teamID)
 }
 
+func normalizeStages(stages []domwf.StageSpec) ([]domwf.StageSpec, error) {
+	if len(stages) == 0 {
+		return nil, fmt.Errorf("%w: at least 1 stage is required", shared.ErrInvalidArgument)
+	}
+	out := make([]domwf.StageSpec, 0, len(stages))
+	for _, st := range stages {
+		name := strings.TrimSpace(st.Name)
+		if name == "" {
+			return nil, fmt.Errorf("%w: stage name cannot be empty", shared.ErrInvalidArgument)
+		}
+		out = append(out, domwf.StageSpec{
+			Name:             name,
+			Required:         st.Required,
+			RequiresApproval: st.RequiresApproval,
+		})
+	}
+	return out, nil
+}
+
 func (s *Service) CreateWorkflowTemplate(ctx context.Context, tc tenancy.TenantContext, in CreateWorkflowInput) (domwf.Template, domwf.Version, error) {
 	if !tc.Role.CanWriteResources() {
 		return domwf.Template{}, domwf.Version{}, shared.ErrForbidden
 	}
-	if strings.TrimSpace(in.Name) == "" || len(in.Stages) == 0 {
-		return domwf.Template{}, domwf.Version{}, fmt.Errorf("%w: workflow name and at least 1 stage are required", shared.ErrInvalidArgument)
+	if strings.TrimSpace(in.Name) == "" {
+		return domwf.Template{}, domwf.Version{}, fmt.Errorf("%w: workflow name is required", shared.ErrInvalidArgument)
+	}
+	stages, err := normalizeStages(in.Stages)
+	if err != nil {
+		return domwf.Template{}, domwf.Version{}, err
 	}
 
 	now := s.clock.NowUTC()
 	tplID := shared.NewID(shared.PrefixWorkflow)
 	verID := shared.NewID(shared.PrefixWorkflowVer)
-	payloadHash, stagesJSON, err := shared.PayloadHash(in.Stages)
+	payloadHash, stagesJSON, err := shared.PayloadHash(stages)
 	if err != nil {
 		return domwf.Template{}, domwf.Version{}, err
 	}
@@ -250,6 +359,59 @@ func (s *Service) CreateWorkflowTemplate(ctx context.Context, tc tenancy.TenantC
 		return domwf.Template{}, domwf.Version{}, err
 	}
 	return tpl, ver, nil
+}
+
+// UpdateWorkflowTemplate appends a new immutable WorkflowVersion without mutating historical versions (V1.2-T1 / AC-07).
+func (s *Service) UpdateWorkflowTemplate(ctx context.Context, tc tenancy.TenantContext, templateID string, in UpdateWorkflowInput) (domwf.Template, domwf.Version, error) {
+	if !tc.Role.CanWriteResources() {
+		return domwf.Template{}, domwf.Version{}, shared.ErrForbidden
+	}
+	existing, err := s.wfTemplates.FindByID(ctx, tc, templateID)
+	if err != nil {
+		return domwf.Template{}, domwf.Version{}, err
+	}
+	stages, err := normalizeStages(in.Stages)
+	if err != nil {
+		return domwf.Template{}, domwf.Version{}, err
+	}
+	versions, err := s.wfTemplates.ListVersions(ctx, tc, templateID)
+	if err != nil {
+		return domwf.Template{}, domwf.Version{}, err
+	}
+	nextVerNum := len(versions) + 1
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		name = existing.Name
+	}
+	desc := strings.TrimSpace(in.Description)
+	if desc == "" {
+		desc = existing.Description
+	}
+	payloadHash, stagesJSON, err := shared.PayloadHash(stages)
+	if err != nil {
+		return domwf.Template{}, domwf.Version{}, err
+	}
+	now := s.clock.NowUTC()
+	ver := domwf.Version{
+		ID:                 shared.NewID(shared.PrefixWorkflowVer),
+		OrganizationID:     tc.OrganizationID,
+		WorkflowTemplateID: templateID,
+		VersionNumber:      nextVerNum,
+		StagesJSON:         string(stagesJSON),
+		PayloadHash:        payloadHash,
+		CreatedAt:          now,
+	}
+	err = s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		return s.wfTemplates.AppendVersion(txCtx, tc, templateID, name, desc, ver, now)
+	})
+	if err != nil {
+		return domwf.Template{}, domwf.Version{}, err
+	}
+	existing.Name = name
+	existing.Description = desc
+	existing.CurrentVersionID = ver.ID
+	existing.UpdatedAt = now
+	return existing, ver, nil
 }
 
 func (s *Service) ListWorkflowTemplates(ctx context.Context, tc tenancy.TenantContext) ([]domwf.Template, error) {

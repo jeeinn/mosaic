@@ -389,7 +389,38 @@ async function toggleAgent(agentID: string) {
     const res = await fetch(`/api/v1/agents/${agentID}/versions`);
     const json = (await res.json()) as { code: number; data?: { items: AgentVersionRow[] } };
     agentVersions.value = json.code === 0 && json.data ? json.data.items : [];
+    const latest = agentVersions.value[agentVersions.value.length - 1];
+    agentEditForm.value = {
+        instructions: latest?.instructions || '',
+        model_name: latest?.model_name || 'default',
+        allowed_tools: latest ? allowedTools(latest.policies_json).replace(/^无$/, '') : '',
+    };
     openAgentID.value = agentID;
+}
+
+const agentEditForm = ref({ instructions: '', model_name: 'default', allowed_tools: '' });
+const teamEditForm = ref({ agent_id: '', responsibility: 'analyst' });
+const workflowEditForm = ref({ stages: 'planning, execution, human_approval' });
+const versionEditMsg = ref('');
+
+async function publishAgentVersion(agentID: string) {
+    versionEditMsg.value = '';
+    const tools = agentEditForm.value.allowed_tools.split(',').map((s) => s.trim()).filter(Boolean);
+    const res = await fetch(`/api/v1/agents/${agentID}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            instructions: agentEditForm.value.instructions,
+            model_name: agentEditForm.value.model_name,
+            policies: { allowed_tools: tools },
+        }),
+    });
+    const json = (await res.json()) as { code: number; message?: string };
+    versionEditMsg.value = json.code === 0 ? '已发布 Agent 新版本（Append-Only）' : json.message || '发布失败';
+    if (json.code === 0) {
+        openAgentID.value = '';
+        await toggleAgent(agentID);
+    }
 }
 
 async function toggleTeam(teamID: string) {
@@ -400,7 +431,26 @@ async function toggleTeam(teamID: string) {
     const res = await fetch(`/api/v1/teams/${teamID}/versions`);
     const json = (await res.json()) as { code: number; data?: { items: TeamVersionRow[] } };
     teamVersions.value = json.code === 0 && json.data ? json.data.items : [];
+    teamEditForm.value = { agent_id: agents.value[0]?.id || '', responsibility: 'analyst' };
     openTeamID.value = teamID;
+}
+
+async function publishTeamVersion(teamID: string) {
+    versionEditMsg.value = '';
+    if (!teamEditForm.value.agent_id) return;
+    const res = await fetch(`/api/v1/teams/${teamID}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            members: [{ agent_id: teamEditForm.value.agent_id, responsibility: teamEditForm.value.responsibility, enabled: true }],
+        }),
+    });
+    const json = (await res.json()) as { code: number; message?: string };
+    versionEditMsg.value = json.code === 0 ? '已发布 Team 新版本（Append-Only）' : json.message || '发布失败';
+    if (json.code === 0) {
+        openTeamID.value = '';
+        await toggleTeam(teamID);
+    }
 }
 
 async function toggleWorkflow(workflowID: string) {
@@ -411,7 +461,29 @@ async function toggleWorkflow(workflowID: string) {
     const res = await fetch(`/api/v1/workflows/${workflowID}/versions`);
     const json = (await res.json()) as { code: number; data?: { items: WorkflowVersionRow[] } };
     workflowVersions.value = json.code === 0 && json.data ? json.data.items : [];
+    const latest = workflowVersions.value[workflowVersions.value.length - 1];
+    workflowEditForm.value = { stages: latest ? stageNames(latest.stages_json).replace(/\s*→\s*/g, ', ') : 'planning, execution' };
     openWorkflowID.value = workflowID;
+}
+
+async function publishWorkflowVersion(workflowID: string) {
+    versionEditMsg.value = '';
+    const stages = workflowEditForm.value.stages
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((name) => ({ name, required: true, requires_approval: name.toLowerCase().includes('approval') }));
+    const res = await fetch(`/api/v1/workflows/${workflowID}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stages }),
+    });
+    const json = (await res.json()) as { code: number; message?: string };
+    versionEditMsg.value = json.code === 0 ? '已发布 Workflow 新版本（Append-Only）' : json.message || '发布失败';
+    if (json.code === 0) {
+        openWorkflowID.value = '';
+        await toggleWorkflow(workflowID);
+    }
 }
 
 function parseIssues(raw?: string): Array<{ mission_run_id: string; issues: string[] }> {
@@ -1320,19 +1392,28 @@ onMounted(() => {
             </div>
 
             <div class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
-                <h2 class="text-sm font-semibold text-zinc-900">5. Agent 与 Team</h2>
+                <h2 class="text-sm font-semibold text-zinc-900">5. Agent、Team 与 Workflow（L3 可控版本编辑）</h2>
+                <p v-if="versionEditMsg" class="mt-2 text-xs text-emerald-700">{{ versionEditMsg }}</p>
                 <ul class="mt-3 space-y-1 text-xs">
                     <li v-for="agt in agents" :key="agt.id" class="rounded bg-zinc-50 px-3 py-1.5">
                         <div class="flex items-center justify-between gap-2">
                             <span><span class="font-medium">{{ agt.name }}</span><span class="ml-2 text-zinc-500">{{ agt.description }}</span></span>
-                            <button type="button" class="text-zinc-600 underline" @click="toggleAgent(agt.id)">查看版本</button>
+                            <button type="button" class="text-zinc-600 underline" @click="toggleAgent(agt.id)">版本与编辑</button>
                         </div>
-                        <ul v-if="openAgentID === agt.id" class="mt-2 space-y-1 border-t border-zinc-200 pt-2 text-[11px] text-zinc-600">
-                            <li v-for="ver in agentVersions" :key="ver.id">
-                                v{{ ver.version_number }} · {{ ver.model_name }} · {{ allowedTools(ver.policies_json) }}
-                                <p class="mt-0.5 whitespace-pre-wrap">{{ ver.instructions }}</p>
-                            </li>
-                        </ul>
+                        <div v-if="openAgentID === agt.id" class="mt-2 space-y-2 border-t border-zinc-200 pt-2 text-[11px] text-zinc-600">
+                            <ul class="space-y-1">
+                                <li v-for="ver in agentVersions" :key="ver.id">
+                                    v{{ ver.version_number }} · {{ ver.model_name }} · {{ allowedTools(ver.policies_json) }}
+                                    <p class="mt-0.5 whitespace-pre-wrap">{{ ver.instructions }}</p>
+                                </li>
+                            </ul>
+                            <div class="grid gap-1.5 border-t border-zinc-200 pt-2">
+                                <input v-model="agentEditForm.model_name" type="text" placeholder="模型名称" class="rounded border border-zinc-300 bg-white px-2 py-1" />
+                                <input v-model="agentEditForm.allowed_tools" type="text" placeholder="allowed_tools（逗号分隔）" class="rounded border border-zinc-300 bg-white px-2 py-1" />
+                                <textarea v-model="agentEditForm.instructions" rows="2" placeholder="新版本指令" class="rounded border border-zinc-300 bg-white px-2 py-1"></textarea>
+                                <button type="button" class="w-fit rounded bg-zinc-900 px-2.5 py-1 text-white" @click="publishAgentVersion(agt.id)">发布 Agent 新版本</button>
+                            </div>
+                        </div>
                     </li>
                     <li v-if="agents.length === 0" class="text-zinc-400">暂无 Agent</li>
                 </ul>
@@ -1340,14 +1421,23 @@ onMounted(() => {
                     <li v-for="tm in teams" :key="tm.id" class="rounded bg-zinc-50 px-3 py-1.5">
                         <div class="flex items-center justify-between gap-2">
                             <span><span class="font-medium">{{ tm.name }}</span><span class="ml-2 text-zinc-500">{{ tm.description }}</span></span>
-                            <button type="button" class="text-zinc-600 underline" @click="toggleTeam(tm.id)">查看职责</button>
+                            <button type="button" class="text-zinc-600 underline" @click="toggleTeam(tm.id)">职责与编辑</button>
                         </div>
-                        <ul v-if="openTeamID === tm.id" class="mt-2 space-y-1 border-t border-zinc-200 pt-2 font-mono text-[11px] text-zinc-600">
-                            <li v-for="ver in teamVersions" :key="ver.id">
-                                v{{ ver.version_number }}
-                                <p v-for="line in memberLines(ver.members_json)" :key="line">{{ line }}</p>
-                            </li>
-                        </ul>
+                        <div v-if="openTeamID === tm.id" class="mt-2 space-y-2 border-t border-zinc-200 pt-2 font-mono text-[11px] text-zinc-600">
+                            <ul class="space-y-1">
+                                <li v-for="ver in teamVersions" :key="ver.id">
+                                    v{{ ver.version_number }}
+                                    <p v-for="line in memberLines(ver.members_json)" :key="line">{{ line }}</p>
+                                </li>
+                            </ul>
+                            <div class="flex flex-wrap items-center gap-1.5 border-t border-zinc-200 pt-2 font-sans">
+                                <select v-model="teamEditForm.agent_id" class="rounded border border-zinc-300 bg-white px-2 py-1">
+                                    <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>
+                                </select>
+                                <input v-model="teamEditForm.responsibility" type="text" placeholder="职责（如 analyst）" class="rounded border border-zinc-300 bg-white px-2 py-1" />
+                                <button type="button" class="rounded bg-zinc-900 px-2.5 py-1 text-white" @click="publishTeamVersion(tm.id)">发布 Team 新版本</button>
+                            </div>
+                        </div>
                     </li>
                     <li v-if="teams.length === 0" class="text-zinc-400">暂无 Team。发起 Content 或 Development 后会自动生成。</li>
                 </ul>
@@ -1355,11 +1445,15 @@ onMounted(() => {
                     <li v-for="wf in workflows" :key="wf.id" class="rounded bg-zinc-50 px-3 py-1.5">
                         <div class="flex items-center justify-between gap-2">
                             <span><span class="font-medium">{{ wf.name }}</span><span class="ml-2 text-zinc-500">{{ wf.description }}</span></span>
-                            <button type="button" class="text-zinc-600 underline" @click="toggleWorkflow(wf.id)">查看阶段</button>
+                            <button type="button" class="text-zinc-600 underline" @click="toggleWorkflow(wf.id)">阶段与编辑</button>
                         </div>
-                        <p v-if="openWorkflowID === wf.id" class="mt-2 border-t border-zinc-200 pt-2 text-[11px] text-zinc-600">
-                            <span v-for="ver in workflowVersions" :key="ver.id">v{{ ver.version_number }} · {{ stageNames(ver.stages_json) }}</span>
-                        </p>
+                        <div v-if="openWorkflowID === wf.id" class="mt-2 space-y-2 border-t border-zinc-200 pt-2 text-[11px] text-zinc-600">
+                            <p class="space-x-2"><span v-for="ver in workflowVersions" :key="ver.id">v{{ ver.version_number }} · {{ stageNames(ver.stages_json) }}</span></p>
+                            <div class="flex flex-wrap items-center gap-1.5 border-t border-zinc-200 pt-2">
+                                <input v-model="workflowEditForm.stages" type="text" placeholder="阶段列表（逗号分隔，含 approval 自动需审批）" class="min-w-60 flex-1 rounded border border-zinc-300 bg-white px-2 py-1" />
+                                <button type="button" class="rounded bg-zinc-900 px-2.5 py-1 text-white" @click="publishWorkflowVersion(wf.id)">发布 Workflow 新版本</button>
+                            </div>
+                        </div>
                     </li>
                     <li v-if="workflows.length === 0" class="text-zinc-400">暂无 Workflow 模板。</li>
                 </ul>

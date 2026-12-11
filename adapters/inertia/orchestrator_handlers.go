@@ -47,6 +47,32 @@ func (h *OrchestratorHandlers) CreateTeam(r *web.Request) *web.Response {
 	return Created(r, map[string]any{"team": tm, "version": ver})
 }
 
+type updateTeamReq struct {
+	Name        string             `json:"name"`
+	Description string             `json:"description"`
+	Members     []domtm.MemberSpec `json:"members"`
+}
+
+func (h *OrchestratorHandlers) UpdateTeam(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[updateTeamReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	tm, ver, err := h.svc.UpdateTeam(r, tc, r.PathValue("team"), orchestrator.UpdateTeamInput{
+		Name:        req.Name,
+		Description: req.Description,
+		Members:     req.Members,
+	})
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"team": tm, "version": ver})
+}
+
 func (h *OrchestratorHandlers) ListTeamVersions(r *web.Request) *web.Response {
 	tc, err := tenancy.FromContext(r)
 	if err != nil {
@@ -95,6 +121,32 @@ func (h *OrchestratorHandlers) CreateWorkflowTemplate(r *web.Request) *web.Respo
 		return MapDomainError(r, err)
 	}
 	return Created(r, map[string]any{"template": tpl, "version": ver})
+}
+
+type updateWorkflowReq struct {
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	Stages      []domwf.StageSpec `json:"stages"`
+}
+
+func (h *OrchestratorHandlers) UpdateWorkflowTemplate(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[updateWorkflowReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	tpl, ver, err := h.svc.UpdateWorkflowTemplate(r, tc, r.PathValue("workflow"), orchestrator.UpdateWorkflowInput{
+		Name:        req.Name,
+		Description: req.Description,
+		Stages:      req.Stages,
+	})
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"template": tpl, "version": ver})
 }
 
 func (h *OrchestratorHandlers) ListWorkflowVersions(r *web.Request) *web.Response {
