@@ -251,10 +251,11 @@ V1.0 使用 `LocalStorageAdapter`，流式写入同时计算 SHA-256；云端 Sa
 ### 6.3 SQLite 运行基线与切 PostgreSQL 量化触发器
 
 V1.0 自部署默认使用 SQLite，必须配置：
-- `PRAGMA journal_mode = WAL;`
-- `PRAGMA foreign_keys = ON;`
-- `PRAGMA busy_timeout = 5000;`（≥ 5000ms）
-- **Worker 并发度 = 1**（单写者友好，避免 SQLite 写锁冲突）
+- `PRAGMA journal_mode = WAL;`（`go.laravel.com/db/sqlite` 自动启用）
+- `PRAGMA foreign_keys = ON;`（`go.laravel.com/db/sqlite` 自动启用）
+- `PRAGMA busy_timeout = 5000;`（≥ 5000ms，`go.laravel.com/db/sqlite` 自动启用）
+- **写连接池 `DB_MAX_CONNECTIONS = 1`**（ADR-010 SP-6 实测表明，Go 单写连接池可将 10 并发下写长尾 `write_max` 从 `2963.96ms` 降至 `79.63ms` 且吞吐提升 2.5 倍至 `747 ops/s`；只读巡检走独立只读连接）
+- **Worker 并发度 = 1**（`queue:work --concurrency=1`，框架默认值即为 `1`）
 - 禁止将 `.sqlite` 文件放置于 NFS/SMB 等网络共享文件系统。
 
 **切换 PostgreSQL 的硬性触发条件**（满足任一条即切 PG）：
@@ -379,5 +380,19 @@ V1.0 自部署默认使用 SQLite，必须配置：
 | **ADR-007** | 部署与分发形态 | **自部署开源优先 + 云端 SaaS 多租户架构就绪（Hybrid Ready）**：V1.0 默认 SQLite 单机自部署，底层前置多租户隔离、配额与 PG 兼容，MVP 不做云托管商业化运营与计费 | **已修订（v0.2）** |
 | **ADR-008** | 数据库与演进 | SQLite 作为 V1.0 默认库（WAL/FK/`busy_timeout>=5000ms`/Worker=1），严格遵守 `DOMAIN-MODEL.md §7` 跨库规范；**双库 CI 于 M3 前合入**；满足 10 并发锁等待 P95 > 200ms 或云端多 Worker 部署时切换 PostgreSQL | **已修订（v0.2）** |
 | **ADR-009** | Web 框架与隔离 | 首选 Laravel Go（固定版本），但必须通过 **ORM/Migration/Queue/Inertia 四层 Port+Adapter** 隔离且 `domain/`/`application/` 零框架依赖，并受 ADR-010 退路触发器约束 | **已修订（v0.2）** |
-| **ADR-010** | Laravel Go Pre-M0 Spike 裁决 | **【待 Pre-M0 完成签字】** 记录 Go 1.27+、SQLite 手切、Queue 重试、Durable Workflow 崩溃恢复、Inertia 闭环与 SQLite 10 并发压测实测结果；任一必验失败或后续 v0.4 Breaking 修复 >3 人日，立即触发 §3.3 退路架构 | **待执行（Pre-M0 门禁）** |
+| **ADR-010** | Laravel Go Pre-M0 Spike 裁决 | **【已签字通过 · 2026-12-11】** 基于 `go1.27.4` + `go.laravel.com v0.3.0` 实测 **SP-1 ~ SP-6 全部通过**，准予进入 M0（详见下方 ADR-010 签字记录）；仍保留 **v0.4 Breaking 修复 >3 人日立即触发 §3.3 退路架构** 的硬性止损条款 | **已通过（签字生效）** |
 | **ADR-011** | 可验证双快照与完整性链 | 采用四版本配置快照 + 按 `mission_run_id` 分片的 SHA-256 证据链 + 数据库层 Append-Only 触发器 + 限流只读巡检 Job，构成 Mosaic 核心差异化壁垒 | **新增（v0.2）** |
+
+### ADR-010 签字记录（Pre-M0 Spike 实测结论 · 2026-12-11）
+
+- **验证环境**：Windows amd64、`go1.27.4`、`Node v22.20.0`、`go.laravel.com v0.3.0`（固定版本）、纯 Go `modernc.org/sqlite v1.62.0`（零 CGO/GCC 依赖）。
+- **六项必验实测数据**：
+  1. **SP-1 工具链与脚手架（PASS）**：`laravel/go` v0.3.0 零改造编译通过，二进制自带完整 CLI（`migrate`、`queue:work`、`workflow:list/show`、`key:generate`），无需强依赖外部全局 `laravel` 安装器。
+  2. **SP-2 SQLite 手切与约束（PASS）**：`go.laravel.com/db/sqlite` 自动开启 `journal_mode=wal`、`foreign_keys=1`、`busy_timeout=5000` 与 `BEGIN IMMEDIATE`；跨租户复合外键拒绝生效（`db.ForeignKeyViolation`, SQLite 787）；`BEFORE UPDATE`/`BEFORE DELETE` Append-Only 触发器准确抛出 `append_only_violation`（SQLite 1811）。
+  3. **SP-3 Queue 重试与死信（PASS）**：SQLite `database` 驱动下 `queue.Options{Tries, Backoff}` 实测生效——3 次重试任务前 2 次退避失败、第 3 次成功；2 次必败任务耗尽后落入 `failed_jobs`（`pending_jobs=0, failed_jobs=1`）；注意尝试次数 API 为 `queue.AttemptOf(ctx).Number()`。
+  4. **SP-4 Durable Workflow 跨进程强杀恢复（PASS）**：`workflow.CreateTables(ctx)` + `WORKFLOW_STORE=database` 下，Worker 1（PID 36868）执行 `step-one` 后遭 `Stop-Process -Force` 强杀，重启 Worker 2（PID 38068）从日志恢复，**未重跑 `step-one`**（`Tries=1`）并完成 `step-two`（PID 38068），输出 `"step1-ok+step2-ok"`。**实测注意**：`workflow.StartOnce` 幂等键仅作用于活跃 Run，终态后重调同 Key 会建新 Run，因此 `MissionRun` 幂等锚点必须由 Mosaic 领域库独立守护。
+  5. **SP-5 Inertia + Vue 3 + TypeScript（PASS）**：虽然官方模板默认 React 19，切换至 `vue@3.5` + `@inertiajs/vue3@^3.8.0` + `@vitejs/plugin-vue` + `vue-tsc` + `vite-plus (vp build)` 顺畅通过：`vue-tsc --noEmit` 0 错、`vp build` 432ms 产出 `public/build/manifest.json`、Go 集成测试验证 HTML 资产注入、`data-page`、Inertia JSON 协议与 `/api/version` 全绿。
+  6. **SP-6 SQLite 10 并发混合读写基准（PASS，阈值 P95 ≤ 200ms）**：10 并发 × 100 ops（40% Append-Only SHA-256 写入 + 30% CAS 更新 + 30% 读取，总 1000 ops）：
+     - `DB_MAX_CONNECTIONS=10`：`errors=0, sqlite_busy=0`, `301.6 ops/s`, **`all_p95=12.38ms`**, `write_p95=14.79ms`, 但 `write_p99=682.88ms`, `write_max=2963.96ms`。
+     - `DB_MAX_CONNECTIONS=1`：`errors=0, sqlite_busy=0`, **`747.1 ops/s`**, **`all_p95=38.29ms`**, **`write_p99=55.79ms`**, **`write_max=79.63ms`**（尾延迟降低 37 倍）。
+- **最终裁决**：**继续采用 Laravel Go v0.3.0，正式解锁 M0**；严格执行四层 Port+Adapter 与 CI 静态依赖门禁，SQLite 写连接池锁定 `DB_MAX_CONNECTIONS=1`；若后续升级 `v0.4` 引入的 Breaking Changes 修复预估 > 3 人日，立即触发 §3.3 退路架构。

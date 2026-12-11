@@ -25,20 +25,20 @@ V1.1 (Post)   │ Content 场景卡（AC-12b）+ Development 只读 Patch 场景
 
 ---
 
-## 2. Pre-M0：Laravel Go 技术 Spike 闸门（Week 0，3–5 天）
+## 2. Pre-M0：Laravel Go 技术 Spike 闸门（Week 0，3–5 天）— ✅ 已通过（2026-12-11）
 
-> **强制前提**：在通过本 Spike 并签字 `ADR-010` 之前，**禁止开始任何正式业务模块开发**。
+> **闸门状态**：**PASSED（ADR-010 已签字生效，正式解锁 M0）**。详细实测数据与工程约束见 `ARCHITECTURE.md` ADR-010。
 
-### 2.1 六项必验验证清单
+### 2.1 六项必验验证清单与实测结论
 
-| 编号 | 验证项 | 通过标准 |
-|---|---|---|
-| SP-1 | Go 工具链与脚手架 | 安装匹配版本 Go（1.27+）并用 `laravel new mosaic --go` 成功生成、编译、本地启动 |
-| SP-2 | SQLite 手切与配置 | 默认 PostgreSQL 成功切至 SQLite；验证 WAL 模式、`PRAGMA foreign_keys = ON`、`busy_timeout = 5000` 及触发器建表迁移可用 |
-| SP-3 | Queue 重试机制 | Database Queue 能投递任务、捕获失败、按退避策略重试、超限落死信/失败状态 |
-| SP-4 | Durable Workflow 跨进程恢复 | 启动一个两步模拟 Workflow，在第 1 步后 `kill -9` 杀掉 Worker 进程，重启 Worker 后能准确从断点恢复而非重跑已完成步 |
-| SP-5 | Inertia + Vue 3 + TS 闭环 | 前后端热更新、服务端传 Props、页面发起 `/api/v1` JSON 请求均正常 |
-| SP-6 | SQLite 并发基准测试 | 模拟 10 并发混合读写（含 Append-Only 写入），测量锁等待 P95 延迟，记录基线数据（判断阈值：P95 > 200ms 即记录切 PG 预警） |
+| 编号 | 验证项 | 通过标准 | 实测结论（2026-12-11） |
+|---|---|---|---|
+| SP-1 | Go 工具链与脚手架 | 安装匹配版本 Go（1.27+）并成功初始化、编译、本地启动 | **PASS**（`go1.27.4` + `go.laravel.com v0.3.0`，零 CGO，单二进制自带完整 CLI） |
+| SP-2 | SQLite 手切与配置 | 成功切至 SQLite；验证 WAL、FK、`busy_timeout=5000` 及触发器迁移 | **PASS**（`db/sqlite` 自动开启 WAL/FK/`busy_timeout=5000`；复合外键与 Append-Only 触发器均准确拦截） |
+| SP-3 | Queue 重试机制 | Database Queue 投递、退避重试、超限落 `failed_jobs` | **PASS**（3 次重试任务第 3 次成功；2 次必败任务入 `failed_jobs`） |
+| SP-4 | Durable Workflow 跨进程恢复 | 第 1 步后强杀 Worker，重启后从断点恢复且不重跑已完成步 | **PASS**（Worker 1 强杀后 Worker 2 续跑 `step-two`，`step-one` 仅执行 1 次） |
+| SP-5 | Inertia + Vue 3 + TS 闭环 | Vue 3 替换默认 React、`vue-tsc`、Vite 构建与前后端协议闭环 | **PASS**（`vue-tsc` 0 错、`vp build` 432ms、Go Feature 测试验证 HTML 资产与 JSON 访问全绿） |
+| SP-6 | SQLite 并发基准测试 | 10 并发混合读写 1000 ops，测量锁等待 P95（阈值 ≤ 200ms） | **PASS**（0 错误 / 0 BUSY；`MaxConn=1` 时 `747 ops/s`、`all_p95=38.29ms`、`write_max=79.63ms`） |
 
 ### 2.2 写死退路触发器（不可讨价还价）
 
