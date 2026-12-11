@@ -20,6 +20,7 @@
 [x] Week 10–12    │ M5: 业务场景验证与 V1.0 收敛（多 Agent Demo A + Demo C + 全量 V1.0 AC 冻结发布）
 [x] V1.1          │ Content 场景卡（AC-12b：文章 Markdown + 标题备选 + 引用 + 人工审批）
 [x] V1.1          │ Development 只读 Patch 场景卡（Demo B / AC-12c）
+[ ] V1.2 (4w)     │ 可控配置与生产可用性（L3 版本编辑 + 实时执行流 + RBAC 管理 + 可选外部 Provider + 双库回归）
 ```
 
 > **核心策略**：第 5 周（M2.5）即交付可用产品闭环，避免走到第 10 周仍无端到端产物；双库 CI 后移至 M3 准入门禁，不拖慢 M0–M2 单人起盘节奏。
@@ -199,6 +200,28 @@
 - [x] Agent 版本只读：展开后可见指令、模型与 `allowed_tools`。
 - [x] Team 职责只读：`GET /api/v1/teams/{id}/versions` 展示职责与 Agent。
 - [x] 执行详情展示四份快照标识：WorkflowVersion、TeamVersion、AgentVersion、Plan `config_snapshot_hash`。
+
+---
+
+## 3.5 V1.2 演进规划：可控配置与生产可用性（4 周，待执行）
+
+> **规划目标**：在严守 `AGENTS.md` 十大架构红线（Append-Only 不可变、多租户零信任、无 `Mission.mode`、无重型基础设施）的前提下，将 Mosaic 从“预设场景 + 只读目录”升级为**用户可自定义 Agent / Team / Workflow 版本、具备实时可观测性与租户成员管理的生产可用版本**。  
+> **代码版本对应**：本阶段按 SemVer 规划为 `v0.2.0`（文档里程碑仍标注为 `V1.2`）。
+
+### 阶段排期与任务清单
+
+| 周期 | 任务编号 | 任务名称 | 核心交付内容 | 验收标准与必补测试 |
+|---|---|---|---|---|
+| **Week 1** | **V1.2-T1** | **Agent / Team / Workflow 可控版本编辑（L3 解锁）** | 开放创建并发布新版本的 API 与前端表单（Agent 指令/模型/`allowed_tools`、Team 角色成员映射、Workflow 阶段顺序）；仍不做可视化拖拽编辑器。 | 1. 严守 Append-Only：编辑只产生新 `*_version`，历史 `MissionRun` 与 `Execution` 仍绑定旧版本；<br>2. 负面测试：跨租户编辑拒绝、`allowed_tools` 越权校验、非法 DAG/空阶段拦截。 |
+| **Week 1–2** | **V1.2-T2** | **实时执行流（SSE / 增量轮询）与 Mission 详情增强** | 提供租户鉴权的 MissionRun 实时状态流（SSE 或轻量化增量轮询），在前端实时展示 WorkItem 进度、Tool 调用摘要、失败原因与受控重试/取消入口。 | 1. 严守请求与执行隔离（红线 9），不阻塞 SQLite 写入；<br>2. 负面测试：跨租户订阅拒绝、取消/重试遵循状态机 + CAS。 |
+| **Week 2** | **V1.2-T3** | **租户成员与 4 级 RBAC 管理闭环** | 开放组织成员邀请/移除、角色变更（Owner / Admin / Member / Viewer）的 `/api/v1` 接口与设置页交互；所有敏感操作落 `audit_logs` 并携带 `request_id`。 | 1. 保留至少 1 名 Owner 的保护不变式；<br>2. 负面测试：Viewer/Member 越权操作 403、跨租户成员操作拒绝、审计日志 Append-Only 验证。 |
+| **Week 3** | **V1.2-T4** | **外部 Provider 能力扩展（二选一，开工前确认）** | **选项 A**：接入受 `PolicyEngine` 管控的 **MCP ToolProvider**（白名单工具 + 超时/配额护栏）；<br>**选项 B**：增强 **Development 沙箱受控测试执行**（隔离目录 + 命令白名单 + 超时强杀）。 | 1. 仍保持 Provider 接口隔离，不污染 `domain/` 与 `application/`；<br>2. 负面测试：未授权工具/命令拦截、超时与取消生效、无明文密钥泄露。 |
+| **Week 4** | **V1.2-T5** | **V1.2 双库回归与文档同步** | 在 SQLite + PostgreSQL 双库跑通全量单元/集成测试与前端 `vue-tsc` + `vp build`；同步更新 `PRD.md`、`DOMAIN-MODEL.md`、`ARCHITECTURE.md` 与 `CHANGELOG.md`。 | 1. `scripts/archcheck` 0 违规；<br>2. SQLite & PostgreSQL 双库测试 100% 通过；<br>3. 达到发布 `v0.2.0` 准出条件。 |
+
+### V1.2 明确边界（继续不做）
+- 仍不做远端 `git push` / 自动 PR / deploy key / 自动 rebase；
+- 仍不做可视化 Workflow 拖拽编辑器；
+- 仍不引入 Redis、Kafka、向量数据库或自动支付计费系统。
 
 ---
 
