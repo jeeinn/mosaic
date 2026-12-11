@@ -202,6 +202,13 @@ func (s *Service) ListTeams(ctx context.Context, tc tenancy.TenantContext) ([]do
 	return s.teams.List(ctx, tc)
 }
 
+func (s *Service) ListTeamVersions(ctx context.Context, tc tenancy.TenantContext, teamID string) ([]domtm.TeamVersion, error) {
+	if !tc.Role.CanRead() {
+		return nil, shared.ErrForbidden
+	}
+	return s.teams.ListVersions(ctx, tc, teamID)
+}
+
 func (s *Service) CreateWorkflowTemplate(ctx context.Context, tc tenancy.TenantContext, in CreateWorkflowInput) (domwf.Template, domwf.Version, error) {
 	if !tc.Role.CanWriteResources() {
 		return domwf.Template{}, domwf.Version{}, shared.ErrForbidden
@@ -250,6 +257,13 @@ func (s *Service) ListWorkflowTemplates(ctx context.Context, tc tenancy.TenantCo
 		return nil, shared.ErrForbidden
 	}
 	return s.wfTemplates.List(ctx, tc)
+}
+
+func (s *Service) ListWorkflowVersions(ctx context.Context, tc tenancy.TenantContext, templateID string) ([]domwf.Version, error) {
+	if !tc.Role.CanRead() {
+		return nil, shared.ErrForbidden
+	}
+	return s.wfTemplates.ListVersions(ctx, tc, templateID)
 }
 
 // --- Multi-Agent Mission Submission & Orchestration ---

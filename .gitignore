@@ -32,6 +32,7 @@ storage/artifacts/
 # Frontend dependencies & build artifacts
 node_modules/
 public/build/
+public/hot
 bootstrap/ssr/
 
 # Editor/IDE

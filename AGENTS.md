@@ -65,7 +65,7 @@
    禁止在 HTTP / Inertia Handler 中同步运行 Agent Loop 或长耗时工具；Web 请求仅负责校验、建单与投递异步执行。
 
 10. **红线 10 — 严守 MVP 不做清单**  
-    未经明确批准，禁止顺手实现或引入：`git push` / 远端 PR / deploy key / 自动 rebase、V1.1 首页卡片（Content/Development）、Redis、Kafka、向量数据库、可视化 Workflow 拖拽编辑器、支付计费系统。
+    未经明确批准，禁止顺手实现或引入：`git push` / 远端 PR / deploy key / 自动 rebase、Redis、Kafka、向量数据库、可视化 Workflow 拖拽编辑器、支付计费系统。V1.1 的 Content 与 Development 首页卡片已经交付，不在此禁令内。
 
 ---
 

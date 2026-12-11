@@ -195,6 +195,10 @@
 - [x] Development 任务落在 `project.kind = development` 且 `project_repos >= 1`，不新增 `Mission.mode`。默认 Research 项目保持不变。
 - [x] 项目资料：首页可维护 `documents`，检索限定在当前租户与项目内（`PRD.md` §6.3）。
 - [x] `project.file.read` 只读沙箱；设置页只读展示成员、配额、审计，以及 Agent / Team 列表。
+- [x] Workflow 模板只读：`GET /api/v1/workflows/{id}/versions` 展示阶段名，无拖拽编辑器。
+- [x] Agent 版本只读：展开后可见指令、模型与 `allowed_tools`。
+- [x] Team 职责只读：`GET /api/v1/teams/{id}/versions` 展示职责与 Agent。
+- [x] 执行详情展示四份快照标识：WorkflowVersion、TeamVersion、AgentVersion、Plan `config_snapshot_hash`。
 
 ---
 

@@ -47,6 +47,18 @@ func (h *OrchestratorHandlers) CreateTeam(r *web.Request) *web.Response {
 	return Created(r, map[string]any{"team": tm, "version": ver})
 }
 
+func (h *OrchestratorHandlers) ListTeamVersions(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	items, err := h.svc.ListTeamVersions(r, tc, r.PathValue("team"))
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"items": items})
+}
+
 func (h *OrchestratorHandlers) ListTeams(r *web.Request) *web.Response {
 	tc, err := tenancy.FromContext(r)
 	if err != nil {
@@ -83,6 +95,18 @@ func (h *OrchestratorHandlers) CreateWorkflowTemplate(r *web.Request) *web.Respo
 		return MapDomainError(r, err)
 	}
 	return Created(r, map[string]any{"template": tpl, "version": ver})
+}
+
+func (h *OrchestratorHandlers) ListWorkflowVersions(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	items, err := h.svc.ListWorkflowVersions(r, tc, r.PathValue("workflow"))
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"items": items})
 }
 
 func (h *OrchestratorHandlers) ListWorkflowTemplates(r *web.Request) *web.Response {

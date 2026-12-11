@@ -127,6 +127,8 @@ Mosaic
 9. Agent 配置（Identity / Instructions / Model / Capabilities / Policies 与版本历史）。
 10. Organization 设置（Model Providers、Secrets 掩码管理、成员 RBAC、配额与只读审计日志）。
 
+> **V1.1 首页进度（2026-12-12）**：上述页面没有拆成多路由。工作台包含 Quick Ask、三张场景卡、项目资料和执行详情（含四份快照标识）。设置页只读展示成员、配额、审计、Agent 版本、Team 职责和 Workflow 阶段。不提供拖拽编辑。
+
 ### 4.4 Mission 执行详情页核心展示
 
 MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状态时间线 + 阶段/任务列表**呈现：

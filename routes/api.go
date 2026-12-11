@@ -165,11 +165,17 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Get("/teams", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).ListTeams(r)
 			})
+			scoped.Get("/teams/{team}/versions", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).ListTeamVersions(r)
+			})
 			scoped.Post("/teams", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).CreateTeam(r)
 			})
 			scoped.Get("/workflows", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).ListWorkflowTemplates(r)
+			})
+			scoped.Get("/workflows/{workflow}/versions", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).ListWorkflowVersions(r)
 			})
 			scoped.Post("/workflows", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).CreateWorkflowTemplate(r)

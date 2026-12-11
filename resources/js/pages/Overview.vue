@@ -77,6 +77,12 @@ interface RunDetail {
         team_version_id?: string;
         workflow_version_id?: string;
     };
+    snapshot?: {
+        workflow_version_id?: string;
+        team_version_id?: string;
+        agent_version_ids_json?: string;
+        config_snapshot_hash?: string;
+    };
     integrity?: IntegrityReport;
     work_items: WorkItemDetail[];
     executions: ExecutionDetail[];
@@ -208,11 +214,67 @@ interface TeamRow {
     name: string;
     description: string;
 }
+interface WorkflowRow {
+    id: string;
+    name: string;
+    description: string;
+}
+interface AgentVersionRow {
+    id: string;
+    version_number: number;
+    instructions: string;
+    model_name: string;
+    policies_json: string;
+}
+interface TeamVersionRow {
+    id: string;
+    version_number: number;
+    members_json: string;
+}
+interface WorkflowVersionRow {
+    id: string;
+    version_number: number;
+    stages_json: string;
+}
 const members = ref<MemberRow[]>([]);
 const quota = ref<QuotaRow | null>(null);
 const auditLogs = ref<AuditRow[]>([]);
 const agents = ref<AgentRow[]>([]);
 const teams = ref<TeamRow[]>([]);
+const workflows = ref<WorkflowRow[]>([]);
+const openAgentID = ref('');
+const agentVersions = ref<AgentVersionRow[]>([]);
+const openTeamID = ref('');
+const teamVersions = ref<TeamVersionRow[]>([]);
+const openWorkflowID = ref('');
+const workflowVersions = ref<WorkflowVersionRow[]>([]);
+
+function allowedTools(policiesJSON: string): string {
+    try {
+        const parsed = JSON.parse(policiesJSON) as { allowed_tools?: string[] };
+        return (parsed.allowed_tools ?? []).join(', ') || '—';
+    } catch {
+        return '—';
+    }
+}
+
+function stageNames(stagesJSON: string): string {
+    try {
+        const stages = JSON.parse(stagesJSON) as { name?: string }[];
+        return stages.map((s) => s.name).filter(Boolean).join(' → ') || '—';
+    } catch {
+        return '—';
+    }
+}
+
+function memberLines(membersJSON: string): string[] {
+    try {
+        const members = JSON.parse(membersJSON) as { responsibility?: string; agent_id?: string }[];
+        return members.map((m) => `${m.responsibility || '—'} · ${m.agent_id || '—'}`);
+    } catch {
+        return [];
+    }
+}
 
 async function loadInitial() {
     if (!props.user) return;
@@ -283,7 +345,7 @@ async function loadArtifacts() {
 
 async function loadSettings() {
     if (!props.user) return;
-    const [secRes, provRes, chkRes, memRes, quotaRes, auditRes, agentRes, teamRes] = await Promise.all([
+    const [secRes, provRes, chkRes, memRes, quotaRes, auditRes, agentRes, teamRes, wfRes] = await Promise.all([
         fetch('/api/v1/secrets'),
         fetch('/api/v1/model-providers'),
         fetch('/api/v1/integrity-checks'),
@@ -292,6 +354,7 @@ async function loadSettings() {
         fetch('/api/v1/audit-logs'),
         fetch('/api/v1/agents'),
         fetch('/api/v1/teams'),
+        fetch('/api/v1/workflows'),
     ]);
     const secJson = (await secRes.json()) as { code: number; data?: { items: SecretSummary[] } };
     if (secJson.code === 0 && secJson.data) {
@@ -314,6 +377,41 @@ async function loadSettings() {
     if (agentJson.code === 0 && agentJson.data) agents.value = agentJson.data.items;
     const teamJson = (await teamRes.json()) as { code: number; data?: { items: TeamRow[] } };
     if (teamJson.code === 0 && teamJson.data) teams.value = teamJson.data.items;
+    const wfJson = (await wfRes.json()) as { code: number; data?: { items: WorkflowRow[] } };
+    if (wfJson.code === 0 && wfJson.data) workflows.value = wfJson.data.items;
+}
+
+async function toggleAgent(agentID: string) {
+    if (openAgentID.value === agentID) {
+        openAgentID.value = '';
+        return;
+    }
+    const res = await fetch(`/api/v1/agents/${agentID}/versions`);
+    const json = (await res.json()) as { code: number; data?: { items: AgentVersionRow[] } };
+    agentVersions.value = json.code === 0 && json.data ? json.data.items : [];
+    openAgentID.value = agentID;
+}
+
+async function toggleTeam(teamID: string) {
+    if (openTeamID.value === teamID) {
+        openTeamID.value = '';
+        return;
+    }
+    const res = await fetch(`/api/v1/teams/${teamID}/versions`);
+    const json = (await res.json()) as { code: number; data?: { items: TeamVersionRow[] } };
+    teamVersions.value = json.code === 0 && json.data ? json.data.items : [];
+    openTeamID.value = teamID;
+}
+
+async function toggleWorkflow(workflowID: string) {
+    if (openWorkflowID.value === workflowID) {
+        openWorkflowID.value = '';
+        return;
+    }
+    const res = await fetch(`/api/v1/workflows/${workflowID}/versions`);
+    const json = (await res.json()) as { code: number; data?: { items: WorkflowVersionRow[] } };
+    workflowVersions.value = json.code === 0 && json.data ? json.data.items : [];
+    openWorkflowID.value = workflowID;
 }
 
 function parseIssues(raw?: string): Array<{ mission_run_id: string; issues: string[] }> {
@@ -998,8 +1096,10 @@ onMounted(() => {
                         '等待 Worker 调度...'
                     }}</pre>
                     <div class="flex flex-wrap gap-4 font-mono text-[11px] text-zinc-500">
-                        <span v-if="activeRun.mission_run.team_version_id">TeamVer: {{ activeRun.mission_run.team_version_id }}</span>
-                        <span v-if="activeRun.mission_run.workflow_version_id">WorkflowVer: {{ activeRun.mission_run.workflow_version_id }}</span>
+                        <span>Workflow: {{ activeRun.snapshot?.workflow_version_id || activeRun.mission_run.workflow_version_id || '—' }}</span>
+                        <span>Team: {{ activeRun.snapshot?.team_version_id || activeRun.mission_run.team_version_id || '—' }}</span>
+                        <span>Agent: {{ activeRun.snapshot?.agent_version_ids_json || activeRun.mission_run.agent_version_id || '—' }}</span>
+                        <span>Plan: {{ activeRun.snapshot?.config_snapshot_hash?.slice(0, 16) || '—' }}</span>
                         <span>Executions: {{ activeRun.executions.length }}</span>
                         <span v-if="activeRun.integrity?.head_chain_hash">
                             ChainHead: {{ activeRun.integrity.head_chain_hash.slice(0, 16) }}…
@@ -1223,17 +1323,45 @@ onMounted(() => {
                 <h2 class="text-sm font-semibold text-zinc-900">5. Agent 与 Team</h2>
                 <ul class="mt-3 space-y-1 text-xs">
                     <li v-for="agt in agents" :key="agt.id" class="rounded bg-zinc-50 px-3 py-1.5">
-                        <span class="font-medium">{{ agt.name }}</span>
-                        <span class="ml-2 text-zinc-500">{{ agt.description }}</span>
+                        <div class="flex items-center justify-between gap-2">
+                            <span><span class="font-medium">{{ agt.name }}</span><span class="ml-2 text-zinc-500">{{ agt.description }}</span></span>
+                            <button type="button" class="text-zinc-600 underline" @click="toggleAgent(agt.id)">查看版本</button>
+                        </div>
+                        <ul v-if="openAgentID === agt.id" class="mt-2 space-y-1 border-t border-zinc-200 pt-2 text-[11px] text-zinc-600">
+                            <li v-for="ver in agentVersions" :key="ver.id">
+                                v{{ ver.version_number }} · {{ ver.model_name }} · {{ allowedTools(ver.policies_json) }}
+                                <p class="mt-0.5 whitespace-pre-wrap">{{ ver.instructions }}</p>
+                            </li>
+                        </ul>
                     </li>
                     <li v-if="agents.length === 0" class="text-zinc-400">暂无 Agent</li>
                 </ul>
                 <ul class="mt-3 space-y-1 text-xs">
                     <li v-for="tm in teams" :key="tm.id" class="rounded bg-zinc-50 px-3 py-1.5">
-                        <span class="font-medium">{{ tm.name }}</span>
-                        <span class="ml-2 text-zinc-500">{{ tm.description }}</span>
+                        <div class="flex items-center justify-between gap-2">
+                            <span><span class="font-medium">{{ tm.name }}</span><span class="ml-2 text-zinc-500">{{ tm.description }}</span></span>
+                            <button type="button" class="text-zinc-600 underline" @click="toggleTeam(tm.id)">查看职责</button>
+                        </div>
+                        <ul v-if="openTeamID === tm.id" class="mt-2 space-y-1 border-t border-zinc-200 pt-2 font-mono text-[11px] text-zinc-600">
+                            <li v-for="ver in teamVersions" :key="ver.id">
+                                v{{ ver.version_number }}
+                                <p v-for="line in memberLines(ver.members_json)" :key="line">{{ line }}</p>
+                            </li>
+                        </ul>
                     </li>
                     <li v-if="teams.length === 0" class="text-zinc-400">暂无 Team。发起 Content 或 Development 后会自动生成。</li>
+                </ul>
+                <ul class="mt-3 space-y-1 text-xs">
+                    <li v-for="wf in workflows" :key="wf.id" class="rounded bg-zinc-50 px-3 py-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <span><span class="font-medium">{{ wf.name }}</span><span class="ml-2 text-zinc-500">{{ wf.description }}</span></span>
+                            <button type="button" class="text-zinc-600 underline" @click="toggleWorkflow(wf.id)">查看阶段</button>
+                        </div>
+                        <p v-if="openWorkflowID === wf.id" class="mt-2 border-t border-zinc-200 pt-2 text-[11px] text-zinc-600">
+                            <span v-for="ver in workflowVersions" :key="ver.id">v{{ ver.version_number }} · {{ stageNames(ver.stages_json) }}</span>
+                        </p>
+                    </li>
+                    <li v-if="workflows.length === 0" class="text-zinc-400">暂无 Workflow 模板。</li>
                 </ul>
             </div>
         </section>
