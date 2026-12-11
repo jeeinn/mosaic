@@ -284,31 +284,77 @@ async function loadInitial() {
     if (json.code === 0 && json.data) {
         orgs.value = json.data.items;
     }
+    await loadWorkspaces();
     await loadProjects();
 }
 
-const projectForm = ref({ name: '', kind: 'general', description: '' });
+interface WorkspaceSummary {
+    id: string;
+    name: string;
+}
+const workspaces = ref<WorkspaceSummary[]>([]);
+const workspaceForm = ref({ name: '' });
+const workspaceMsg = ref('');
+const projectForm = ref({ workspace_id: '', name: '', kind: 'general', description: '' });
 const projectMsg = ref('');
+
+type SettingsTabKey = 'workspace' | 'model' | 'versions' | 'governance' | 'integrity';
+const settingsTab = ref<SettingsTabKey>('workspace');
+const settingsTabs: Array<{ key: SettingsTabKey; label: string }> = [
+    { key: 'workspace', label: '工作区与项目' },
+    { key: 'model', label: '模型与凭据' },
+    { key: 'versions', label: 'Agent / Team / Workflow' },
+    { key: 'governance', label: '成员与治理' },
+    { key: 'integrity', label: '完整性巡检' },
+];
+
+async function loadWorkspaces() {
+    const res = await fetch('/api/v1/workspaces');
+    const json = (await res.json()) as { code: number; data?: { items: WorkspaceSummary[] } };
+    if (json.code !== 0 || !json.data) return;
+    workspaces.value = json.data.items;
+    if (!projectForm.value.workspace_id && workspaces.value.length > 0) {
+        projectForm.value.workspace_id = workspaces.value[0].id;
+    }
+}
+
+async function createWorkspace() {
+    workspaceMsg.value = '';
+    if (!workspaceForm.value.name.trim()) return;
+    const res = await fetch('/api/v1/workspaces', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: workspaceForm.value.name.trim() }),
+    });
+    const json = (await res.json()) as { code: number; message?: string };
+    workspaceMsg.value = json.code === 0 ? '工作区已创建' : json.message || '创建失败';
+    if (json.code === 0) {
+        workspaceForm.value.name = '';
+        await loadWorkspaces();
+    }
+}
 
 async function createProject() {
     projectMsg.value = '';
-    if (!projectForm.value.name.trim()) return;
-    const wsRes = await fetch('/api/v1/workspaces');
-    const wsJson = (await wsRes.json()) as { code: number; data?: { items: Array<{ id: string }> } };
-    const workspaceID = wsJson.code === 0 && wsJson.data ? wsJson.data.items[0]?.id : '';
-    if (!workspaceID) {
-        projectMsg.value = '未找到可用工作区';
+    if (!projectForm.value.workspace_id || !projectForm.value.name.trim()) {
+        projectMsg.value = '请选择工作区并填写项目名称';
         return;
     }
     const res = await fetch('/api/v1/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workspace_id: workspaceID, ...projectForm.value }),
+        body: JSON.stringify({
+            workspace_id: projectForm.value.workspace_id,
+            kind: projectForm.value.kind,
+            name: projectForm.value.name.trim(),
+            description: projectForm.value.description,
+        }),
     });
     const json = (await res.json()) as { code: number; message?: string };
     projectMsg.value = json.code === 0 ? '项目已创建' : json.message || '创建失败';
     if (json.code === 0) {
-        projectForm.value = { name: '', kind: 'general', description: '' };
+        projectForm.value.name = '';
+        projectForm.value.description = '';
         await loadProjects();
     }
 }
@@ -968,6 +1014,53 @@ onMounted(() => {
                 </div>
             </section>
 
+            <!-- 快速创建：工作区与项目（工作台直接入口） -->
+            <section v-if="user" class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
+                    <h2 class="text-sm font-medium text-zinc-900">新建工作区（Workspace）</h2>
+                    <p class="mt-1 text-xs text-zinc-500">工作区用于组织团队资料与项目，同一组织内可创建多个。</p>
+                    <form class="mt-3 flex gap-2" @submit.prevent="createWorkspace">
+                        <input
+                            v-model="workspaceForm.name"
+                            placeholder="工作区名称"
+                            class="flex-1 rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
+                        />
+                        <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white">创建工作区</button>
+                    </form>
+                    <p v-if="workspaceMsg" class="mt-2 text-xs text-emerald-700">{{ workspaceMsg }}</p>
+                </div>
+                <div class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
+                    <h2 class="text-sm font-medium text-zinc-900">新建项目（Project）</h2>
+                    <p class="mt-1 text-xs text-zinc-500">项目类型决定场景资料与 Development 只读仓库的归属（不新增 Mission.mode）。</p>
+                    <form class="mt-3 space-y-2" @submit.prevent="createProject">
+                        <select v-model="projectForm.workspace_id" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                            <option value="" disabled>请选择工作区</option>
+                            <option v-for="ws in workspaces" :key="ws.id" :value="ws.id">{{ ws.name }}</option>
+                        </select>
+                        <div class="flex gap-2">
+                            <input
+                                v-model="projectForm.name"
+                                placeholder="项目名称"
+                                class="flex-1 rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
+                            />
+                            <select v-model="projectForm.kind" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                                <option value="general">general · 通用</option>
+                                <option value="research">research · 调研</option>
+                                <option value="content">content · 内容</option>
+                                <option value="development">development · 开发</option>
+                            </select>
+                        </div>
+                        <input
+                            v-model="projectForm.description"
+                            placeholder="项目描述（可选）"
+                            class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
+                        />
+                        <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white">创建项目</button>
+                    </form>
+                    <p v-if="projectMsg" class="mt-2 text-xs text-emerald-700">{{ projectMsg }}</p>
+                </div>
+            </section>
+
             <!-- 场景入口：Research（V1.0）+ Content（V1.1） -->
             <section v-if="user" class="mt-5">
                 <div class="mb-2 flex items-center justify-between">
@@ -1399,22 +1492,28 @@ onMounted(() => {
 
         <!-- TAB 3: 设置与完整性巡检 -->
         <section v-if="activeTab === 'settings'" class="space-y-5">
-            <div class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
-                <h2 class="text-sm font-semibold text-zinc-900">0. 项目（Project）</h2>
-                <p class="mt-1 text-xs text-zinc-500">项目类型决定场景资料与 Development 只读仓库的归属（不新增 Mission.mode）。</p>
-                <form class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-4" @submit.prevent="createProject">
-                    <input v-model="projectForm.name" placeholder="项目名称" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
-                    <select v-model="projectForm.kind" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
-                        <option value="general">general · 通用</option>
-                        <option value="research">research · 调研</option>
-                        <option value="content">content · 内容</option>
-                        <option value="development">development · 开发</option>
-                    </select>
-                    <input v-model="projectForm.description" placeholder="项目描述（可选）" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
-                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white">新建项目</button>
-                </form>
-                <p v-if="projectMsg" class="mt-2 text-xs text-emerald-700">{{ projectMsg }}</p>
-                <ul class="mt-3 space-y-1 text-xs">
+            <nav class="flex flex-wrap gap-1.5 rounded-xl border border-zinc-200 bg-white p-2 shadow-xs">
+                <button
+                    v-for="t in settingsTabs"
+                    :key="t.key"
+                    type="button"
+                    class="rounded-md px-3 py-1.5 text-xs font-medium"
+                    :class="settingsTab === t.key ? 'bg-zinc-900 text-white' : 'text-zinc-600 hover:bg-zinc-100'"
+                    @click="settingsTab = t.key"
+                >
+                    {{ t.label }}
+                </button>
+            </nav>
+            <div v-if="settingsTab === 'workspace'" class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+                <h2 class="text-sm font-semibold text-zinc-900">工作区与项目（只读）</h2>
+                <p class="mt-1 text-xs text-zinc-500">新建工作区与项目请在「工作台」页面完成。</p>
+                <p class="mt-3 text-xs font-medium text-zinc-700">工作区</p>
+                <ul class="mt-1 space-y-1 text-xs">
+                    <li v-for="ws in workspaces" :key="ws.id" class="rounded bg-zinc-50 px-3 py-1.5">{{ ws.name }}</li>
+                    <li v-if="workspaces.length === 0" class="text-zinc-400">暂无工作区</li>
+                </ul>
+                <p class="mt-3 text-xs font-medium text-zinc-700">项目</p>
+                <ul class="mt-1 space-y-1 text-xs">
                     <li v-for="p in projects" :key="p.id" class="flex items-center justify-between rounded bg-zinc-50 px-3 py-1.5">
                         <span class="font-medium">{{ p.name }}</span>
                         <span class="font-mono text-zinc-500">{{ p.kind }}</span>
@@ -1423,7 +1522,7 @@ onMounted(() => {
                 </ul>
             </div>
 
-            <div class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+            <div v-if="settingsTab === 'model'" class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
                 <h2 class="text-sm font-semibold text-zinc-900">1. 模型凭据（Secret 白名单脱敏）</h2>
                 <p class="mt-1 text-xs text-zinc-500">
                     凭据仅加密存库，对外只返回掩码预览；保存后请在下方绑定为默认模型提供商（官方 OpenAI / Anthropic 可不填自定义端点）。
@@ -1445,7 +1544,7 @@ onMounted(() => {
                 </ul>
             </div>
 
-            <div class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+            <div v-if="settingsTab === 'model'" class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
                 <h2 class="text-sm font-semibold text-zinc-900">2. 模型提供商与端点（ModelProvider）</h2>
                 <p class="mt-1 text-xs text-zinc-500">
                     官方端点可留空 Base URL（OpenAI 默认 <code class="font-mono">https://api.openai.com/v1</code>，Anthropic 默认 <code class="font-mono">https://api.anthropic.com</code>）；接入 DeepSeek / OpenRouter / 私有网关时填写自定义 Base URL。
@@ -1489,7 +1588,7 @@ onMounted(() => {
                 </ul>
             </div>
 
-            <div class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+            <div v-if="settingsTab === 'integrity'" class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
                 <div class="flex items-center justify-between">
                     <div>
                         <h2 class="text-sm font-semibold text-zinc-900">3. 只读完整性巡检（真实 SHA-256 证据链校验）</h2>
@@ -1521,7 +1620,7 @@ onMounted(() => {
                 </ul>
             </div>
 
-            <div class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+            <div v-if="settingsTab === 'governance'" class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
                 <h2 class="text-sm font-semibold text-zinc-900">4. 成员、配额与审计</h2>
                 <p v-if="quota" class="mt-2 font-mono text-[11px] text-zinc-600">
                     单任务上限 {{ quota.max_mission_cost_micro_usd }} micro-USD · 每日调用 {{ quota.daily_model_calls }} · 并发
@@ -1569,7 +1668,7 @@ onMounted(() => {
                 </ul>
             </div>
 
-            <div class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+            <div v-if="settingsTab === 'versions'" class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
                 <h2 class="text-sm font-semibold text-zinc-900">5. Agent、Team 与 Workflow（L3 可控版本编辑）</h2>
                 <p v-if="versionEditMsg" class="mt-2 text-xs text-emerald-700">{{ versionEditMsg }}</p>
                 <ul class="mt-3 space-y-1 text-xs">
