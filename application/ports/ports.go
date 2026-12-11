@@ -27,3 +27,9 @@ type WorkflowEnginePort interface {
 type Clock interface {
 	NowUTC() time.Time
 }
+
+// PasswordHasher abstracts password hashing (bcrypt) without leaking framework packages into application/.
+type PasswordHasher interface {
+	Make(ctx context.Context, plain string) (string, error)
+	Check(plain, hashed string) bool
+}

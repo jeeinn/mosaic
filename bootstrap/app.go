@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/db/postgres"
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/inertia"
+	"go.laravel.com/middleware"
 	"go.laravel.com/web"
 
 	inertiaadapter "mosaic/adapters/inertia"
@@ -41,6 +42,13 @@ func Options() laravel.Options {
 			})
 
 			m.API.Append(inertiaadapter.RequestIDMiddleware{})
+			for _, mw := range m.Web {
+				switch mw.(type) {
+				case middleware.EncryptCookies, middleware.StartSession:
+					m.API.Append(mw)
+				}
+			}
+			m.API.Append(auth.Session[models.User]{})
 		},
 		Views: resources.Views,
 

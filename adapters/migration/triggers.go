@@ -10,6 +10,22 @@ import (
 
 var validTableName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
+// TimestampType returns the cross-DB timestamp column type per DOMAIN-MODEL.md §7.1.
+func TimestampType(ctx context.Context) string {
+	if db.From(ctx).Dialect() == db.Postgres {
+		return "TIMESTAMPTZ"
+	}
+	return "TEXT"
+}
+
+// JSONType returns the cross-DB JSON column type per DOMAIN-MODEL.md §7.1.
+func JSONType(ctx context.Context) string {
+	if db.From(ctx).Dialect() == db.Postgres {
+		return "JSONB"
+	}
+	return "TEXT"
+}
+
 // CreateAppendOnlyTriggers installs database-level UPDATE/DELETE rejection triggers
 // compatible with both SQLite and PostgreSQL (SSOT: DOMAIN-MODEL.md §6.3 & §7.2).
 func CreateAppendOnlyTriggers(ctx context.Context, table string) error {

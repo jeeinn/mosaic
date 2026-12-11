@@ -1,10 +1,19 @@
 package inertiaadapter
 
 import (
+	"net/http"
+	"strconv"
+
+	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
+	appgov "mosaic/application/governance"
+	appid "mosaic/application/identity"
 	"mosaic/application/system"
+	appten "mosaic/application/tenancy"
+	"mosaic/domain/tenancy"
+	"mosaic/models"
 )
 
 type SystemHandlers struct {
@@ -17,9 +26,17 @@ func NewSystemHandlers(sys *system.Service) *SystemHandlers {
 
 func (h *SystemHandlers) Overview(r *web.Request) *web.Response {
 	info := h.sys.Info(r)
-	return inertia.Render("Overview", inertia.Props{
+	props := inertia.Props{
 		"system": info,
-	})
+	}
+	if u := models.CurrentUser(r); u != nil {
+		props["user"] = map[string]any{
+			"id":    u.ID,
+			"name":  u.Name,
+			"email": u.Email,
+		}
+	}
+	return inertia.Render("Overview", props)
 }
 
 func (h *SystemHandlers) Health(r *web.Request) *web.Response {
@@ -30,4 +47,341 @@ func (h *SystemHandlers) Health(r *web.Request) *web.Response {
 
 func (h *SystemHandlers) SystemInfo(r *web.Request) *web.Response {
 	return OK(r, h.sys.Info(r))
+}
+
+// --- Auth Handlers ---
+
+type AuthHandlers struct {
+	id *appid.Service
+}
+
+func NewAuthHandlers(id *appid.Service) *AuthHandlers {
+	return &AuthHandlers{id: id}
+}
+
+type registerReq struct {
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+func (h *AuthHandlers) Register(r *web.Request) *web.Response {
+	req, err := r.JSON[registerReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	res, err := h.id.Register(r, appid.RegisterInput{
+		Name:     req.Name,
+		Email:    req.Email,
+		Password: req.Password,
+	})
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+
+	modelUser := models.User{
+		ID:        res.User.ID,
+		Name:      res.User.Name,
+		Email:     res.User.Email,
+		Password:  res.User.PasswordHash,
+		CreatedAt: res.User.CreatedAt,
+		UpdatedAt: res.User.UpdatedAt,
+	}
+	if err := auth.Login(r, &modelUser, false); err != nil {
+		return Fail(r, http.StatusInternalServerError, CodeInternalError, "failed to establish session", nil)
+	}
+	if r.HasSession() {
+		r.Session().Put(SessionActiveOrgKey, res.Bootstrap.DefaultOrganizationID)
+	}
+
+	return Created(r, res)
+}
+
+type loginReq struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+func (h *AuthHandlers) Login(r *web.Request) *web.Response {
+	req, err := r.JSON[loginReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	res, err := h.id.Authenticate(r, req.Email, req.Password)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+
+	modelUser := models.User{
+		ID:        res.User.ID,
+		Name:      res.User.Name,
+		Email:     res.User.Email,
+		Password:  res.User.PasswordHash,
+		CreatedAt: res.User.CreatedAt,
+		UpdatedAt: res.User.UpdatedAt,
+	}
+	if err := auth.Login(r, &modelUser, false); err != nil {
+		return Fail(r, http.StatusInternalServerError, CodeInternalError, "failed to establish session", nil)
+	}
+	if r.HasSession() {
+		r.Session().Put(SessionActiveOrgKey, res.Bootstrap.DefaultOrganizationID)
+	}
+
+	return OK(r, res)
+}
+
+func (h *AuthHandlers) Logout(r *web.Request) *web.Response {
+	if err := auth.Logout(r); err != nil {
+		return Fail(r, http.StatusInternalServerError, CodeInternalError, "logout failed", nil)
+	}
+	return OK(r, map[string]bool{"logged_out": true})
+}
+
+func (h *AuthHandlers) Me(r *web.Request) *web.Response {
+	u := models.CurrentUser(r)
+	if u == nil {
+		return Fail(r, http.StatusUnauthorized, CodeUnauthenticated, "authentication required", nil)
+	}
+	return OK(r, map[string]any{
+		"id":    u.ID,
+		"name":  u.Name,
+		"email": u.Email,
+	})
+}
+
+// --- Tenancy Handlers ---
+
+type TenancyHandlers struct {
+	ten *appten.Service
+}
+
+func NewTenancyHandlers(ten *appten.Service) *TenancyHandlers {
+	return &TenancyHandlers{ten: ten}
+}
+
+func (h *TenancyHandlers) ListOrganizations(r *web.Request) *web.Response {
+	u := models.CurrentUser(r)
+	orgs, err := h.ten.ListOrganizations(r, u.ID)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"items": orgs})
+}
+
+type createOrgReq struct {
+	Name string `json:"name"`
+}
+
+func (h *TenancyHandlers) CreateOrganization(r *web.Request) *web.Response {
+	u := models.CurrentUser(r)
+	req, err := r.JSON[createOrgReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	org, err := h.ten.CreateOrganization(r, u.ID, req.Name)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return Created(r, org)
+}
+
+type addMemberReq struct {
+	Email string       `json:"email"`
+	Role  tenancy.Role `json:"role"`
+}
+
+func (h *TenancyHandlers) AddMember(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[addMemberReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	mem, err := h.ten.AddMemberByEmail(r, tc, req.Email, req.Role)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return Created(r, mem)
+}
+
+func (h *TenancyHandlers) ListMembers(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	list, err := h.ten.ListMembers(r, tc)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"items": list})
+}
+
+type createWorkspaceReq struct {
+	Name string `json:"name"`
+}
+
+func (h *TenancyHandlers) CreateWorkspace(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[createWorkspaceReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	ws, err := h.ten.CreateWorkspace(r, tc, req.Name)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return Created(r, ws)
+}
+
+func (h *TenancyHandlers) ListWorkspaces(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	list, err := h.ten.ListWorkspaces(r, tc)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"items": list})
+}
+
+type createProjectReq struct {
+	WorkspaceID string              `json:"workspace_id"`
+	Kind        tenancy.ProjectKind `json:"kind"`
+	Name        string              `json:"name"`
+	Description string              `json:"description"`
+}
+
+func (h *TenancyHandlers) CreateProject(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[createProjectReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	proj, err := h.ten.CreateProject(r, tc, req.WorkspaceID, req.Kind, req.Name, req.Description)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return Created(r, proj)
+}
+
+func (h *TenancyHandlers) ListProjects(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	wsID := r.URL.Query().Get("workspace_id")
+	list, err := h.ten.ListProjects(r, tc, wsID)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"items": list})
+}
+
+// --- Governance Handlers (Secrets whitelist DTO, Events, AuditLogs) ---
+
+type GovernanceHandlers struct {
+	gov *appgov.Service
+}
+
+func NewGovernanceHandlers(gov *appgov.Service) *GovernanceHandlers {
+	return &GovernanceHandlers{gov: gov}
+}
+
+type createSecretReq struct {
+	Name         string `json:"name"`
+	ProviderType string `json:"provider_type"`
+	Value        string `json:"value"`
+}
+
+func (h *GovernanceHandlers) CreateSecret(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[createSecretReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	dto, err := h.gov.CreateSecret(r, tc, appgov.CreateSecretInput{
+		Name:         req.Name,
+		ProviderType: req.ProviderType,
+		Plaintext:    req.Value,
+	})
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return Created(r, dto)
+}
+
+func (h *GovernanceHandlers) ListSecrets(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	list, err := h.gov.ListSecrets(r, tc)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"items": list})
+}
+
+func (h *GovernanceHandlers) RevokeSecret(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	secretID := r.RouteField("secret")
+	dto, err := h.gov.RevokeSecret(r, tc, secretID)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, dto)
+}
+
+type recordEventReq struct {
+	EventType string         `json:"event_type"`
+	Payload   map[string]any `json:"payload"`
+}
+
+func (h *GovernanceHandlers) RecordEvent(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[recordEventReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	evt, err := h.gov.RecordEvent(r, tc, req.EventType, req.Payload)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return Created(r, evt)
+}
+
+func (h *GovernanceHandlers) ListAuditLogs(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	cursor := r.URL.Query().Get("cursor")
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	items, nextCursor, hasMore, err := h.gov.ListAuditLogs(r, tc, cursor, limit)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, CursorPage{
+		Items:      items,
+		NextCursor: nextCursor,
+		HasMore:    hasMore,
+	})
 }

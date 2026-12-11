@@ -1,0 +1,425 @@
+package orm
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"go.laravel.com/db"
+
+	"mosaic/domain/shared"
+	"mosaic/domain/tenancy"
+)
+
+const utcLayout = "2006-01-02T15:04:05.000Z"
+
+func formatUTC(t time.Time) string {
+	return t.UTC().Format(utcLayout)
+}
+
+func parseUTC(s string) time.Time {
+	for _, layout := range []string{utcLayout, time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05.999999999-07:00", "2006-01-02 15:04:05"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.UTC()
+		}
+	}
+	return time.Time{}
+}
+
+// --- UserRepository ---
+
+type UserRepository struct{}
+
+var _ tenancy.UserRepository = UserRepository{}
+
+type userRow struct {
+	ID        string `db:"id"`
+	Name      string `db:"name"`
+	Email     string `db:"email"`
+	Password  string `db:"password"`
+	CreatedAt string `db:"created_at"`
+	UpdatedAt string `db:"updated_at"`
+}
+
+func (r userRow) toDomain() tenancy.User {
+	return tenancy.User{
+		ID:           r.ID,
+		Name:         r.Name,
+		Email:        r.Email,
+		PasswordHash: r.Password,
+		CreatedAt:    parseUTC(r.CreatedAt),
+		UpdatedAt:    parseUTC(r.UpdatedAt),
+	}
+}
+
+func (UserRepository) Create(ctx context.Context, u tenancy.User) error {
+	_, err := db.Exec(ctx,
+		`INSERT INTO users (id, name, email, password, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		u.ID, u.Name, u.Email, u.PasswordHash, formatUTC(u.CreatedAt), formatUTC(u.UpdatedAt),
+	)
+	if err != nil {
+		if db.FailureOf(err) == db.UniqueViolation {
+			return fmt.Errorf("%w: email already registered", shared.ErrInvalidArgument)
+		}
+		return err
+	}
+	return nil
+}
+
+func (UserRepository) FindByEmail(ctx context.Context, email string) (tenancy.User, error) {
+	row, err := db.SelectOne[userRow](ctx,
+		`SELECT id, name, email, password, created_at, updated_at FROM users WHERE email = ?`, email)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
+			return tenancy.User{}, shared.ErrNotFound
+		}
+		return tenancy.User{}, err
+	}
+	return row.toDomain(), nil
+}
+
+func (UserRepository) FindByID(ctx context.Context, id string) (tenancy.User, error) {
+	row, err := db.SelectOne[userRow](ctx,
+		`SELECT id, name, email, password, created_at, updated_at FROM users WHERE id = ?`, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
+			return tenancy.User{}, shared.ErrNotFound
+		}
+		return tenancy.User{}, err
+	}
+	return row.toDomain(), nil
+}
+
+// --- TenancyRepository ---
+
+type TenancyRepository struct{}
+
+var _ tenancy.TenancyRepository = TenancyRepository{}
+
+type bootstrapRow struct {
+	UserID                string `db:"user_id"`
+	DefaultOrganizationID string `db:"default_organization_id"`
+	DefaultWorkspaceID    string `db:"default_workspace_id"`
+	DefaultProjectID      string `db:"default_project_id"`
+	DefaultTeamID         string `db:"default_team_id"`
+	DefaultAgentID        string `db:"default_agent_id"`
+	BootstrappedAt        string `db:"bootstrapped_at"`
+}
+
+func (TenancyRepository) FindBootstrapState(ctx context.Context, userID string) (tenancy.BootstrapState, bool, error) {
+	row, err := db.SelectOne[bootstrapRow](ctx,
+		`SELECT user_id, default_organization_id, default_workspace_id, default_project_id, default_team_id, default_agent_id, bootstrapped_at
+		 FROM user_bootstrap_states WHERE user_id = ?`, userID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
+			return tenancy.BootstrapState{}, false, nil
+		}
+		return tenancy.BootstrapState{}, false, err
+	}
+	return tenancy.BootstrapState{
+		UserID:                row.UserID,
+		DefaultOrganizationID: row.DefaultOrganizationID,
+		DefaultWorkspaceID:    row.DefaultWorkspaceID,
+		DefaultProjectID:      row.DefaultProjectID,
+		DefaultTeamID:         row.DefaultTeamID,
+		DefaultAgentID:        row.DefaultAgentID,
+		BootstrappedAt:        parseUTC(row.BootstrappedAt),
+	}, true, nil
+}
+
+func (r TenancyRepository) InsertBootstrapBundle(
+	ctx context.Context,
+	org tenancy.Organization,
+	member tenancy.OrganizationMember,
+	ws tenancy.Workspace,
+	proj tenancy.Project,
+	agent tenancy.DefaultAgentSeed,
+	team tenancy.DefaultTeamSeed,
+	state tenancy.BootstrapState,
+) (bool, error) {
+	// Re-check inside transaction so SQLite IMMEDIATE lock short-circuits cleanly without creating rows.
+	if _, exists, err := r.FindBootstrapState(ctx, state.UserID); err != nil {
+		return false, err
+	} else if exists {
+		return false, nil
+	}
+
+	// Execute all inserts inside an inner savepoint/tx; rollback atomically if PK race occurs on PG.
+	var conflict bool
+	err := db.Transaction(ctx, func(txCtx context.Context) error {
+		if _, err := db.Exec(txCtx,
+			`INSERT INTO organizations (id, name, slug, created_by_user_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			org.ID, org.Name, org.Slug, org.CreatedByUserID, formatUTC(org.CreatedAt), formatUTC(org.UpdatedAt)); err != nil {
+			return err
+		}
+		if _, err := db.Exec(txCtx,
+			`INSERT INTO organization_members (id, organization_id, user_id, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			member.ID, member.OrganizationID, member.UserID, string(member.Role), formatUTC(member.CreatedAt), formatUTC(member.UpdatedAt)); err != nil {
+			return err
+		}
+		if _, err := db.Exec(txCtx,
+			`INSERT INTO workspaces (id, organization_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+			ws.ID, ws.OrganizationID, ws.Name, formatUTC(ws.CreatedAt), formatUTC(ws.UpdatedAt)); err != nil {
+			return err
+		}
+		if _, err := db.Exec(txCtx,
+			`INSERT INTO projects (id, organization_id, workspace_id, kind, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			proj.ID, proj.OrganizationID, proj.WorkspaceID, string(proj.Kind), proj.Name, proj.Description, formatUTC(proj.CreatedAt), formatUTC(proj.UpdatedAt)); err != nil {
+			return err
+		}
+		if _, err := db.Exec(txCtx,
+			`INSERT INTO agents (id, organization_id, name, description, current_version_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			agent.AgentID, agent.OrganizationID, agent.Name, agent.Description, agent.VersionID, formatUTC(agent.CreatedAt), formatUTC(agent.CreatedAt)); err != nil {
+			return err
+		}
+		if _, err := db.Exec(txCtx,
+			`INSERT INTO agent_versions (id, organization_id, agent_id, version_number, instructions, model_name, capabilities_json, policies_json, payload_hash, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			agent.VersionID, agent.OrganizationID, agent.AgentID, 1, agent.Instructions, agent.ModelName, agent.CapabilitiesRaw, agent.PoliciesRaw, agent.PayloadHash, formatUTC(agent.CreatedAt)); err != nil {
+			return err
+		}
+		if _, err := db.Exec(txCtx,
+			`INSERT INTO teams (id, organization_id, workspace_id, name, description, current_version_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			team.TeamID, team.OrganizationID, team.WorkspaceID, team.Name, team.Description, team.VersionID, formatUTC(team.CreatedAt), formatUTC(team.CreatedAt)); err != nil {
+			return err
+		}
+		if _, err := db.Exec(txCtx,
+			`INSERT INTO team_versions (id, organization_id, team_id, version_number, members_json, payload_hash, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			team.VersionID, team.OrganizationID, team.TeamID, 1, team.MembersRaw, team.PayloadHash, formatUTC(team.CreatedAt)); err != nil {
+			return err
+		}
+		if _, err := db.Exec(txCtx,
+			`INSERT INTO user_bootstrap_states (user_id, default_organization_id, default_workspace_id, default_project_id, default_team_id, default_agent_id, bootstrapped_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			state.UserID, state.DefaultOrganizationID, state.DefaultWorkspaceID, state.DefaultProjectID, state.DefaultTeamID, state.DefaultAgentID, formatUTC(state.BootstrappedAt)); err != nil {
+			if db.FailureOf(err) == db.UniqueViolation {
+				conflict = true
+				return errBootstrapRollback
+			}
+			return err
+		}
+		return nil
+	})
+	if errors.Is(err, errBootstrapRollback) && conflict {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+var errBootstrapRollback = errors.New("bootstrap pk conflict rollback")
+
+type orgRow struct {
+	ID              string `db:"id"`
+	Name            string `db:"name"`
+	Slug            string `db:"slug"`
+	CreatedByUserID string `db:"created_by_user_id"`
+	CreatedAt       string `db:"created_at"`
+	UpdatedAt       string `db:"updated_at"`
+}
+
+func (TenancyRepository) CreateOrganization(ctx context.Context, org tenancy.Organization, owner tenancy.OrganizationMember) error {
+	if _, err := db.Exec(ctx,
+		`INSERT INTO organizations (id, name, slug, created_by_user_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		org.ID, org.Name, org.Slug, org.CreatedByUserID, formatUTC(org.CreatedAt), formatUTC(org.UpdatedAt)); err != nil {
+		return err
+	}
+	_, err := db.Exec(ctx,
+		`INSERT INTO organization_members (id, organization_id, user_id, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		owner.ID, owner.OrganizationID, owner.UserID, string(owner.Role), formatUTC(owner.CreatedAt), formatUTC(owner.UpdatedAt))
+	return err
+}
+
+func (TenancyRepository) ListOrganizationsForUser(ctx context.Context, userID string) ([]tenancy.Organization, error) {
+	rows, err := db.Select[orgRow](ctx,
+		`SELECT o.id, o.name, o.slug, o.created_by_user_id, o.created_at, o.updated_at
+		 FROM organizations o
+		 INNER JOIN organization_members m ON m.organization_id = o.id
+		 WHERE m.user_id = ?
+		 ORDER BY o.id ASC`, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]tenancy.Organization, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, tenancy.Organization{
+			ID:              r.ID,
+			Name:            r.Name,
+			Slug:            r.Slug,
+			CreatedByUserID: r.CreatedByUserID,
+			CreatedAt:       parseUTC(r.CreatedAt),
+			UpdatedAt:       parseUTC(r.UpdatedAt),
+		})
+	}
+	return out, nil
+}
+
+type memberRow struct {
+	ID             string `db:"id"`
+	OrganizationID string `db:"organization_id"`
+	UserID         string `db:"user_id"`
+	Role           string `db:"role"`
+	CreatedAt      string `db:"created_at"`
+	UpdatedAt      string `db:"updated_at"`
+}
+
+func (TenancyRepository) FindMembership(ctx context.Context, orgID, userID string) (tenancy.OrganizationMember, error) {
+	row, err := db.SelectOne[memberRow](ctx,
+		`SELECT id, organization_id, user_id, role, created_at, updated_at
+		 FROM organization_members WHERE organization_id = ? AND user_id = ?`, orgID, userID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
+			return tenancy.OrganizationMember{}, shared.ErrNotFound
+		}
+		return tenancy.OrganizationMember{}, err
+	}
+	return tenancy.OrganizationMember{
+		ID:             row.ID,
+		OrganizationID: row.OrganizationID,
+		UserID:         row.UserID,
+		Role:           tenancy.Role(row.Role),
+		CreatedAt:      parseUTC(row.CreatedAt),
+		UpdatedAt:      parseUTC(row.UpdatedAt),
+	}, nil
+}
+
+func (TenancyRepository) AddMember(ctx context.Context, member tenancy.OrganizationMember) error {
+	_, err := db.Exec(ctx,
+		`INSERT INTO organization_members (id, organization_id, user_id, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		member.ID, member.OrganizationID, member.UserID, string(member.Role), formatUTC(member.CreatedAt), formatUTC(member.UpdatedAt))
+	if err != nil && db.FailureOf(err) == db.UniqueViolation {
+		return fmt.Errorf("%w: user is already a member", shared.ErrInvalidArgument)
+	}
+	return err
+}
+
+func (TenancyRepository) ListMembers(ctx context.Context, tc tenancy.TenantContext) ([]tenancy.OrganizationMember, error) {
+	rows, err := db.Select[memberRow](ctx,
+		`SELECT id, organization_id, user_id, role, created_at, updated_at
+		 FROM organization_members WHERE organization_id = ? ORDER BY id ASC`, tc.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]tenancy.OrganizationMember, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, tenancy.OrganizationMember{
+			ID:             r.ID,
+			OrganizationID: r.OrganizationID,
+			UserID:         r.UserID,
+			Role:           tenancy.Role(r.Role),
+			CreatedAt:      parseUTC(r.CreatedAt),
+			UpdatedAt:      parseUTC(r.UpdatedAt),
+		})
+	}
+	return out, nil
+}
+
+type workspaceRow struct {
+	ID             string `db:"id"`
+	OrganizationID string `db:"organization_id"`
+	Name           string `db:"name"`
+	CreatedAt      string `db:"created_at"`
+	UpdatedAt      string `db:"updated_at"`
+}
+
+func (TenancyRepository) CreateWorkspace(ctx context.Context, tc tenancy.TenantContext, ws tenancy.Workspace) error {
+	if ws.OrganizationID != tc.OrganizationID {
+		return shared.ErrCrossTenantAccess
+	}
+	_, err := db.Exec(ctx,
+		`INSERT INTO workspaces (id, organization_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+		ws.ID, tc.OrganizationID, ws.Name, formatUTC(ws.CreatedAt), formatUTC(ws.UpdatedAt))
+	return err
+}
+
+func (TenancyRepository) ListWorkspaces(ctx context.Context, tc tenancy.TenantContext) ([]tenancy.Workspace, error) {
+	rows, err := db.Select[workspaceRow](ctx,
+		`SELECT id, organization_id, name, created_at, updated_at
+		 FROM workspaces WHERE organization_id = ? ORDER BY id ASC`, tc.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]tenancy.Workspace, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, tenancy.Workspace{
+			ID:             r.ID,
+			OrganizationID: r.OrganizationID,
+			Name:           r.Name,
+			CreatedAt:      parseUTC(r.CreatedAt),
+			UpdatedAt:      parseUTC(r.UpdatedAt),
+		})
+	}
+	return out, nil
+}
+
+type projectRow struct {
+	ID             string `db:"id"`
+	OrganizationID string `db:"organization_id"`
+	WorkspaceID    string `db:"workspace_id"`
+	Kind           string `db:"kind"`
+	Name           string `db:"name"`
+	Description    string `db:"description"`
+	CreatedAt      string `db:"created_at"`
+	UpdatedAt      string `db:"updated_at"`
+}
+
+func (TenancyRepository) CreateProject(ctx context.Context, tc tenancy.TenantContext, proj tenancy.Project) error {
+	if proj.OrganizationID != tc.OrganizationID {
+		return shared.ErrCrossTenantAccess
+	}
+	_, err := db.Exec(ctx,
+		`INSERT INTO projects (id, organization_id, workspace_id, kind, name, description, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		proj.ID, tc.OrganizationID, proj.WorkspaceID, string(proj.Kind), proj.Name, proj.Description, formatUTC(proj.CreatedAt), formatUTC(proj.UpdatedAt))
+	if err != nil && db.FailureOf(err) == db.ForeignKeyViolation {
+		return shared.ErrCrossTenantAccess
+	}
+	return err
+}
+
+func (TenancyRepository) ListProjects(ctx context.Context, tc tenancy.TenantContext, workspaceID string) ([]tenancy.Project, error) {
+	var (
+		rows []projectRow
+		err  error
+	)
+	if strings.TrimSpace(workspaceID) != "" {
+		rows, err = db.Select[projectRow](ctx,
+			`SELECT id, organization_id, workspace_id, kind, name, description, created_at, updated_at
+			 FROM projects WHERE organization_id = ? AND workspace_id = ? ORDER BY id ASC`, tc.OrganizationID, workspaceID)
+	} else {
+		rows, err = db.Select[projectRow](ctx,
+			`SELECT id, organization_id, workspace_id, kind, name, description, created_at, updated_at
+			 FROM projects WHERE organization_id = ? ORDER BY id ASC`, tc.OrganizationID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]tenancy.Project, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, tenancy.Project{
+			ID:             r.ID,
+			OrganizationID: r.OrganizationID,
+			WorkspaceID:    r.WorkspaceID,
+			Kind:           tenancy.ProjectKind(r.Kind),
+			Name:           r.Name,
+			Description:    r.Description,
+			CreatedAt:      parseUTC(r.CreatedAt),
+			UpdatedAt:      parseUTC(r.UpdatedAt),
+		})
+	}
+	return out, nil
+}
+
+func isNotFound(err error) bool {
+	if err == nil {
+		return false
+	}
+	var nf *db.NotFoundError
+	return errors.As(err, &nf) || strings.Contains(strings.ToLower(err.Error()), "no rows")
+}

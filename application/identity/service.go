@@ -1,0 +1,256 @@
+package identity
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	appgov "mosaic/application/governance"
+	"mosaic/application/ports"
+	"mosaic/domain/shared"
+	"mosaic/domain/tenancy"
+)
+
+type RegisterInput struct {
+	Name     string
+	Email    string
+	Password string
+}
+
+type AuthResult struct {
+	User      tenancy.User           `json:"user"`
+	Bootstrap tenancy.BootstrapState `json:"bootstrap"`
+}
+
+type Service struct {
+	tx      ports.TxManager
+	clock   ports.Clock
+	hasher  ports.PasswordHasher
+	users   tenancy.UserRepository
+	tenancy tenancy.TenancyRepository
+	gov     *appgov.Service
+}
+
+func NewService(
+	tx ports.TxManager,
+	clock ports.Clock,
+	hasher ports.PasswordHasher,
+	users tenancy.UserRepository,
+	tenancyRepo tenancy.TenancyRepository,
+	gov *appgov.Service,
+) *Service {
+	return &Service{
+		tx:      tx,
+		clock:   clock,
+		hasher:  hasher,
+		users:   users,
+		tenancy: tenancyRepo,
+		gov:     gov,
+	}
+}
+
+func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthResult, error) {
+	name := strings.TrimSpace(in.Name)
+	email := strings.TrimSpace(strings.ToLower(in.Email))
+	if name == "" || email == "" || !strings.Contains(email, "@") || len(in.Password) < 8 {
+		return AuthResult{}, fmt.Errorf("%w: valid name, email, and password (min 8 chars) required", shared.ErrInvalidArgument)
+	}
+
+	hashed, err := s.hasher.Make(ctx, in.Password)
+	if err != nil {
+		return AuthResult{}, err
+	}
+
+	now := s.clock.NowUTC()
+	user := tenancy.User{
+		ID:           shared.NewID(shared.PrefixUser),
+		Name:         name,
+		Email:        email,
+		PasswordHash: hashed,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+
+	if err := s.users.Create(ctx, user); err != nil {
+		return AuthResult{}, err
+	}
+
+	boot, err := s.EnsureAutoProvision(ctx, user)
+	if err != nil {
+		return AuthResult{}, err
+	}
+
+	_ = s.gov.AppendAuditLog(ctx, boot.DefaultOrganizationID, user.ID, "user.registered", "user", user.ID, "success", tenancy.RequestIDFromContext(ctx), map[string]any{
+		"email": user.Email,
+	})
+
+	return AuthResult{User: user, Bootstrap: boot}, nil
+}
+
+func (s *Service) Authenticate(ctx context.Context, email, password string) (AuthResult, error) {
+	normEmail := strings.TrimSpace(strings.ToLower(email))
+	if normEmail == "" || password == "" {
+		return AuthResult{}, shared.ErrUnauthorized
+	}
+
+	user, err := s.users.FindByEmail(ctx, normEmail)
+	if err != nil {
+		return AuthResult{}, shared.ErrUnauthorized
+	}
+	if !s.hasher.Check(password, user.PasswordHash) {
+		return AuthResult{}, shared.ErrUnauthorized
+	}
+
+	boot, err := s.EnsureAutoProvision(ctx, user)
+	if err != nil {
+		return AuthResult{}, err
+	}
+
+	_ = s.gov.AppendAuditLog(ctx, boot.DefaultOrganizationID, user.ID, "user.logged_in", "user", user.ID, "success", tenancy.RequestIDFromContext(ctx), map[string]any{
+		"email": user.Email,
+	})
+
+	return AuthResult{User: user, Bootstrap: boot}, nil
+}
+
+// EnsureAutoProvision idempotently initializes Default Organization, Workspace, Project (research),
+// Team, and 1 default Agent inside a single transaction guarded by user_bootstrap_states PK
+// (SSOT: PRD.md §3.1, DOMAIN-MODEL.md §4.3).
+func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (tenancy.BootstrapState, error) {
+	if existing, ok, err := s.tenancy.FindBootstrapState(ctx, user.ID); err != nil {
+		return tenancy.BootstrapState{}, err
+	} else if ok {
+		return existing, nil
+	}
+
+	now := s.clock.NowUTC()
+	orgID := shared.NewID(shared.PrefixOrganization)
+	wsID := shared.NewID(shared.PrefixWorkspace)
+	projID := shared.NewID(shared.PrefixProject)
+	agentID := shared.NewID(shared.PrefixAgent)
+	agentVerID := shared.NewID(shared.PrefixAgentVersion)
+	teamID := shared.NewID(shared.PrefixTeam)
+	teamVerID := shared.NewID(shared.PrefixTeamVersion)
+
+	org := tenancy.Organization{
+		ID:              orgID,
+		Name:            user.Name + "'s Organization",
+		Slug:            "org-" + strings.ToLower(orgID[len("org_"):]),
+		CreatedByUserID: user.ID,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	member := tenancy.OrganizationMember{
+		ID:             shared.NewID(shared.PrefixMember),
+		OrganizationID: orgID,
+		UserID:         user.ID,
+		Role:           tenancy.RoleOwner,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	ws := tenancy.Workspace{
+		ID:             wsID,
+		OrganizationID: orgID,
+		Name:           "Default Workspace",
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	proj := tenancy.Project{
+		ID:             projID,
+		OrganizationID: orgID,
+		WorkspaceID:    wsID,
+		Kind:           tenancy.ProjectKindResearch,
+		Name:           "Default Research Project",
+		Description:    "Auto-provisioned project for zero-config Research and Quick Ask.",
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+
+	agentPayload := map[string]any{
+		"agent_id":     agentID,
+		"version":      1,
+		"instructions": "You are Mosaic's default Research & General Assistant Agent. Deliver concise, well-cited Markdown answers.",
+		"model_name":   "default",
+		"capabilities": []string{"research", "writing", "summarization"},
+		"policies":     map[string]any{"allowed_tools": []string{"project.read", "artifact.markdown.create"}},
+	}
+	agentHash, _, err := shared.PayloadHash(agentPayload)
+	if err != nil {
+		return tenancy.BootstrapState{}, err
+	}
+	_, capsJSON, _ := shared.PayloadHash(agentPayload["capabilities"])
+	_, policiesJSON, _ := shared.PayloadHash(agentPayload["policies"])
+
+	agentSeed := tenancy.DefaultAgentSeed{
+		AgentID:         agentID,
+		VersionID:       agentVerID,
+		OrganizationID:  orgID,
+		Name:            "Default Research Agent",
+		Description:     "Auto-provisioned default agent for Quick Ask and Research missions.",
+		Instructions:    agentPayload["instructions"].(string),
+		ModelName:       "default",
+		CapabilitiesRaw: string(capsJSON),
+		PoliciesRaw:     string(policiesJSON),
+		PayloadHash:     agentHash,
+		CreatedAt:       now,
+	}
+
+	teamMembers := []map[string]any{
+		{"agent_id": agentID, "agent_version_id": agentVerID, "responsibility": "research"},
+	}
+	teamHash, membersJSON, err := shared.PayloadHash(teamMembers)
+	if err != nil {
+		return tenancy.BootstrapState{}, err
+	}
+	teamSeed := tenancy.DefaultTeamSeed{
+		TeamID:         teamID,
+		VersionID:      teamVerID,
+		OrganizationID: orgID,
+		WorkspaceID:    wsID,
+		Name:           "Default Research Team",
+		Description:    "Auto-provisioned default team.",
+		MembersRaw:     string(membersJSON),
+		PayloadHash:    teamHash,
+		CreatedAt:      now,
+	}
+
+	state := tenancy.BootstrapState{
+		UserID:                user.ID,
+		DefaultOrganizationID: orgID,
+		DefaultWorkspaceID:    wsID,
+		DefaultProjectID:      projID,
+		DefaultTeamID:         teamID,
+		DefaultAgentID:        agentID,
+		BootstrappedAt:        now,
+	}
+
+	var created bool
+	err = s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		var txErr error
+		created, txErr = s.tenancy.InsertBootstrapBundle(txCtx, org, member, ws, proj, agentSeed, teamSeed, state)
+		return txErr
+	})
+	if err != nil {
+		return tenancy.BootstrapState{}, err
+	}
+	if !created {
+		// Concurrent request won the PK race; re-read canonical state.
+		existing, ok, err := s.tenancy.FindBootstrapState(ctx, user.ID)
+		if err != nil {
+			return tenancy.BootstrapState{}, err
+		}
+		if !ok {
+			return tenancy.BootstrapState{}, fmt.Errorf("auto-provision race: bootstrap state missing after conflict")
+		}
+		return existing, nil
+	}
+
+	_ = s.gov.AppendAuditLog(ctx, orgID, user.ID, "tenancy.auto_provisioned", "organization", orgID, "success", tenancy.RequestIDFromContext(ctx), map[string]any{
+		"workspace_id": wsID,
+		"project_id":   projID,
+		"team_id":      teamID,
+		"agent_id":     agentID,
+	})
+
+	return state, nil
+}

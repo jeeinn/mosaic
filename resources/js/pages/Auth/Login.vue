@@ -1,0 +1,71 @@
+<script setup lang="ts">
+import { ref } from 'vue';
+
+const email = ref('');
+const password = ref('');
+const errorMsg = ref('');
+const loading = ref(false);
+
+async function submit() {
+    errorMsg.value = '';
+    loading.value = true;
+    try {
+        const res = await fetch('/api/v1/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: email.value, password: password.value }),
+        });
+        const json = (await res.json()) as { code: number; message: string };
+        if (json.code !== 0) {
+            errorMsg.value = json.message || '登录失败';
+            return;
+        }
+        window.location.href = '/';
+    } finally {
+        loading.value = false;
+    }
+}
+</script>
+
+<template>
+    <main class="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
+        <section class="rounded-xl border border-zinc-200 bg-white p-8 shadow-xs">
+            <h1 class="text-xl font-semibold text-zinc-900">登录 Mosaic</h1>
+            <p class="mt-1 text-xs text-zinc-500">登录后将自动载入你的默认工作空间</p>
+
+            <form class="mt-6 space-y-4" @submit.prevent="submit">
+                <div>
+                    <label class="block text-xs font-medium text-zinc-700">邮箱</label>
+                    <input
+                        v-model="email"
+                        type="email"
+                        required
+                        class="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
+                    />
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-zinc-700">密码</label>
+                    <input
+                        v-model="password"
+                        type="password"
+                        required
+                        class="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
+                    />
+                </div>
+                <p v-if="errorMsg" class="text-xs text-red-600">{{ errorMsg }}</p>
+                <button
+                    type="submit"
+                    :disabled="loading"
+                    class="w-full rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+                >
+                    {{ loading ? '登录中...' : '登录' }}
+                </button>
+            </form>
+
+            <p class="mt-4 text-center text-xs text-zinc-500">
+                还没有账号？
+                <a href="/register" class="font-medium text-zinc-900 underline">立即注册</a>
+            </p>
+        </section>
+    </main>
+</template>
