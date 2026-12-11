@@ -17,6 +17,7 @@ import (
 	domtm "mosaic/domain/team"
 	"mosaic/domain/tenancy"
 	domwf "mosaic/domain/workflow"
+	"mosaic/providers/vcs"
 )
 
 type CreateTeamInput struct {
@@ -622,7 +623,7 @@ func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantCont
 	case "writing":
 		promptText = "[Content] " + msn.Goal + upstreamBuf.String()
 	case "develop":
-		listing, err := readOnlyCloneListing(ctx, msn.Goal)
+		listing, err := vcs.GitReadOnly{}.ReadOnlyListing(ctx, msn.Goal)
 		if err != nil {
 			return err
 		}

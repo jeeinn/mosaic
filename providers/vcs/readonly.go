@@ -1,4 +1,4 @@
-package orchestrator
+package vcs
 
 import (
 	"context"
@@ -9,18 +9,30 @@ import (
 	"strings"
 	"time"
 
+	domrt "mosaic/domain/runtime"
 	"mosaic/domain/shared"
 )
 
-// readOnlyCloneListing clones a public https repository (file:// only when MOSAIC_ALLOW_FILE_GIT=1)
+// GitReadOnly is the only VCSProvider. It clones and lists files, then deletes the clone.
+// shortcut: no credentials, no submodules, no push; read-only tokens stay out of mission snapshots.
+type GitReadOnly struct{}
+
+func (GitReadOnly) Name() string { return "git" }
+
+func (GitReadOnly) ReadOnlyListing(ctx context.Context, goal string) (string, error) {
+	return ReadOnlyListing(ctx, goal)
+}
+
+var _ domrt.VCSProvider = GitReadOnly{}
+
+// ReadOnlyListing clones a public https repository (file:// only when MOSAIC_ALLOW_FILE_GIT=1)
 // and returns a bounded file list. The clone is deleted before return.
-// shortcut: no credentials, no submodules, no test execution; read-only token support is a later step.
-func readOnlyCloneListing(ctx context.Context, goal string) (string, error) {
+func ReadOnlyListing(ctx context.Context, goal string) (string, error) {
 	repo, err := repoURLFromGoal(goal)
 	if err != nil {
 		return "", err
 	}
-	repo, err = validatePublicRepoURL(repo)
+	repo, err = ValidatePublicRepoURL(repo)
 	if err != nil {
 		return "", err
 	}
@@ -78,7 +90,7 @@ func repoURLFromGoal(goal string) (string, error) {
 	return "", fmt.Errorf("%w: development mission missing repository URL", shared.ErrInvalidArgument)
 }
 
-func validatePublicRepoURL(raw string) (string, error) {
+func ValidatePublicRepoURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || strings.Contains(raw, "\n") || strings.ContainsAny(raw, " \t") {
 		return "", fmt.Errorf("%w: repository must be a public https URL", shared.ErrInvalidArgument)
@@ -92,7 +104,6 @@ func validatePublicRepoURL(raw string) (string, error) {
 	}
 	switch strings.ToLower(scheme) {
 	case "file":
-		// shortcut: local clones exist for tests. Production stays https-only unless this is set.
 		if os.Getenv("MOSAIC_ALLOW_FILE_GIT") != "1" {
 			return "", fmt.Errorf("%w: only public https repositories are allowed", shared.ErrInvalidArgument)
 		}

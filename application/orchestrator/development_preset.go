@@ -8,6 +8,7 @@ import (
 	"mosaic/domain/shared"
 	"mosaic/domain/tenancy"
 	domwf "mosaic/domain/workflow"
+	"mosaic/providers/vcs"
 )
 
 func developmentPreset() scenePreset {
@@ -63,7 +64,7 @@ func (s *Service) StartDefaultDevelopmentTeamMission(ctx context.Context, tc ten
 	if task == "" {
 		return SubmitTeamMissionResult{}, fmt.Errorf("%w: development topic is required", shared.ErrInvalidArgument)
 	}
-	repo, err := validatePublicRepoURL(in.RepoURL)
+	repo, err := vcs.ValidatePublicRepoURL(in.RepoURL)
 	if err != nil {
 		return SubmitTeamMissionResult{}, err
 	}

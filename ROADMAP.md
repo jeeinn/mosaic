@@ -191,7 +191,7 @@
 **V1.1 候选演进（待后续 Agent 接力推进）**：
 - [x] `AC-12b`：开放首页 **Content 场景卡**。零配置 5-Agent（Planner / Researcher / Writer / Editor / Reviewer）→ Human Approval → `article.md`（标题备选、正文、引用）。接口 `POST /api/v1/content/team-missions`。
 - [x] `AC-12c` & `Demo B`：开放首页 **Development 场景卡**。公开 HTTPS 只读克隆 → Planner / Developer / Tester / Reviewer → `change.patch` → Human Approval。仍不做远端 PR / deploy key / 自动 rebase，也不执行仓库内测试命令。接口 `POST /api/v1/development/team-missions`。
-- [ ] 按真实需求评估是否引入 MCP ToolProvider、外部 Execution Harness 或云端 SaaS 多实例托管运维。
+- [x] Provider 边界已落地：`VCSProvider` 只读克隆、`ExecutionHarness` 仅 `NativeRuntime`、`ToolProvider` 仅内置工具。不启动 MCP 进程、外部 Harness 可执行文件或云端多实例。
 
 ---
 

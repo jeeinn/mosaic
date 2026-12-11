@@ -50,6 +50,10 @@ type builtinToolBuilder struct {
 	storage     domrt.ArtifactStorage
 }
 
+var _ domrt.ToolProvider = builtinToolBuilder{}
+
+func (b builtinToolBuilder) Name() string { return "builtin" }
+
 func (b builtinToolBuilder) BuildForRun(workspaceID, projectID, missionRunID, executionID string) []domrt.Tool {
 	mdTool := tools.MarkdownArtifactCreateTool{
 		WorkspaceID:  workspaceID,
@@ -75,18 +79,18 @@ func (b builtinToolBuilder) BuildForRun(workspaceID, projectID, missionRunID, ex
 
 // Services wires application services to concrete framework adapters.
 type Services struct {
-	Tx          ports.TxManager
-	Clock       ports.Clock
-	Jobs        ports.JobDispatcher
-	Workflows   ports.WorkflowEnginePort
-	Idempotency domgov.IdempotencyRepository
-	Storage     domrt.ArtifactStorage
-	MockLLM     *llm.MockProvider
-	Runtime     *loop.NativeRuntime
-	System      *system.Service
-	Governance  *appgov.Service
-	Identity    *appid.Service
-	Tenancy     *appten.Service
+	Tx           ports.TxManager
+	Clock        ports.Clock
+	Jobs         ports.JobDispatcher
+	Workflows    ports.WorkflowEnginePort
+	Idempotency  domgov.IdempotencyRepository
+	Storage      domrt.ArtifactStorage
+	MockLLM      *llm.MockProvider
+	Runtime      *loop.NativeRuntime
+	System       *system.Service
+	Governance   *appgov.Service
+	Identity     *appid.Service
+	Tenancy      *appten.Service
 	Agent        *appagt.Service
 	Mission      *appmsn.Service
 	Orchestrator *orchestrator.Service

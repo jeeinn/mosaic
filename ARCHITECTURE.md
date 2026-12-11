@@ -168,9 +168,9 @@ ExecutionLoop (护栏检查：循环次数/Token/超时/取消)
 | Provider 类型 | 职责 | V1.0 状态 |
 |---|---|---|
 | `ModelProvider` | 调用大模型生成文本与 Tool Calls | **实现**：OpenAI 兼容、Anthropic、Mock |
-| `ExecutionHarness` | 外部 Agent 执行环境（OpenCode / Codex / Claude Code） | **仅保留接口边界**（V1.0 仅用 `NativeRuntime`） |
-| `ToolProvider` | 外部工具源（如未来 MCP） | **仅保留接口边界**（V1.0 使用内置 `ToolRegistry`） |
-| `VCSProvider` | 代码仓只读访问 | **V1.1 实现只读克隆**（严禁纳入远端推送/PR） |
+| `ExecutionHarness` | 外部 Agent 执行环境（OpenCode / Codex / Claude Code） | **接口已落地**；唯一实现是 `NativeRuntime`，不启动外部进程 |
+| `ToolProvider` | 外部工具源（如未来 MCP） | **接口已落地**；唯一实现是内置工具，不连接 MCP 进程 |
+| `VCSProvider` | 代码仓只读访问 | **V1.1 已实现只读克隆**（`providers/vcs`，严禁远端推送/PR） |
 
 ### 4.4 MVP 内置工具集
 

@@ -28,6 +28,9 @@ type NativeRuntime struct {
 }
 
 var _ domrt.AgentRuntime = (*NativeRuntime)(nil)
+var _ domrt.ExecutionHarness = (*NativeRuntime)(nil)
+
+func (r *NativeRuntime) Name() string { return "native" }
 
 func NewNativeRuntime(pol *policy.Engine) *NativeRuntime {
 	if pol == nil {

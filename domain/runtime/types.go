@@ -67,6 +67,27 @@ type ModelProvider interface {
 	Generate(ctx context.Context, req ModelRequest) (*ModelResponse, error)
 }
 
+// ExecutionHarness is an external agent process boundary (Provider 2 of 4).
+// NativeRuntime is the only implementation. No OpenCode, Codex, or Claude Code process is started.
+type ExecutionHarness interface {
+	Name() string
+	Execute(ctx context.Context, input ExecutionInput) (*ExecutionResult, error)
+}
+
+// ToolProvider supplies tools for one run (Provider 3 of 4).
+// The built-in registry is the only implementation. An MCP client is not included.
+type ToolProvider interface {
+	Name() string
+	BuildForRun(workspaceID, projectID, missionRunID, executionID string) []Tool
+}
+
+// VCSProvider is read-only repository access (Provider 4 of 4).
+// Push, pull requests, and deploy keys are outside this interface.
+type VCSProvider interface {
+	Name() string
+	ReadOnlyListing(ctx context.Context, goal string) (string, error)
+}
+
 // Tool is a single executable tool registered in ToolRegistry.
 type Tool interface {
 	Spec() ToolSpec
