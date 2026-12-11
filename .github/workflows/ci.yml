@@ -6,7 +6,7 @@ on:
   pull_request:
 
 jobs:
-  backend:
+  backend-sqlite:
     name: Backend (Go 1.27 + Arch Gate + SQLite)
     runs-on: ubuntu-latest
     steps:
@@ -22,8 +22,37 @@ jobs:
       - name: Go vet
         run: go vet ./...
 
-      - name: Go tests (SQLite migration + unit + feature)
+      - name: Go tests (SQLite)
         run: go test -v ./...
+
+  backend-postgres:
+    name: Backend Dual-DB Matrix (PostgreSQL 16 — AC-13)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: mosaic
+          POSTGRES_PASSWORD: mosaic_test_password
+          POSTGRES_DB: mosaic_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+
+      - name: Go tests against PostgreSQL 16 (Migrations + Composite FKs + PG Triggers + CAS)
+        env:
+          MOSAIC_TEST_DATABASE_URL: postgres://mosaic:mosaic_test_password@127.0.0.1:5432/mosaic_test?sslmode=disable
+        run: go test -v ./tests/feature/...
 
   frontend:
     name: Frontend (Vue 3 + TypeScript + Vite Plus)

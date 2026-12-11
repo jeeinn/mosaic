@@ -27,44 +27,90 @@ func (MissionRepository) CreateMissionBundle(ctx context.Context, tc tenancy.Ten
 	if _, err := db.Exec(ctx,
 		`INSERT INTO missions (id, organization_id, project_id, team_id, default_agent_id, title, goal, status, version, created_by_user_id, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.ID, tc.OrganizationID, m.ProjectID, m.TeamID, m.DefaultAgentID, m.Title, m.Goal, string(m.Status), m.Version, m.CreatedByUserID, formatUTC(m.CreatedAt), formatUTC(m.UpdatedAt)); err != nil {
+		m.ID, tc.OrganizationID, m.ProjectID, m.TeamID, m.DefaultAgentID, m.Title, m.Goal, string(m.Status), m.Version, m.CreatedByUserID, m.CreatedAt.UTC(), m.UpdatedAt.UTC()); err != nil {
 		if db.FailureOf(err) == db.ForeignKeyViolation {
 			return shared.ErrCrossTenantAccess
 		}
 		return err
 	}
 	if _, err := db.Exec(ctx,
-		`INSERT INTO mission_runs (id, organization_id, mission_id, status, version, agent_version_id, model_provider_id, error_message, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		run.ID, tc.OrganizationID, run.MissionID, string(run.Status), run.Version, run.AgentVersionID, run.ModelProviderID, run.ErrorMessage, formatUTC(run.CreatedAt), formatUTC(run.UpdatedAt)); err != nil {
+		`INSERT INTO mission_runs (id, organization_id, mission_id, status, version, agent_version_id, team_version_id, workflow_version_id, model_provider_id, error_message, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		run.ID, tc.OrganizationID, run.MissionID, string(run.Status), run.Version, run.AgentVersionID, run.TeamVersionID, run.WorkflowVersionID, run.ModelProviderID, run.ErrorMessage, run.CreatedAt.UTC(), run.UpdatedAt.UTC()); err != nil {
 		return err
 	}
 	if _, err := db.Exec(ctx,
-		`INSERT INTO work_items (id, organization_id, mission_run_id, title, description, agent_id, agent_version_id, depends_on_json, status, version, priority, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		wi.ID, tc.OrganizationID, wi.MissionRunID, wi.Title, wi.Description, wi.AgentID, wi.AgentVersionID, wi.DependsOnJSON, string(wi.Status), wi.Version, wi.Priority, formatUTC(wi.CreatedAt), formatUTC(wi.UpdatedAt)); err != nil {
+		`INSERT INTO work_items (id, organization_id, mission_run_id, node_key, stage_name, title, description, agent_id, agent_version_id, depends_on_json, status, version, priority, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		wi.ID, tc.OrganizationID, wi.MissionRunID, wi.NodeKey, wi.StageName, wi.Title, wi.Description, wi.AgentID, wi.AgentVersionID, wi.DependsOnJSON, string(wi.Status), wi.Version, wi.Priority, wi.CreatedAt.UTC(), wi.UpdatedAt.UTC()); err != nil {
 		return err
 	}
 	_, err := db.Exec(ctx,
 		`INSERT INTO executions (id, organization_id, mission_run_id, work_item_id, agent_version_id, model_provider, model_name, status, version, input_json, output_text, tool_calls_json, input_tokens, output_tokens, cost_micro_usd, error_message, payload_hash, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		exe.ID, tc.OrganizationID, exe.MissionRunID, exe.WorkItemID, exe.AgentVersionID, exe.ModelProvider, exe.ModelName, string(exe.Status), exe.Version, exe.InputJSON, exe.OutputText, exe.ToolCallsJSON, exe.InputTokens, exe.OutputTokens, exe.CostMicroUSD, exe.ErrorMessage, exe.PayloadHash, formatUTC(exe.CreatedAt), formatUTC(exe.UpdatedAt))
+		exe.ID, tc.OrganizationID, exe.MissionRunID, exe.WorkItemID, exe.AgentVersionID, exe.ModelProvider, exe.ModelName, string(exe.Status), exe.Version, exe.InputJSON, exe.OutputText, exe.ToolCallsJSON, exe.InputTokens, exe.OutputTokens, exe.CostMicroUSD, exe.ErrorMessage, exe.PayloadHash, exe.CreatedAt.UTC(), exe.UpdatedAt.UTC())
+	return err
+}
+
+func (MissionRepository) CreateTeamMissionAndRun(ctx context.Context, tc tenancy.TenantContext, m mission.Mission, run mission.MissionRun) error {
+	if m.OrganizationID != tc.OrganizationID || run.OrganizationID != tc.OrganizationID {
+		return shared.ErrCrossTenantAccess
+	}
+	if _, err := db.Exec(ctx,
+		`INSERT INTO missions (id, organization_id, project_id, team_id, default_agent_id, title, goal, status, version, created_by_user_id, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.ID, tc.OrganizationID, m.ProjectID, m.TeamID, m.DefaultAgentID, m.Title, m.Goal, string(m.Status), m.Version, m.CreatedByUserID, m.CreatedAt.UTC(), m.UpdatedAt.UTC()); err != nil {
+		if db.FailureOf(err) == db.ForeignKeyViolation {
+			return shared.ErrCrossTenantAccess
+		}
+		return err
+	}
+	_, err := db.Exec(ctx,
+		`INSERT INTO mission_runs (id, organization_id, mission_id, status, version, agent_version_id, team_version_id, workflow_version_id, model_provider_id, error_message, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		run.ID, tc.OrganizationID, run.MissionID, string(run.Status), run.Version, run.AgentVersionID, run.TeamVersionID, run.WorkflowVersionID, run.ModelProviderID, run.ErrorMessage, run.CreatedAt.UTC(), run.UpdatedAt.UTC())
+	return err
+}
+
+func (MissionRepository) CreateWorkItems(ctx context.Context, tc tenancy.TenantContext, items []mission.WorkItem) error {
+	for _, wi := range items {
+		if wi.OrganizationID != tc.OrganizationID {
+			return shared.ErrCrossTenantAccess
+		}
+		if _, err := db.Exec(ctx,
+			`INSERT INTO work_items (id, organization_id, mission_run_id, node_key, stage_name, title, description, agent_id, agent_version_id, depends_on_json, status, version, priority, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			wi.ID, tc.OrganizationID, wi.MissionRunID, wi.NodeKey, wi.StageName, wi.Title, wi.Description, wi.AgentID, wi.AgentVersionID, wi.DependsOnJSON, string(wi.Status), wi.Version, wi.Priority, wi.CreatedAt.UTC(), wi.UpdatedAt.UTC()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (MissionRepository) CreateExecution(ctx context.Context, tc tenancy.TenantContext, exe mission.Execution) error {
+	if exe.OrganizationID != tc.OrganizationID {
+		return shared.ErrCrossTenantAccess
+	}
+	_, err := db.Exec(ctx,
+		`INSERT INTO executions (id, organization_id, mission_run_id, work_item_id, agent_version_id, model_provider, model_name, status, version, input_json, output_text, tool_calls_json, input_tokens, output_tokens, cost_micro_usd, error_message, payload_hash, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		exe.ID, tc.OrganizationID, exe.MissionRunID, exe.WorkItemID, exe.AgentVersionID, exe.ModelProvider, exe.ModelName, string(exe.Status), exe.Version, exe.InputJSON, exe.OutputText, exe.ToolCallsJSON, exe.InputTokens, exe.OutputTokens, exe.CostMicroUSD, exe.ErrorMessage, exe.PayloadHash, exe.CreatedAt.UTC(), exe.UpdatedAt.UTC())
 	return err
 }
 
 type missionRow struct {
-	ID              string  `db:"id"`
-	OrganizationID  string  `db:"organization_id"`
-	ProjectID       string  `db:"project_id"`
-	TeamID          *string `db:"team_id"`
-	DefaultAgentID  *string `db:"default_agent_id"`
-	Title           string  `db:"title"`
-	Goal            string  `db:"goal"`
-	Status          string  `db:"status"`
-	Version         int64   `db:"version"`
-	CreatedByUserID string  `db:"created_by_user_id"`
-	CreatedAt       string  `db:"created_at"`
-	UpdatedAt       string  `db:"updated_at"`
+	ID              string    `db:"id"`
+	OrganizationID  string    `db:"organization_id"`
+	ProjectID       string    `db:"project_id"`
+	TeamID          *string   `db:"team_id"`
+	DefaultAgentID  *string   `db:"default_agent_id"`
+	Title           string    `db:"title"`
+	Goal            string    `db:"goal"`
+	Status          string    `db:"status"`
+	Version         int64     `db:"version"`
+	CreatedByUserID string    `db:"created_by_user_id"`
+	CreatedAt       time.Time `db:"created_at"`
+	UpdatedAt       time.Time `db:"updated_at"`
 }
 
 func (r missionRow) toDomain() mission.Mission {
@@ -79,8 +125,8 @@ func (r missionRow) toDomain() mission.Mission {
 		Status:          mission.MissionStatus(r.Status),
 		Version:         int(r.Version),
 		CreatedByUserID: r.CreatedByUserID,
-		CreatedAt:       parseUTC(r.CreatedAt),
-		UpdatedAt:       parseUTC(r.UpdatedAt),
+		CreatedAt:       r.CreatedAt.UTC(),
+		UpdatedAt:       r.UpdatedAt.UTC(),
 	}
 }
 
@@ -118,7 +164,7 @@ func (MissionRepository) TransitionMissionStatus(ctx context.Context, tc tenancy
 	res, err := db.Exec(ctx,
 		`UPDATE missions SET status = ?, version = version + 1, updated_at = ?
 		 WHERE organization_id = ? AND id = ? AND status = ?`,
-		string(to), formatUTC(updatedAt), tc.OrganizationID, missionID, string(from))
+		string(to), updatedAt.UTC(), tc.OrganizationID, missionID, string(from))
 	if err != nil {
 		return err
 	}
@@ -126,49 +172,44 @@ func (MissionRepository) TransitionMissionStatus(ctx context.Context, tc tenancy
 }
 
 type runRow struct {
-	ID              string  `db:"id"`
-	OrganizationID  string  `db:"organization_id"`
-	MissionID       string  `db:"mission_id"`
-	Status          string  `db:"status"`
-	Version         int64   `db:"version"`
-	AgentVersionID  string  `db:"agent_version_id"`
-	ModelProviderID *string `db:"model_provider_id"`
-	StartedAt       *string `db:"started_at"`
-	FinishedAt      *string `db:"finished_at"`
-	ErrorMessage    string  `db:"error_message"`
-	CreatedAt       string  `db:"created_at"`
-	UpdatedAt       string  `db:"updated_at"`
+	ID                string     `db:"id"`
+	OrganizationID    string     `db:"organization_id"`
+	MissionID         string     `db:"mission_id"`
+	Status            string     `db:"status"`
+	Version           int64      `db:"version"`
+	AgentVersionID    string     `db:"agent_version_id"`
+	TeamVersionID     string     `db:"team_version_id"`
+	WorkflowVersionID string     `db:"workflow_version_id"`
+	ModelProviderID   *string    `db:"model_provider_id"`
+	StartedAt         *time.Time `db:"started_at"`
+	FinishedAt        *time.Time `db:"finished_at"`
+	ErrorMessage      string     `db:"error_message"`
+	CreatedAt         time.Time  `db:"created_at"`
+	UpdatedAt         time.Time  `db:"updated_at"`
 }
 
 func (r runRow) toDomain() mission.MissionRun {
-	var started, finished *time.Time
-	if r.StartedAt != nil && *r.StartedAt != "" {
-		t := parseUTC(*r.StartedAt)
-		started = &t
-	}
-	if r.FinishedAt != nil && *r.FinishedAt != "" {
-		t := parseUTC(*r.FinishedAt)
-		finished = &t
-	}
 	return mission.MissionRun{
-		ID:              r.ID,
-		OrganizationID:  r.OrganizationID,
-		MissionID:       r.MissionID,
-		Status:          mission.RunStatus(r.Status),
-		Version:         int(r.Version),
-		AgentVersionID:  r.AgentVersionID,
-		ModelProviderID: r.ModelProviderID,
-		StartedAt:       started,
-		FinishedAt:      finished,
-		ErrorMessage:    r.ErrorMessage,
-		CreatedAt:       parseUTC(r.CreatedAt),
-		UpdatedAt:       parseUTC(r.UpdatedAt),
+		ID:                r.ID,
+		OrganizationID:    r.OrganizationID,
+		MissionID:         r.MissionID,
+		Status:            mission.RunStatus(r.Status),
+		Version:           int(r.Version),
+		AgentVersionID:    r.AgentVersionID,
+		TeamVersionID:     r.TeamVersionID,
+		WorkflowVersionID: r.WorkflowVersionID,
+		ModelProviderID:   r.ModelProviderID,
+		StartedAt:         r.StartedAt,
+		FinishedAt:        r.FinishedAt,
+		ErrorMessage:      r.ErrorMessage,
+		CreatedAt:         r.CreatedAt.UTC(),
+		UpdatedAt:         r.UpdatedAt.UTC(),
 	}
 }
 
 func (MissionRepository) FindRun(ctx context.Context, tc tenancy.TenantContext, runID string) (mission.MissionRun, error) {
 	row, err := db.SelectOne[runRow](ctx,
-		`SELECT id, organization_id, mission_id, status, version, agent_version_id, model_provider_id, started_at, finished_at, error_message, created_at, updated_at
+		`SELECT id, organization_id, mission_id, status, version, agent_version_id, team_version_id, workflow_version_id, model_provider_id, started_at, finished_at, error_message, created_at, updated_at
 		 FROM mission_runs WHERE organization_id = ? AND id = ?`, tc.OrganizationID, runID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
@@ -185,22 +226,23 @@ func (MissionRepository) TransitionRunStatus(ctx context.Context, tc tenancy.Ten
 	}
 	var res sql.Result
 	var err error
+	utc := ts.UTC()
 	switch to {
-	case mission.RunRunning:
+	case mission.RunRunning, mission.RunPlanning:
 		res, err = db.Exec(ctx,
 			`UPDATE mission_runs SET status = ?, version = version + 1, started_at = COALESCE(started_at, ?), updated_at = ?
 			 WHERE organization_id = ? AND id = ? AND status = ?`,
-			string(to), formatUTC(ts), formatUTC(ts), tc.OrganizationID, runID, string(from))
+			string(to), utc, utc, tc.OrganizationID, runID, string(from))
 	case mission.RunCompleted, mission.RunFailed, mission.RunCancelled:
 		res, err = db.Exec(ctx,
 			`UPDATE mission_runs SET status = ?, version = version + 1, error_message = ?, finished_at = ?, updated_at = ?
 			 WHERE organization_id = ? AND id = ? AND status = ?`,
-			string(to), errMsg, formatUTC(ts), formatUTC(ts), tc.OrganizationID, runID, string(from))
+			string(to), errMsg, utc, utc, tc.OrganizationID, runID, string(from))
 	default:
 		res, err = db.Exec(ctx,
 			`UPDATE mission_runs SET status = ?, version = version + 1, error_message = ?, updated_at = ?
 			 WHERE organization_id = ? AND id = ? AND status = ?`,
-			string(to), errMsg, formatUTC(ts), tc.OrganizationID, runID, string(from))
+			string(to), errMsg, utc, tc.OrganizationID, runID, string(from))
 	}
 	if err != nil {
 		return err
@@ -209,45 +251,66 @@ func (MissionRepository) TransitionRunStatus(ctx context.Context, tc tenancy.Ten
 }
 
 type workItemRow struct {
-	ID             string `db:"id"`
-	OrganizationID string `db:"organization_id"`
-	MissionRunID   string `db:"mission_run_id"`
-	Title          string `db:"title"`
-	Description    string `db:"description"`
-	AgentID        string `db:"agent_id"`
-	AgentVersionID string `db:"agent_version_id"`
-	DependsOnJSON  string `db:"depends_on_json"`
-	Status         string `db:"status"`
-	Version        int64  `db:"version"`
-	Priority       int64  `db:"priority"`
-	CreatedAt      string `db:"created_at"`
-	UpdatedAt      string `db:"updated_at"`
+	ID             string    `db:"id"`
+	OrganizationID string    `db:"organization_id"`
+	MissionRunID   string    `db:"mission_run_id"`
+	NodeKey        string    `db:"node_key"`
+	StageName      string    `db:"stage_name"`
+	Title          string    `db:"title"`
+	Description    string    `db:"description"`
+	AgentID        string    `db:"agent_id"`
+	AgentVersionID string    `db:"agent_version_id"`
+	DependsOnJSON  string    `db:"depends_on_json"`
+	Status         string    `db:"status"`
+	Version        int64     `db:"version"`
+	Priority       int64     `db:"priority"`
+	CreatedAt      time.Time `db:"created_at"`
+	UpdatedAt      time.Time `db:"updated_at"`
+}
+
+func (r workItemRow) toDomain() mission.WorkItem {
+	return mission.WorkItem{
+		ID:             r.ID,
+		OrganizationID: r.OrganizationID,
+		MissionRunID:   r.MissionRunID,
+		NodeKey:        r.NodeKey,
+		StageName:      r.StageName,
+		Title:          r.Title,
+		Description:    r.Description,
+		AgentID:        r.AgentID,
+		AgentVersionID: r.AgentVersionID,
+		DependsOnJSON:  r.DependsOnJSON,
+		Status:         mission.WorkItemStatus(r.Status),
+		Version:        int(r.Version),
+		Priority:       int(r.Priority),
+		CreatedAt:      r.CreatedAt.UTC(),
+		UpdatedAt:      r.UpdatedAt.UTC(),
+	}
+}
+
+func (MissionRepository) FindWorkItem(ctx context.Context, tc tenancy.TenantContext, workItemID string) (mission.WorkItem, error) {
+	row, err := db.SelectOne[workItemRow](ctx,
+		`SELECT id, organization_id, mission_run_id, node_key, stage_name, title, description, agent_id, agent_version_id, depends_on_json, status, version, priority, created_at, updated_at
+		 FROM work_items WHERE organization_id = ? AND id = ?`, tc.OrganizationID, workItemID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
+			return mission.WorkItem{}, shared.ErrNotFound
+		}
+		return mission.WorkItem{}, err
+	}
+	return row.toDomain(), nil
 }
 
 func (MissionRepository) ListWorkItemsByRun(ctx context.Context, tc tenancy.TenantContext, runID string) ([]mission.WorkItem, error) {
 	rows, err := db.Select[workItemRow](ctx,
-		`SELECT id, organization_id, mission_run_id, title, description, agent_id, agent_version_id, depends_on_json, status, version, priority, created_at, updated_at
+		`SELECT id, organization_id, mission_run_id, node_key, stage_name, title, description, agent_id, agent_version_id, depends_on_json, status, version, priority, created_at, updated_at
 		 FROM work_items WHERE organization_id = ? AND mission_run_id = ? ORDER BY priority DESC, id ASC`, tc.OrganizationID, runID)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]mission.WorkItem, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, mission.WorkItem{
-			ID:             r.ID,
-			OrganizationID: r.OrganizationID,
-			MissionRunID:   r.MissionRunID,
-			Title:          r.Title,
-			Description:    r.Description,
-			AgentID:        r.AgentID,
-			AgentVersionID: r.AgentVersionID,
-			DependsOnJSON:  r.DependsOnJSON,
-			Status:         mission.WorkItemStatus(r.Status),
-			Version:        int(r.Version),
-			Priority:       int(r.Priority),
-			CreatedAt:      parseUTC(r.CreatedAt),
-			UpdatedAt:      parseUTC(r.UpdatedAt),
-		})
+		out = append(out, r.toDomain())
 	}
 	return out, nil
 }
@@ -259,7 +322,7 @@ func (MissionRepository) TransitionWorkItemStatus(ctx context.Context, tc tenanc
 	res, err := db.Exec(ctx,
 		`UPDATE work_items SET status = ?, version = version + 1, updated_at = ?
 		 WHERE organization_id = ? AND id = ? AND status = ?`,
-		string(to), formatUTC(updatedAt), tc.OrganizationID, workItemID, string(from))
+		string(to), updatedAt.UTC(), tc.OrganizationID, workItemID, string(from))
 	if err != nil {
 		return err
 	}
@@ -267,44 +330,31 @@ func (MissionRepository) TransitionWorkItemStatus(ctx context.Context, tc tenanc
 }
 
 type executionRow struct {
-	ID             string  `db:"id"`
-	OrganizationID string  `db:"organization_id"`
-	MissionRunID   string  `db:"mission_run_id"`
-	WorkItemID     string  `db:"work_item_id"`
-	AgentVersionID string  `db:"agent_version_id"`
-	ModelProvider  string  `db:"model_provider"`
-	ModelName      string  `db:"model_name"`
-	Status         string  `db:"status"`
-	Version        int64   `db:"version"`
-	InputJSON      string  `db:"input_json"`
-	OutputText     string  `db:"output_text"`
-	ToolCallsJSON  string  `db:"tool_calls_json"`
-	InputTokens    int64   `db:"input_tokens"`
-	OutputTokens   int64   `db:"output_tokens"`
-	CostMicroUSD   int64   `db:"cost_micro_usd"`
-	ErrorMessage   string  `db:"error_message"`
-	PayloadHash    string  `db:"payload_hash"`
-	StartedAt      *string `db:"started_at"`
-	FinishedAt     *string `db:"finished_at"`
-	SealedAt       *string `db:"sealed_at"`
-	CreatedAt      string  `db:"created_at"`
-	UpdatedAt      string  `db:"updated_at"`
+	ID             string     `db:"id"`
+	OrganizationID string     `db:"organization_id"`
+	MissionRunID   string     `db:"mission_run_id"`
+	WorkItemID     string     `db:"work_item_id"`
+	AgentVersionID string     `db:"agent_version_id"`
+	ModelProvider  string     `db:"model_provider"`
+	ModelName      string     `db:"model_name"`
+	Status         string     `db:"status"`
+	Version        int64      `db:"version"`
+	InputJSON      string     `db:"input_json"`
+	OutputText     string     `db:"output_text"`
+	ToolCallsJSON  string     `db:"tool_calls_json"`
+	InputTokens    int64      `db:"input_tokens"`
+	OutputTokens   int64      `db:"output_tokens"`
+	CostMicroUSD   int64      `db:"cost_micro_usd"`
+	ErrorMessage   string     `db:"error_message"`
+	PayloadHash    string     `db:"payload_hash"`
+	StartedAt      *time.Time `db:"started_at"`
+	FinishedAt     *time.Time `db:"finished_at"`
+	SealedAt       *time.Time `db:"sealed_at"`
+	CreatedAt      time.Time  `db:"created_at"`
+	UpdatedAt      time.Time  `db:"updated_at"`
 }
 
 func (r executionRow) toDomain() mission.Execution {
-	var started, finished, sealed *time.Time
-	if r.StartedAt != nil && *r.StartedAt != "" {
-		t := parseUTC(*r.StartedAt)
-		started = &t
-	}
-	if r.FinishedAt != nil && *r.FinishedAt != "" {
-		t := parseUTC(*r.FinishedAt)
-		finished = &t
-	}
-	if r.SealedAt != nil && *r.SealedAt != "" {
-		t := parseUTC(*r.SealedAt)
-		sealed = &t
-	}
 	return mission.Execution{
 		ID:             r.ID,
 		OrganizationID: r.OrganizationID,
@@ -323,11 +373,11 @@ func (r executionRow) toDomain() mission.Execution {
 		CostMicroUSD:   r.CostMicroUSD,
 		ErrorMessage:   r.ErrorMessage,
 		PayloadHash:    r.PayloadHash,
-		StartedAt:      started,
-		FinishedAt:     finished,
-		SealedAt:       sealed,
-		CreatedAt:      parseUTC(r.CreatedAt),
-		UpdatedAt:      parseUTC(r.UpdatedAt),
+		StartedAt:      r.StartedAt,
+		FinishedAt:     r.FinishedAt,
+		SealedAt:       r.SealedAt,
+		CreatedAt:      r.CreatedAt.UTC(),
+		UpdatedAt:      r.UpdatedAt.UTC(),
 	}
 }
 
@@ -362,10 +412,11 @@ func (MissionRepository) MarkExecutionRunning(ctx context.Context, tc tenancy.Te
 	if err := mission.ValidateExecutionTransition(mission.ExecutionLeased, mission.ExecutionRunning); err != nil {
 		return err
 	}
+	utc := startedAt.UTC()
 	res, err := db.Exec(ctx,
 		`UPDATE executions SET status = ?, model_provider = ?, model_name = ?, started_at = ?, version = version + 1, updated_at = ?
 		 WHERE organization_id = ? AND id = ? AND status = ?`,
-		string(mission.ExecutionRunning), provider, modelName, formatUTC(startedAt), formatUTC(startedAt), tc.OrganizationID, executionID, string(mission.ExecutionLeased))
+		string(mission.ExecutionRunning), provider, modelName, utc, utc, tc.OrganizationID, executionID, string(mission.ExecutionLeased))
 	if err != nil {
 		return err
 	}
@@ -376,13 +427,13 @@ func (MissionRepository) SealExecution(ctx context.Context, tc tenancy.TenantCon
 	if err := mission.ValidateExecutionTransition(from, exe.Status); err != nil {
 		return err
 	}
-	fin := formatUTC(exe.UpdatedAt)
+	fin := exe.UpdatedAt.UTC()
 	if exe.FinishedAt != nil {
-		fin = formatUTC(*exe.FinishedAt)
+		fin = exe.FinishedAt.UTC()
 	}
 	sealed := fin
 	if exe.SealedAt != nil {
-		sealed = formatUTC(*exe.SealedAt)
+		sealed = exe.SealedAt.UTC()
 	}
 	res, err := db.Exec(ctx,
 		`UPDATE executions
@@ -392,7 +443,7 @@ func (MissionRepository) SealExecution(ctx context.Context, tc tenancy.TenantCon
 		 WHERE organization_id = ? AND id = ? AND status = ?`,
 		string(exe.Status), exe.ModelProvider, exe.ModelName, exe.OutputText, exe.ToolCallsJSON,
 		exe.InputTokens, exe.OutputTokens, exe.CostMicroUSD, exe.ErrorMessage, exe.PayloadHash,
-		fin, sealed, formatUTC(exe.UpdatedAt), tc.OrganizationID, exe.ID, string(from))
+		fin, sealed, exe.UpdatedAt.UTC(), tc.OrganizationID, exe.ID, string(from))
 	if err != nil {
 		return err
 	}
@@ -406,13 +457,13 @@ type DocumentRepository struct{}
 var _ mission.DocumentRepository = DocumentRepository{}
 
 type docRow struct {
-	ID             string `db:"id"`
-	OrganizationID string `db:"organization_id"`
-	ProjectID      string `db:"project_id"`
-	Title          string `db:"title"`
-	Content        string `db:"content"`
-	CreatedAt      string `db:"created_at"`
-	UpdatedAt      string `db:"updated_at"`
+	ID             string    `db:"id"`
+	OrganizationID string    `db:"organization_id"`
+	ProjectID      string    `db:"project_id"`
+	Title          string    `db:"title"`
+	Content        string    `db:"content"`
+	CreatedAt      time.Time `db:"created_at"`
+	UpdatedAt      time.Time `db:"updated_at"`
 }
 
 func (DocumentRepository) Create(ctx context.Context, tc tenancy.TenantContext, doc mission.Document) error {
@@ -421,7 +472,7 @@ func (DocumentRepository) Create(ctx context.Context, tc tenancy.TenantContext, 
 	}
 	_, err := db.Exec(ctx,
 		`INSERT INTO documents (id, organization_id, project_id, title, content, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		doc.ID, tc.OrganizationID, doc.ProjectID, doc.Title, doc.Content, formatUTC(doc.CreatedAt), formatUTC(doc.UpdatedAt))
+		doc.ID, tc.OrganizationID, doc.ProjectID, doc.Title, doc.Content, doc.CreatedAt.UTC(), doc.UpdatedAt.UTC())
 	if err != nil && db.FailureOf(err) == db.ForeignKeyViolation {
 		return shared.ErrCrossTenantAccess
 	}
@@ -444,8 +495,8 @@ func (DocumentRepository) FindByID(ctx context.Context, tc tenancy.TenantContext
 		ProjectID:      row.ProjectID,
 		Title:          row.Title,
 		Content:        row.Content,
-		CreatedAt:      parseUTC(row.CreatedAt),
-		UpdatedAt:      parseUTC(row.UpdatedAt),
+		CreatedAt:      row.CreatedAt.UTC(),
+		UpdatedAt:      row.UpdatedAt.UTC(),
 	}, nil
 }
 
@@ -470,8 +521,8 @@ func (DocumentRepository) Search(ctx context.Context, tc tenancy.TenantContext, 
 			ProjectID:      r.ProjectID,
 			Title:          r.Title,
 			Content:        r.Content,
-			CreatedAt:      parseUTC(r.CreatedAt),
-			UpdatedAt:      parseUTC(r.UpdatedAt),
+			CreatedAt:      r.CreatedAt.UTC(),
+			UpdatedAt:      r.UpdatedAt.UTC(),
 		})
 	}
 	return out, nil
@@ -484,20 +535,20 @@ type ArtifactRepository struct{}
 var _ mission.ArtifactRepository = ArtifactRepository{}
 
 type artifactRow struct {
-	ID             string `db:"id"`
-	OrganizationID string `db:"organization_id"`
-	ProjectID      string `db:"project_id"`
-	MissionRunID   string `db:"mission_run_id"`
-	ExecutionID    string `db:"execution_id"`
-	Name           string `db:"name"`
-	ArtifactType   string `db:"artifact_type"`
-	MIMEType       string `db:"mime_type"`
-	StoragePath    string `db:"storage_path"`
-	ContentSHA256  string `db:"content_sha256"`
-	SizeBytes      int64  `db:"size_bytes"`
-	Version        int64  `db:"version"`
-	Visibility     string `db:"visibility"`
-	CreatedAt      string `db:"created_at"`
+	ID             string    `db:"id"`
+	OrganizationID string    `db:"organization_id"`
+	ProjectID      string    `db:"project_id"`
+	MissionRunID   string    `db:"mission_run_id"`
+	ExecutionID    string    `db:"execution_id"`
+	Name           string    `db:"name"`
+	ArtifactType   string    `db:"artifact_type"`
+	MIMEType       string    `db:"mime_type"`
+	StoragePath    string    `db:"storage_path"`
+	ContentSHA256  string    `db:"content_sha256"`
+	SizeBytes      int64     `db:"size_bytes"`
+	Version        int64     `db:"version"`
+	Visibility     string    `db:"visibility"`
+	CreatedAt      time.Time `db:"created_at"`
 }
 
 func (r artifactRow) toDomain() mission.Artifact {
@@ -515,7 +566,7 @@ func (r artifactRow) toDomain() mission.Artifact {
 		SizeBytes:      r.SizeBytes,
 		Version:        int(r.Version),
 		Visibility:     r.Visibility,
-		CreatedAt:      parseUTC(r.CreatedAt),
+		CreatedAt:      r.CreatedAt.UTC(),
 	}
 }
 
@@ -526,7 +577,7 @@ func (ArtifactRepository) Create(ctx context.Context, tc tenancy.TenantContext, 
 	_, err := db.Exec(ctx,
 		`INSERT INTO artifacts (id, organization_id, project_id, mission_run_id, execution_id, name, artifact_type, mime_type, storage_path, content_sha256, size_bytes, version, visibility, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		art.ID, tc.OrganizationID, art.ProjectID, art.MissionRunID, art.ExecutionID, art.Name, art.ArtifactType, art.MIMEType, art.StoragePath, art.ContentSHA256, art.SizeBytes, art.Version, art.Visibility, formatUTC(art.CreatedAt))
+		art.ID, tc.OrganizationID, art.ProjectID, art.MissionRunID, art.ExecutionID, art.Name, art.ArtifactType, art.MIMEType, art.StoragePath, art.ContentSHA256, art.SizeBytes, art.Version, art.Visibility, art.CreatedAt.UTC())
 	return err
 }
 

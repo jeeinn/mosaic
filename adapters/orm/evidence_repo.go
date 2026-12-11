@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"go.laravel.com/db"
 
@@ -17,15 +18,15 @@ type EvidenceRepository struct{}
 var _ governance.EvidenceRepository = EvidenceRepository{}
 
 type snapRow struct {
-	ID                  string `db:"id"`
-	OrganizationID      string `db:"organization_id"`
-	MissionRunID        string `db:"mission_run_id"`
-	WorkflowVersionID   string `db:"workflow_version_id"`
-	TeamVersionID       string `db:"team_version_id"`
-	AgentVersionIDsJSON string `db:"agent_version_ids_json"`
-	PlanSnapshotJSON    string `db:"plan_snapshot_json"`
-	ConfigSnapshotHash  string `db:"config_snapshot_hash"`
-	CreatedAt           string `db:"created_at"`
+	ID                  string    `db:"id"`
+	OrganizationID      string    `db:"organization_id"`
+	MissionRunID        string    `db:"mission_run_id"`
+	WorkflowVersionID   string    `db:"workflow_version_id"`
+	TeamVersionID       string    `db:"team_version_id"`
+	AgentVersionIDsJSON string    `db:"agent_version_ids_json"`
+	PlanSnapshotJSON    string    `db:"plan_snapshot_json"`
+	ConfigSnapshotHash  string    `db:"config_snapshot_hash"`
+	CreatedAt           time.Time `db:"created_at"`
 }
 
 func (EvidenceRepository) CreateRunSnapshot(ctx context.Context, tc tenancy.TenantContext, s governance.RunSnapshot) error {
@@ -35,7 +36,7 @@ func (EvidenceRepository) CreateRunSnapshot(ctx context.Context, tc tenancy.Tena
 	_, err := db.Exec(ctx,
 		`INSERT INTO run_snapshots (id, organization_id, mission_run_id, workflow_version_id, team_version_id, agent_version_ids_json, plan_snapshot_json, config_snapshot_hash, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		s.ID, tc.OrganizationID, s.MissionRunID, s.WorkflowVersionID, s.TeamVersionID, s.AgentVersionIDsJSON, s.PlanSnapshotJSON, s.ConfigSnapshotHash, formatUTC(s.CreatedAt))
+		s.ID, tc.OrganizationID, s.MissionRunID, s.WorkflowVersionID, s.TeamVersionID, s.AgentVersionIDsJSON, s.PlanSnapshotJSON, s.ConfigSnapshotHash, s.CreatedAt.UTC())
 	return err
 }
 
@@ -58,22 +59,22 @@ func (EvidenceRepository) FindRunSnapshot(ctx context.Context, tc tenancy.Tenant
 		AgentVersionIDsJSON: row.AgentVersionIDsJSON,
 		PlanSnapshotJSON:    row.PlanSnapshotJSON,
 		ConfigSnapshotHash:  row.ConfigSnapshotHash,
-		CreatedAt:           parseUTC(row.CreatedAt),
+		CreatedAt:           row.CreatedAt.UTC(),
 	}, nil
 }
 
 type evidenceRow struct {
-	ID             string `db:"id"`
-	OrganizationID string `db:"organization_id"`
-	MissionRunID   string `db:"mission_run_id"`
-	Seq            int64  `db:"seq"`
-	RecordType     string `db:"record_type"`
-	RecordID       string `db:"record_id"`
-	PayloadJSON    string `db:"payload_json"`
-	PayloadHash    string `db:"payload_hash"`
-	PrevChainHash  string `db:"prev_chain_hash"`
-	ChainHash      string `db:"chain_hash"`
-	CreatedAt      string `db:"created_at"`
+	ID             string    `db:"id"`
+	OrganizationID string    `db:"organization_id"`
+	MissionRunID   string    `db:"mission_run_id"`
+	Seq            int64     `db:"seq"`
+	RecordType     string    `db:"record_type"`
+	RecordID       string    `db:"record_id"`
+	PayloadJSON    string    `db:"payload_json"`
+	PayloadHash    string    `db:"payload_hash"`
+	PrevChainHash  string    `db:"prev_chain_hash"`
+	ChainHash      string    `db:"chain_hash"`
+	CreatedAt      time.Time `db:"created_at"`
 }
 
 func (r evidenceRow) toDomain() governance.EvidenceEntry {
@@ -88,7 +89,7 @@ func (r evidenceRow) toDomain() governance.EvidenceEntry {
 		PayloadHash:    r.PayloadHash,
 		PrevChainHash:  r.PrevChainHash,
 		ChainHash:      r.ChainHash,
-		CreatedAt:      parseUTC(r.CreatedAt),
+		CreatedAt:      r.CreatedAt.UTC(),
 	}
 }
 
@@ -99,7 +100,7 @@ func (EvidenceRepository) AppendEvidence(ctx context.Context, tc tenancy.TenantC
 	_, err := db.Exec(ctx,
 		`INSERT INTO evidence_ledger (id, organization_id, mission_run_id, seq, record_type, record_id, payload_json, payload_hash, prev_chain_hash, chain_hash, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		e.ID, tc.OrganizationID, e.MissionRunID, e.Seq, string(e.RecordType), e.RecordID, e.PayloadJSON, e.PayloadHash, e.PrevChainHash, e.ChainHash, formatUTC(e.CreatedAt))
+		e.ID, tc.OrganizationID, e.MissionRunID, e.Seq, string(e.RecordType), e.RecordID, e.PayloadJSON, e.PayloadHash, e.PrevChainHash, e.ChainHash, e.CreatedAt.UTC())
 	return err
 }
 

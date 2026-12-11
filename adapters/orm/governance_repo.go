@@ -21,19 +21,19 @@ type SecretRepository struct{}
 var _ governance.SecretRepository = SecretRepository{}
 
 type secretRow struct {
-	ID              string `db:"id"`
-	OrganizationID  string `db:"organization_id"`
-	Name            string `db:"name"`
-	Scope           string `db:"scope"`
-	ProviderType    string `db:"provider_type"`
-	CiphertextB64   string `db:"ciphertext_b64"`
-	NonceB64        string `db:"nonce_b64"`
-	KeyVersion      int64  `db:"key_version"`
-	MaskedPreview   string `db:"masked_preview"`
-	Status          string `db:"status"`
-	CreatedByUserID string `db:"created_by_user_id"`
-	CreatedAt       string `db:"created_at"`
-	UpdatedAt       string `db:"updated_at"`
+	ID              string    `db:"id"`
+	OrganizationID  string    `db:"organization_id"`
+	Name            string    `db:"name"`
+	Scope           string    `db:"scope"`
+	ProviderType    string    `db:"provider_type"`
+	CiphertextB64   string    `db:"ciphertext_b64"`
+	NonceB64        string    `db:"nonce_b64"`
+	KeyVersion      int64     `db:"key_version"`
+	MaskedPreview   string    `db:"masked_preview"`
+	Status          string    `db:"status"`
+	CreatedByUserID string    `db:"created_by_user_id"`
+	CreatedAt       time.Time `db:"created_at"`
+	UpdatedAt       time.Time `db:"updated_at"`
 }
 
 func (r secretRow) toDomain() governance.Secret {
@@ -49,8 +49,8 @@ func (r secretRow) toDomain() governance.Secret {
 		MaskedPreview:   r.MaskedPreview,
 		Status:          governance.SecretStatus(r.Status),
 		CreatedByUserID: r.CreatedByUserID,
-		CreatedAt:       parseUTC(r.CreatedAt),
-		UpdatedAt:       parseUTC(r.UpdatedAt),
+		CreatedAt:       r.CreatedAt.UTC(),
+		UpdatedAt:       r.UpdatedAt.UTC(),
 	}
 }
 
@@ -119,13 +119,13 @@ type EventRepository struct{}
 var _ governance.EventRepository = EventRepository{}
 
 type eventRow struct {
-	ID             string `db:"id"`
-	OrganizationID string `db:"organization_id"`
-	EventType      string `db:"event_type"`
-	ActorUserID    string `db:"actor_user_id"`
-	RequestID      string `db:"request_id"`
-	PayloadJSON    string `db:"payload_json"`
-	OccurredAt     string `db:"occurred_at"`
+	ID             string    `db:"id"`
+	OrganizationID string    `db:"organization_id"`
+	EventType      string    `db:"event_type"`
+	ActorUserID    string    `db:"actor_user_id"`
+	RequestID      string    `db:"request_id"`
+	PayloadJSON    string    `db:"payload_json"`
+	OccurredAt     time.Time `db:"occurred_at"`
 }
 
 func (EventRepository) Append(ctx context.Context, evt governance.Event) error {
@@ -181,7 +181,7 @@ func (EventRepository) List(ctx context.Context, tc tenancy.TenantContext, event
 			ActorUserID:    r.ActorUserID,
 			RequestID:      r.RequestID,
 			PayloadJSON:    r.PayloadJSON,
-			OccurredAt:     parseUTC(r.OccurredAt),
+			OccurredAt:     r.OccurredAt.UTC(),
 		})
 	}
 	nextCursor := ""
@@ -198,17 +198,17 @@ type AuditLogRepository struct{}
 var _ governance.AuditLogRepository = AuditLogRepository{}
 
 type auditRow struct {
-	ID             string `db:"id"`
-	OrganizationID string `db:"organization_id"`
-	ActorUserID    string `db:"actor_user_id"`
-	Action         string `db:"action"`
-	TargetType     string `db:"target_type"`
-	TargetID       string `db:"target_id"`
-	Result         string `db:"result"`
-	RequestID      string `db:"request_id"`
-	PayloadJSON    string `db:"payload_json"`
-	PayloadHash    string `db:"payload_hash"`
-	CreatedAt      string `db:"created_at"`
+	ID             string    `db:"id"`
+	OrganizationID string    `db:"organization_id"`
+	ActorUserID    string    `db:"actor_user_id"`
+	Action         string    `db:"action"`
+	TargetType     string    `db:"target_type"`
+	TargetID       string    `db:"target_id"`
+	Result         string    `db:"result"`
+	RequestID      string    `db:"request_id"`
+	PayloadJSON    string    `db:"payload_json"`
+	PayloadHash    string    `db:"payload_hash"`
+	CreatedAt      time.Time `db:"created_at"`
 }
 
 func (AuditLogRepository) Append(ctx context.Context, e governance.AuditLog) error {
@@ -257,7 +257,7 @@ func (AuditLogRepository) List(ctx context.Context, tc tenancy.TenantContext, cu
 			RequestID:      r.RequestID,
 			PayloadJSON:    r.PayloadJSON,
 			PayloadHash:    r.PayloadHash,
-			CreatedAt:      parseUTC(r.CreatedAt),
+			CreatedAt:      r.CreatedAt.UTC(),
 		})
 	}
 	nextCursor := ""
@@ -274,14 +274,14 @@ type IdempotencyRepository struct{}
 var _ governance.IdempotencyRepository = IdempotencyRepository{}
 
 type idemRow struct {
-	OrganizationID string `db:"organization_id"`
-	Endpoint       string `db:"endpoint"`
-	IdempotencyKey string `db:"idempotency_key"`
-	RequestHash    string `db:"request_hash"`
-	StatusCode     int64  `db:"status_code"`
-	ResponseBody   string `db:"response_body"`
-	CreatedAt      string `db:"created_at"`
-	ExpiresAt      string `db:"expires_at"`
+	OrganizationID string    `db:"organization_id"`
+	Endpoint       string    `db:"endpoint"`
+	IdempotencyKey string    `db:"idempotency_key"`
+	RequestHash    string    `db:"request_hash"`
+	StatusCode     int64     `db:"status_code"`
+	ResponseBody   string    `db:"response_body"`
+	CreatedAt      time.Time `db:"created_at"`
+	ExpiresAt      time.Time `db:"expires_at"`
 }
 
 func (IdempotencyRepository) Find(ctx context.Context, orgID, endpoint, key string) (governance.IdempotencyRecord, bool, error) {
@@ -302,8 +302,8 @@ func (IdempotencyRepository) Find(ctx context.Context, orgID, endpoint, key stri
 		RequestHash:    row.RequestHash,
 		StatusCode:     int(row.StatusCode),
 		ResponseBody:   row.ResponseBody,
-		CreatedAt:      parseUTC(row.CreatedAt),
-		ExpiresAt:      parseUTC(row.ExpiresAt),
+		CreatedAt:      row.CreatedAt.UTC(),
+		ExpiresAt:      row.ExpiresAt.UTC(),
 	}, true, nil
 }
 

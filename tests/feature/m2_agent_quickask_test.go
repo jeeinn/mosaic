@@ -144,8 +144,20 @@ func TestM2QuickAskToolUseVersioningSealedExecutionAndUsage(t *testing.T) {
 	if len(detail.Executions) != 1 || detail.Executions[0].Status != "succeeded" || len(detail.Executions[0].PayloadHash) != 64 {
 		t.Fatalf("unexpected execution detail: %+v", detail.Executions)
 	}
-	if !strings.Contains(detail.Executions[0].ToolCallsJSON, `"tool_name":"http.get"`) ||
-		!strings.Contains(detail.Executions[0].ToolCallsJSON, `"allowed":false`) {
+	var toolCalls []struct {
+		ToolName string `json:"tool_name"`
+		Allowed  bool   `json:"allowed"`
+	}
+	if err := json.Unmarshal([]byte(detail.Executions[0].ToolCallsJSON), &toolCalls); err != nil {
+		t.Fatalf("unmarshal tool_calls_json: %v", err)
+	}
+	foundDeniedHTTP := false
+	for _, tc := range toolCalls {
+		if tc.ToolName == "http.get" && !tc.Allowed {
+			foundDeniedHTTP = true
+		}
+	}
+	if !foundDeniedHTTP {
 		t.Fatalf("AC-02 check failed: expected denied http.get record in tool_calls_json: %s", detail.Executions[0].ToolCallsJSON)
 	}
 	if len(detail.Artifacts) != 1 || detail.Artifacts[0].Name != "memory-report.md" || len(detail.Artifacts[0].ContentSHA256) != 64 {

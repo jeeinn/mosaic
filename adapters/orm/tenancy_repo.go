@@ -36,12 +36,12 @@ type UserRepository struct{}
 var _ tenancy.UserRepository = UserRepository{}
 
 type userRow struct {
-	ID        string `db:"id"`
-	Name      string `db:"name"`
-	Email     string `db:"email"`
-	Password  string `db:"password"`
-	CreatedAt string `db:"created_at"`
-	UpdatedAt string `db:"updated_at"`
+	ID        string    `db:"id"`
+	Name      string    `db:"name"`
+	Email     string    `db:"email"`
+	Password  string    `db:"password"`
+	CreatedAt time.Time `db:"created_at"`
+	UpdatedAt time.Time `db:"updated_at"`
 }
 
 func (r userRow) toDomain() tenancy.User {
@@ -50,15 +50,15 @@ func (r userRow) toDomain() tenancy.User {
 		Name:         r.Name,
 		Email:        r.Email,
 		PasswordHash: r.Password,
-		CreatedAt:    parseUTC(r.CreatedAt),
-		UpdatedAt:    parseUTC(r.UpdatedAt),
+		CreatedAt:    r.CreatedAt.UTC(),
+		UpdatedAt:    r.UpdatedAt.UTC(),
 	}
 }
 
 func (UserRepository) Create(ctx context.Context, u tenancy.User) error {
 	_, err := db.Exec(ctx,
 		`INSERT INTO users (id, name, email, password, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		u.ID, u.Name, u.Email, u.PasswordHash, formatUTC(u.CreatedAt), formatUTC(u.UpdatedAt),
+		u.ID, u.Name, u.Email, u.PasswordHash, u.CreatedAt.UTC(), u.UpdatedAt.UTC(),
 	)
 	if err != nil {
 		if db.FailureOf(err) == db.UniqueViolation {
@@ -100,13 +100,13 @@ type TenancyRepository struct{}
 var _ tenancy.TenancyRepository = TenancyRepository{}
 
 type bootstrapRow struct {
-	UserID                string `db:"user_id"`
-	DefaultOrganizationID string `db:"default_organization_id"`
-	DefaultWorkspaceID    string `db:"default_workspace_id"`
-	DefaultProjectID      string `db:"default_project_id"`
-	DefaultTeamID         string `db:"default_team_id"`
-	DefaultAgentID        string `db:"default_agent_id"`
-	BootstrappedAt        string `db:"bootstrapped_at"`
+	UserID                string    `db:"user_id"`
+	DefaultOrganizationID string    `db:"default_organization_id"`
+	DefaultWorkspaceID    string    `db:"default_workspace_id"`
+	DefaultProjectID      string    `db:"default_project_id"`
+	DefaultTeamID         string    `db:"default_team_id"`
+	DefaultAgentID        string    `db:"default_agent_id"`
+	BootstrappedAt        time.Time `db:"bootstrapped_at"`
 }
 
 func (TenancyRepository) FindBootstrapState(ctx context.Context, userID string) (tenancy.BootstrapState, bool, error) {
@@ -126,7 +126,7 @@ func (TenancyRepository) FindBootstrapState(ctx context.Context, userID string) 
 		DefaultProjectID:      row.DefaultProjectID,
 		DefaultTeamID:         row.DefaultTeamID,
 		DefaultAgentID:        row.DefaultAgentID,
-		BootstrappedAt:        parseUTC(row.BootstrappedAt),
+		BootstrappedAt:        row.BootstrappedAt.UTC(),
 	}, true, nil
 }
 
@@ -216,23 +216,23 @@ func (r TenancyRepository) InsertBootstrapBundle(
 var errBootstrapRollback = errors.New("bootstrap pk conflict rollback")
 
 type orgRow struct {
-	ID              string `db:"id"`
-	Name            string `db:"name"`
-	Slug            string `db:"slug"`
-	CreatedByUserID string `db:"created_by_user_id"`
-	CreatedAt       string `db:"created_at"`
-	UpdatedAt       string `db:"updated_at"`
+	ID              string    `db:"id"`
+	Name            string    `db:"name"`
+	Slug            string    `db:"slug"`
+	CreatedByUserID string    `db:"created_by_user_id"`
+	CreatedAt       time.Time `db:"created_at"`
+	UpdatedAt       time.Time `db:"updated_at"`
 }
 
 func (TenancyRepository) CreateOrganization(ctx context.Context, org tenancy.Organization, owner tenancy.OrganizationMember) error {
 	if _, err := db.Exec(ctx,
 		`INSERT INTO organizations (id, name, slug, created_by_user_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		org.ID, org.Name, org.Slug, org.CreatedByUserID, formatUTC(org.CreatedAt), formatUTC(org.UpdatedAt)); err != nil {
+		org.ID, org.Name, org.Slug, org.CreatedByUserID, org.CreatedAt.UTC(), org.UpdatedAt.UTC()); err != nil {
 		return err
 	}
 	_, err := db.Exec(ctx,
 		`INSERT INTO organization_members (id, organization_id, user_id, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		owner.ID, owner.OrganizationID, owner.UserID, string(owner.Role), formatUTC(owner.CreatedAt), formatUTC(owner.UpdatedAt))
+		owner.ID, owner.OrganizationID, owner.UserID, string(owner.Role), owner.CreatedAt.UTC(), owner.UpdatedAt.UTC())
 	return err
 }
 
@@ -253,20 +253,20 @@ func (TenancyRepository) ListOrganizationsForUser(ctx context.Context, userID st
 			Name:            r.Name,
 			Slug:            r.Slug,
 			CreatedByUserID: r.CreatedByUserID,
-			CreatedAt:       parseUTC(r.CreatedAt),
-			UpdatedAt:       parseUTC(r.UpdatedAt),
+			CreatedAt:       r.CreatedAt.UTC(),
+			UpdatedAt:       r.UpdatedAt.UTC(),
 		})
 	}
 	return out, nil
 }
 
 type memberRow struct {
-	ID             string `db:"id"`
-	OrganizationID string `db:"organization_id"`
-	UserID         string `db:"user_id"`
-	Role           string `db:"role"`
-	CreatedAt      string `db:"created_at"`
-	UpdatedAt      string `db:"updated_at"`
+	ID             string    `db:"id"`
+	OrganizationID string    `db:"organization_id"`
+	UserID         string    `db:"user_id"`
+	Role           string    `db:"role"`
+	CreatedAt      time.Time `db:"created_at"`
+	UpdatedAt      time.Time `db:"updated_at"`
 }
 
 func (TenancyRepository) FindMembership(ctx context.Context, orgID, userID string) (tenancy.OrganizationMember, error) {
@@ -284,15 +284,15 @@ func (TenancyRepository) FindMembership(ctx context.Context, orgID, userID strin
 		OrganizationID: row.OrganizationID,
 		UserID:         row.UserID,
 		Role:           tenancy.Role(row.Role),
-		CreatedAt:      parseUTC(row.CreatedAt),
-		UpdatedAt:      parseUTC(row.UpdatedAt),
+		CreatedAt:      row.CreatedAt.UTC(),
+		UpdatedAt:      row.UpdatedAt.UTC(),
 	}, nil
 }
 
 func (TenancyRepository) AddMember(ctx context.Context, member tenancy.OrganizationMember) error {
 	_, err := db.Exec(ctx,
 		`INSERT INTO organization_members (id, organization_id, user_id, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		member.ID, member.OrganizationID, member.UserID, string(member.Role), formatUTC(member.CreatedAt), formatUTC(member.UpdatedAt))
+		member.ID, member.OrganizationID, member.UserID, string(member.Role), member.CreatedAt.UTC(), member.UpdatedAt.UTC())
 	if err != nil && db.FailureOf(err) == db.UniqueViolation {
 		return fmt.Errorf("%w: user is already a member", shared.ErrInvalidArgument)
 	}
@@ -313,19 +313,19 @@ func (TenancyRepository) ListMembers(ctx context.Context, tc tenancy.TenantConte
 			OrganizationID: r.OrganizationID,
 			UserID:         r.UserID,
 			Role:           tenancy.Role(r.Role),
-			CreatedAt:      parseUTC(r.CreatedAt),
-			UpdatedAt:      parseUTC(r.UpdatedAt),
+			CreatedAt:      r.CreatedAt.UTC(),
+			UpdatedAt:      r.UpdatedAt.UTC(),
 		})
 	}
 	return out, nil
 }
 
 type workspaceRow struct {
-	ID             string `db:"id"`
-	OrganizationID string `db:"organization_id"`
-	Name           string `db:"name"`
-	CreatedAt      string `db:"created_at"`
-	UpdatedAt      string `db:"updated_at"`
+	ID             string    `db:"id"`
+	OrganizationID string    `db:"organization_id"`
+	Name           string    `db:"name"`
+	CreatedAt      time.Time `db:"created_at"`
+	UpdatedAt      time.Time `db:"updated_at"`
 }
 
 func (TenancyRepository) CreateWorkspace(ctx context.Context, tc tenancy.TenantContext, ws tenancy.Workspace) error {
@@ -334,7 +334,7 @@ func (TenancyRepository) CreateWorkspace(ctx context.Context, tc tenancy.TenantC
 	}
 	_, err := db.Exec(ctx,
 		`INSERT INTO workspaces (id, organization_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
-		ws.ID, tc.OrganizationID, ws.Name, formatUTC(ws.CreatedAt), formatUTC(ws.UpdatedAt))
+		ws.ID, tc.OrganizationID, ws.Name, ws.CreatedAt.UTC(), ws.UpdatedAt.UTC())
 	return err
 }
 
@@ -351,22 +351,22 @@ func (TenancyRepository) ListWorkspaces(ctx context.Context, tc tenancy.TenantCo
 			ID:             r.ID,
 			OrganizationID: r.OrganizationID,
 			Name:           r.Name,
-			CreatedAt:      parseUTC(r.CreatedAt),
-			UpdatedAt:      parseUTC(r.UpdatedAt),
+			CreatedAt:      r.CreatedAt.UTC(),
+			UpdatedAt:      r.UpdatedAt.UTC(),
 		})
 	}
 	return out, nil
 }
 
 type projectRow struct {
-	ID             string `db:"id"`
-	OrganizationID string `db:"organization_id"`
-	WorkspaceID    string `db:"workspace_id"`
-	Kind           string `db:"kind"`
-	Name           string `db:"name"`
-	Description    string `db:"description"`
-	CreatedAt      string `db:"created_at"`
-	UpdatedAt      string `db:"updated_at"`
+	ID             string    `db:"id"`
+	OrganizationID string    `db:"organization_id"`
+	WorkspaceID    string    `db:"workspace_id"`
+	Kind           string    `db:"kind"`
+	Name           string    `db:"name"`
+	Description    string    `db:"description"`
+	CreatedAt      time.Time `db:"created_at"`
+	UpdatedAt      time.Time `db:"updated_at"`
 }
 
 func (TenancyRepository) CreateProject(ctx context.Context, tc tenancy.TenantContext, proj tenancy.Project) error {
@@ -376,7 +376,7 @@ func (TenancyRepository) CreateProject(ctx context.Context, tc tenancy.TenantCon
 	_, err := db.Exec(ctx,
 		`INSERT INTO projects (id, organization_id, workspace_id, kind, name, description, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		proj.ID, tc.OrganizationID, proj.WorkspaceID, string(proj.Kind), proj.Name, proj.Description, formatUTC(proj.CreatedAt), formatUTC(proj.UpdatedAt))
+		proj.ID, tc.OrganizationID, proj.WorkspaceID, string(proj.Kind), proj.Name, proj.Description, proj.CreatedAt.UTC(), proj.UpdatedAt.UTC())
 	if err != nil && db.FailureOf(err) == db.ForeignKeyViolation {
 		return shared.ErrCrossTenantAccess
 	}
@@ -409,8 +409,8 @@ func (TenancyRepository) ListProjects(ctx context.Context, tc tenancy.TenantCont
 			Kind:           tenancy.ProjectKind(r.Kind),
 			Name:           r.Name,
 			Description:    r.Description,
-			CreatedAt:      parseUTC(r.CreatedAt),
-			UpdatedAt:      parseUTC(r.UpdatedAt),
+			CreatedAt:      r.CreatedAt.UTC(),
+			UpdatedAt:      r.UpdatedAt.UTC(),
 		})
 	}
 	return out, nil

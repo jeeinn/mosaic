@@ -151,6 +151,23 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Get("/artifacts/{artifact}/download", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).DownloadArtifact(r)
 			})
+
+			// M3: Teams, WorkflowTemplates & Multi-Agent Orchestration
+			scoped.Get("/teams", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).ListTeams(r)
+			})
+			scoped.Post("/teams", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).CreateTeam(r)
+			})
+			scoped.Get("/workflows", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).ListWorkflowTemplates(r)
+			})
+			scoped.Post("/workflows", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).CreateWorkflowTemplate(r)
+			})
+			scoped.Post("/team-missions", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).SubmitTeamMission(r)
+			})
 		})
 	})
 }

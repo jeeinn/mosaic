@@ -53,3 +53,8 @@ type ToolSetBuilder interface {
 type SingleAgentJobFactory interface {
 	NewSingleAgentJob(tc tenancy.TenantContext, missionRunID, executionID string) any
 }
+
+// TeamWorkflowFactory constructs a concrete durable workflow payload for multi-agent orchestration.
+type TeamWorkflowFactory interface {
+	NewTeamMissionWorkflow(tc tenancy.TenantContext, missionRunID string) any
+}

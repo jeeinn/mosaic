@@ -1,3 +1,7 @@
 package workflows
 
-var All = []any{}
+import queueadapter "mosaic/adapters/queue"
+
+var All = []any{
+	queueadapter.MultiAgentMissionWorkflow{},
+}

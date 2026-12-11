@@ -1,0 +1,906 @@
+package orchestrator
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	appgov "mosaic/application/governance"
+	"mosaic/application/ports"
+	domagt "mosaic/domain/agent"
+	domgov "mosaic/domain/governance"
+	dommsn "mosaic/domain/mission"
+	domrt "mosaic/domain/runtime"
+	"mosaic/domain/shared"
+	domtm "mosaic/domain/team"
+	"mosaic/domain/tenancy"
+	domwf "mosaic/domain/workflow"
+)
+
+type CreateTeamInput struct {
+	WorkspaceID string
+	Name        string
+	Description string
+	Members     []domtm.MemberSpec
+}
+
+type CreateWorkflowInput struct {
+	Name        string
+	Description string
+	Stages      []domwf.StageSpec
+}
+
+type SubmitTeamMissionInput struct {
+	ProjectID          string
+	TeamID             string
+	WorkflowTemplateID string
+	Goal               string
+	ModelProviderID    string
+	CandidatePlan      *domwf.MissionPlan // optional explicit/test plan still strictly validated by Orchestrator!
+}
+
+type SubmitTeamMissionResult struct {
+	Mission    dommsn.Mission    `json:"mission"`
+	MissionRun dommsn.MissionRun `json:"mission_run"`
+	WorkflowID string            `json:"workflow_id"`
+}
+
+type PlannedWorkItem struct {
+	WorkItemID string `json:"work_item_id"`
+	NodeKey    string `json:"node_key"`
+	StageName  string `json:"stage_name"`
+}
+
+type Service struct {
+	tx              ports.TxManager
+	clock           ports.Clock
+	workflows       ports.WorkflowEnginePort
+	wfFactory       ports.TeamWorkflowFactory
+	providerBuilder ports.ModelProviderBuilder
+	toolBuilder     ports.ToolSetBuilder
+	runtime         domrt.AgentRuntime
+	cipher          domgov.SecretCipher
+
+	teams       domtm.TeamRepository
+	wfTemplates domwf.WorkflowRepository
+	agents      domagt.AgentRepository
+	providers   domagt.ModelProviderRepository
+	secrets     domgov.SecretRepository
+	usage       domagt.UsageRepository
+	missions    dommsn.MissionRepository
+	artifacts   dommsn.ArtifactRepository
+	evidence    domgov.EvidenceRepository
+	gov         *appgov.Service
+}
+
+func NewService(
+	tx ports.TxManager,
+	clock ports.Clock,
+	wfEngine ports.WorkflowEnginePort,
+	wfFactory ports.TeamWorkflowFactory,
+	providerBuilder ports.ModelProviderBuilder,
+	toolBuilder ports.ToolSetBuilder,
+	rt domrt.AgentRuntime,
+	cipher domgov.SecretCipher,
+	teamRepo domtm.TeamRepository,
+	wfRepo domwf.WorkflowRepository,
+	agentRepo domagt.AgentRepository,
+	providerRepo domagt.ModelProviderRepository,
+	secretRepo domgov.SecretRepository,
+	usageRepo domagt.UsageRepository,
+	missionRepo dommsn.MissionRepository,
+	artifactRepo dommsn.ArtifactRepository,
+	evidenceRepo domgov.EvidenceRepository,
+	gov *appgov.Service,
+) *Service {
+	return &Service{
+		tx:              tx,
+		clock:           clock,
+		workflows:       wfEngine,
+		wfFactory:       wfFactory,
+		providerBuilder: providerBuilder,
+		toolBuilder:     toolBuilder,
+		runtime:         rt,
+		cipher:          cipher,
+		teams:           teamRepo,
+		wfTemplates:     wfRepo,
+		agents:          agentRepo,
+		providers:       providerRepo,
+		secrets:         secretRepo,
+		usage:           usageRepo,
+		missions:        missionRepo,
+		artifacts:       artifactRepo,
+		evidence:        evidenceRepo,
+		gov:             gov,
+	}
+}
+
+// --- Team & WorkflowTemplate Management ---
+
+func (s *Service) CreateTeam(ctx context.Context, tc tenancy.TenantContext, in CreateTeamInput) (domtm.Team, domtm.TeamVersion, error) {
+	if !tc.Role.CanWriteResources() {
+		return domtm.Team{}, domtm.TeamVersion{}, shared.ErrForbidden
+	}
+	if strings.TrimSpace(in.WorkspaceID) == "" || strings.TrimSpace(in.Name) == "" || len(in.Members) == 0 {
+		return domtm.Team{}, domtm.TeamVersion{}, fmt.Errorf("%w: workspace_id, name, and at least 1 member are required", shared.ErrInvalidArgument)
+	}
+
+	resolved := make([]domtm.MemberSpec, 0, len(in.Members))
+	for _, m := range in.Members {
+		agt, err := s.agents.FindByID(ctx, tc, m.AgentID)
+		if err != nil {
+			return domtm.Team{}, domtm.TeamVersion{}, err
+		}
+		verID := m.AgentVersionID
+		if verID == "" {
+			verID = agt.CurrentVersionID
+		}
+		enabled := m.Enabled
+		if !enabled && m.Responsibility != "" {
+			enabled = true
+		}
+		resolved = append(resolved, domtm.MemberSpec{
+			AgentID:        agt.ID,
+			AgentVersionID: verID,
+			Responsibility: strings.TrimSpace(strings.ToLower(m.Responsibility)),
+			Enabled:        enabled,
+		})
+	}
+
+	now := s.clock.NowUTC()
+	teamID := shared.NewID(shared.PrefixTeam)
+	verID := shared.NewID(shared.PrefixTeamVersion)
+	payloadHash, membersJSON, err := shared.PayloadHash(resolved)
+	if err != nil {
+		return domtm.Team{}, domtm.TeamVersion{}, err
+	}
+
+	tm := domtm.Team{
+		ID:               teamID,
+		OrganizationID:   tc.OrganizationID,
+		WorkspaceID:      strings.TrimSpace(in.WorkspaceID),
+		Name:             strings.TrimSpace(in.Name),
+		Description:      strings.TrimSpace(in.Description),
+		CurrentVersionID: verID,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	}
+	ver := domtm.TeamVersion{
+		ID:             verID,
+		OrganizationID: tc.OrganizationID,
+		TeamID:         teamID,
+		VersionNumber:  1,
+		MembersJSON:    string(membersJSON),
+		PayloadHash:    payloadHash,
+		CreatedAt:      now,
+	}
+	err = s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		return s.teams.CreateWithVersion(txCtx, tc, tm, ver)
+	})
+	if err != nil {
+		return domtm.Team{}, domtm.TeamVersion{}, err
+	}
+	return tm, ver, nil
+}
+
+func (s *Service) ListTeams(ctx context.Context, tc tenancy.TenantContext) ([]domtm.Team, error) {
+	if !tc.Role.CanRead() {
+		return nil, shared.ErrForbidden
+	}
+	return s.teams.List(ctx, tc)
+}
+
+func (s *Service) CreateWorkflowTemplate(ctx context.Context, tc tenancy.TenantContext, in CreateWorkflowInput) (domwf.Template, domwf.Version, error) {
+	if !tc.Role.CanWriteResources() {
+		return domwf.Template{}, domwf.Version{}, shared.ErrForbidden
+	}
+	if strings.TrimSpace(in.Name) == "" || len(in.Stages) == 0 {
+		return domwf.Template{}, domwf.Version{}, fmt.Errorf("%w: workflow name and at least 1 stage are required", shared.ErrInvalidArgument)
+	}
+
+	now := s.clock.NowUTC()
+	tplID := shared.NewID(shared.PrefixWorkflow)
+	verID := shared.NewID(shared.PrefixWorkflowVer)
+	payloadHash, stagesJSON, err := shared.PayloadHash(in.Stages)
+	if err != nil {
+		return domwf.Template{}, domwf.Version{}, err
+	}
+
+	tpl := domwf.Template{
+		ID:               tplID,
+		OrganizationID:   tc.OrganizationID,
+		Name:             strings.TrimSpace(in.Name),
+		Description:      strings.TrimSpace(in.Description),
+		CurrentVersionID: verID,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	}
+	ver := domwf.Version{
+		ID:                 verID,
+		OrganizationID:     tc.OrganizationID,
+		WorkflowTemplateID: tplID,
+		VersionNumber:      1,
+		StagesJSON:         string(stagesJSON),
+		PayloadHash:        payloadHash,
+		CreatedAt:          now,
+	}
+	err = s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		return s.wfTemplates.CreateWithVersion(txCtx, tc, tpl, ver)
+	})
+	if err != nil {
+		return domwf.Template{}, domwf.Version{}, err
+	}
+	return tpl, ver, nil
+}
+
+func (s *Service) ListWorkflowTemplates(ctx context.Context, tc tenancy.TenantContext) ([]domwf.Template, error) {
+	if !tc.Role.CanRead() {
+		return nil, shared.ErrForbidden
+	}
+	return s.wfTemplates.List(ctx, tc)
+}
+
+// --- Multi-Agent Mission Submission & Orchestration ---
+
+// SubmitTeamMission creates a Team-bound Mission (team_id != NULL, NO Mission.mode field)
+// and launches a Laravel Go Durable Workflow via WorkflowEnginePort (ARCHITECTURE.md §5.2).
+func (s *Service) SubmitTeamMission(ctx context.Context, tc tenancy.TenantContext, in SubmitTeamMissionInput) (SubmitTeamMissionResult, error) {
+	if !tc.Role.CanWriteResources() {
+		return SubmitTeamMissionResult{}, shared.ErrForbidden
+	}
+	goal := strings.TrimSpace(in.Goal)
+	if goal == "" || strings.TrimSpace(in.ProjectID) == "" || strings.TrimSpace(in.TeamID) == "" || strings.TrimSpace(in.WorkflowTemplateID) == "" {
+		return SubmitTeamMissionResult{}, fmt.Errorf("%w: project_id, team_id, workflow_template_id, and goal are required", shared.ErrInvalidArgument)
+	}
+
+	tm, err := s.teams.FindByID(ctx, tc, in.TeamID)
+	if err != nil {
+		return SubmitTeamMissionResult{}, err
+	}
+	tpl, err := s.wfTemplates.FindByID(ctx, tc, in.WorkflowTemplateID)
+	if err != nil {
+		return SubmitTeamMissionResult{}, err
+	}
+
+	// If an explicit candidate plan was provided, pre-validate DAG before accepting (AC-04)
+	if in.CandidatePlan != nil {
+		if _, err := s.validateCandidatePlan(ctx, tc, tm.CurrentVersionID, tpl.CurrentVersionID, *in.CandidatePlan); err != nil {
+			return SubmitTeamMissionResult{}, err
+		}
+	}
+
+	var providerIDPtr *string
+	if pid := strings.TrimSpace(in.ModelProviderID); pid != "" {
+		if _, err := s.providers.FindByID(ctx, tc, pid); err != nil {
+			return SubmitTeamMissionResult{}, err
+		}
+		providerIDPtr = &pid
+	}
+
+	now := s.clock.NowUTC()
+	title := goal
+	if len([]rune(title)) > 60 {
+		title = string([]rune(title)[:60]) + "..."
+	}
+
+	msnID := shared.NewID(shared.PrefixMission)
+	runID := shared.NewID(shared.PrefixMissionRun)
+	teamID := tm.ID
+
+	msn := dommsn.Mission{
+		ID:              msnID,
+		OrganizationID:  tc.OrganizationID,
+		ProjectID:       strings.TrimSpace(in.ProjectID),
+		TeamID:          &teamID,
+		Title:           title,
+		Goal:            goal,
+		Status:          dommsn.MissionReady,
+		Version:         1,
+		CreatedByUserID: tc.UserID,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	run := dommsn.MissionRun{
+		ID:                runID,
+		OrganizationID:    tc.OrganizationID,
+		MissionID:         msnID,
+		Status:            dommsn.RunQueued,
+		Version:           1,
+		TeamVersionID:     tm.CurrentVersionID,
+		WorkflowVersionID: tpl.CurrentVersionID,
+		ModelProviderID:   providerIDPtr,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+
+	err = s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		if err := s.missions.CreateTeamMissionAndRun(txCtx, tc, msn, run); err != nil {
+			return err
+		}
+		_, err := s.gov.RecordEvent(txCtx, tc, "mission_submit", map[string]any{
+			"entry_source": "team_mission",
+			"mission_id":   msn.ID,
+			"has_team":     true,
+		})
+		return err
+	})
+	if err != nil {
+		return SubmitTeamMissionResult{}, err
+	}
+
+	wfID, err := s.workflows.Start(ctx, s.wfFactory.NewTeamMissionWorkflow(tc, run.ID))
+	if err != nil {
+		return SubmitTeamMissionResult{}, fmt.Errorf("start durable team workflow: %w", err)
+	}
+
+	return SubmitTeamMissionResult{
+		Mission:    msn,
+		MissionRun: run,
+		WorkflowID: wfID,
+	}, nil
+}
+
+// PlanAndFreeze is Durable Workflow Step 1: generates/validates the DAG MissionPlan,
+// freezes the 4-version RunSnapshot + genesis evidence_ledger node, and persists DAG WorkItems.
+func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, runID string) ([]PlannedWorkItem, error) {
+	run, err := s.missions.FindRun(ctx, tc, runID)
+	if err != nil {
+		return nil, err
+	}
+	msn, err := s.missions.FindMission(ctx, tc, run.MissionID)
+	if err != nil {
+		return nil, err
+	}
+	teamVer, err := s.teams.FindVersionByID(ctx, tc, run.TeamVersionID)
+	if err != nil {
+		return nil, err
+	}
+	wfVer, err := s.wfTemplates.FindVersionByID(ctx, tc, run.WorkflowVersionID)
+	if err != nil {
+		return nil, err
+	}
+
+	now := s.clock.NowUTC()
+	if err := s.missions.TransitionMissionStatus(ctx, tc, msn.ID, dommsn.MissionReady, dommsn.MissionRunning, now); err != nil {
+		return nil, err
+	}
+	if err := s.missions.TransitionRunStatus(ctx, tc, run.ID, dommsn.RunQueued, dommsn.RunPlanning, "", now); err != nil {
+		return nil, err
+	}
+
+	var members []domtm.MemberSpec
+	if err := json.Unmarshal([]byte(teamVer.MembersJSON), &members); err != nil {
+		return nil, err
+	}
+	var stages []domwf.StageSpec
+	if err := json.Unmarshal([]byte(wfVer.StagesJSON), &stages); err != nil {
+		return nil, err
+	}
+
+	plan := buildDefaultDAGPlan(msn.Goal, members, stages)
+
+	orderedNodes, err := s.validateCandidatePlan(ctx, tc, teamVer.ID, wfVer.ID, plan)
+	if err != nil {
+		_ = s.missions.TransitionRunStatus(ctx, tc, run.ID, dommsn.RunPlanning, dommsn.RunFailed, err.Error(), s.clock.NowUTC())
+		_ = s.missions.TransitionMissionStatus(ctx, tc, msn.ID, dommsn.MissionRunning, dommsn.MissionFailed, s.clock.NowUTC())
+		return nil, err
+	}
+
+	// Collect frozen member AgentVersion IDs & hashes for the 4-version RunSnapshot
+	memberVerMap := make(map[string]string, len(members))
+	agentVerIDs := make([]string, 0, len(members))
+	for _, m := range members {
+		if m.Enabled {
+			memberVerMap[m.AgentID] = m.AgentVersionID
+			agentVerIDs = append(agentVerIDs, m.AgentVersionID)
+		}
+	}
+
+	workItems := make([]dommsn.WorkItem, 0, len(orderedNodes))
+	planned := make([]PlannedWorkItem, 0, len(orderedNodes))
+	for _, node := range orderedNodes {
+		deps := node.DependsOn
+		if deps == nil {
+			deps = []string{}
+		}
+		_, depJSON, _ := shared.PayloadHash(deps)
+		st := dommsn.WorkItemPending
+		if len(deps) == 0 {
+			st = dommsn.WorkItemReady
+		}
+		wi := dommsn.WorkItem{
+			ID:             shared.NewID(shared.PrefixWorkItem),
+			OrganizationID: tc.OrganizationID,
+			MissionRunID:   run.ID,
+			NodeKey:        node.Key,
+			StageName:      node.Stage,
+			Title:          node.Title,
+			Description:    node.Description,
+			AgentID:        node.AgentID,
+			AgentVersionID: memberVerMap[node.AgentID],
+			DependsOnJSON:  string(depJSON),
+			Status:         st,
+			Version:        1,
+			Priority:       node.Priority,
+			CreatedAt:      now,
+			UpdatedAt:      now,
+		}
+		workItems = append(workItems, wi)
+		planned = append(planned, PlannedWorkItem{
+			WorkItemID: wi.ID,
+			NodeKey:    wi.NodeKey,
+			StageName:  wi.StageName,
+		})
+	}
+
+	_, agentIDsJSON, _ := shared.PayloadHash(agentVerIDs)
+	_, planJSON, _ := shared.PayloadHash(orderedNodes)
+	configSnapPayload := map[string]any{
+		"workflow_version_id": wfVer.ID,
+		"workflow_hash":       wfVer.PayloadHash,
+		"team_version_id":     teamVer.ID,
+		"team_hash":           teamVer.PayloadHash,
+		"agent_version_ids":   agentVerIDs,
+		"plan_snapshot":       orderedNodes,
+	}
+	configHash, configCanonical, err := shared.PayloadHash(configSnapPayload)
+	if err != nil {
+		return nil, err
+	}
+
+	snap := domgov.RunSnapshot{
+		ID:                  shared.NewID(shared.PrefixRunSnapshot),
+		OrganizationID:      tc.OrganizationID,
+		MissionRunID:        run.ID,
+		WorkflowVersionID:   wfVer.ID,
+		TeamVersionID:       teamVer.ID,
+		AgentVersionIDsJSON: string(agentIDsJSON),
+		PlanSnapshotJSON:    string(planJSON),
+		ConfigSnapshotHash:  configHash,
+		CreatedAt:           now,
+	}
+	genesis := domgov.EvidenceEntry{
+		ID:             shared.NewID(shared.PrefixEvidence),
+		OrganizationID: tc.OrganizationID,
+		MissionRunID:   run.ID,
+		Seq:            0,
+		RecordType:     domgov.EvidenceConfigSnapshot,
+		RecordID:       snap.ID,
+		PayloadJSON:    string(configCanonical),
+		PayloadHash:    configHash,
+		PrevChainHash:  shared.GenesisPrevHash,
+		ChainHash:      shared.ChainHash(shared.GenesisPrevHash, configHash),
+		CreatedAt:      now,
+	}
+
+	err = s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		if err := s.evidence.CreateRunSnapshot(txCtx, tc, snap); err != nil {
+			return err
+		}
+		if err := s.evidence.AppendEvidence(txCtx, tc, genesis); err != nil {
+			return err
+		}
+		if err := s.missions.CreateWorkItems(txCtx, tc, workItems); err != nil {
+			return err
+		}
+		return s.missions.TransitionRunStatus(txCtx, tc, run.ID, dommsn.RunPlanning, dommsn.RunRunning, "", now)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return planned, nil
+}
+
+// ExecuteWorkItemStep runs a single DAG WorkItem after verifying all upstream dependencies succeeded,
+// passes upstream outputs as context, seals Execution, appends evidence_ledger, and unlocks downstream WorkItems.
+func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantContext, runID, workItemID string) error {
+	run, err := s.missions.FindRun(ctx, tc, runID)
+	if err != nil {
+		return err
+	}
+	msn, err := s.missions.FindMission(ctx, tc, run.MissionID)
+	if err != nil {
+		return err
+	}
+	wi, err := s.missions.FindWorkItem(ctx, tc, workItemID)
+	if err != nil {
+		return err
+	}
+
+	// Build upstream context from completed WorkItems + their sealed Executions
+	allItems, err := s.missions.ListWorkItemsByRun(ctx, tc, runID)
+	if err != nil {
+		return err
+	}
+	allExecs, err := s.missions.ListExecutionsByRun(ctx, tc, runID)
+	if err != nil {
+		return err
+	}
+	execOutByWI := make(map[string]string, len(allExecs))
+	for _, ex := range allExecs {
+		if ex.Status == dommsn.ExecutionSucceeded {
+			execOutByWI[ex.WorkItemID] = ex.OutputText
+		}
+	}
+
+	var deps []string
+	_ = json.Unmarshal([]byte(wi.DependsOnJSON), &deps)
+	var upstreamBuf strings.Builder
+	if len(deps) > 0 {
+		byKey := make(map[string]dommsn.WorkItem, len(allItems))
+		for _, item := range allItems {
+			byKey[item.NodeKey] = item
+		}
+		upstreamBuf.WriteString("\n\n### Upstream Team Outputs\n")
+		for _, dk := range deps {
+			up, ok := byKey[dk]
+			if !ok || up.Status != dommsn.WorkItemSucceeded {
+				return fmt.Errorf("orchestrator: upstream dependency %q not succeeded for work_item %s", dk, wi.ID)
+			}
+			upstreamBuf.WriteString(fmt.Sprintf("- [%s / %s]: %s\n", up.StageName, up.Title, execOutByWI[up.ID]))
+		}
+	}
+
+	agentVer, err := s.agents.FindVersionByID(ctx, tc, wi.AgentVersionID)
+	if err != nil {
+		return err
+	}
+
+	provider, modelName, err := s.resolveProvider(ctx, tc, run.ModelProviderID, agentVer.ModelName)
+	if err != nil {
+		return err
+	}
+
+	now := s.clock.NowUTC()
+	if wi.Status == dommsn.WorkItemPending {
+		if err := s.missions.TransitionWorkItemStatus(ctx, tc, wi.ID, dommsn.WorkItemPending, dommsn.WorkItemReady, now); err != nil {
+			return err
+		}
+	}
+	if err := s.missions.TransitionWorkItemStatus(ctx, tc, wi.ID, dommsn.WorkItemReady, dommsn.WorkItemRunning, now); err != nil {
+		return err
+	}
+
+	exeID := shared.NewID(shared.PrefixExecution)
+	promptText := fmt.Sprintf("Mission Goal: %s\nStage: %s\nTask: %s%s", msn.Goal, wi.StageName, wi.Description, upstreamBuf.String())
+	if strings.EqualFold(wi.StageName, "report") {
+		promptText = "[Research] " + msn.Goal + upstreamBuf.String()
+	}
+	_, inputRaw, _ := shared.PayloadHash(map[string]any{"work_item_id": wi.ID, "stage": wi.StageName, "prompt": promptText})
+
+	exe := dommsn.Execution{
+		ID:             exeID,
+		OrganizationID: tc.OrganizationID,
+		MissionRunID:   run.ID,
+		WorkItemID:     wi.ID,
+		AgentVersionID: agentVer.ID,
+		ModelProvider:  provider.Name(),
+		ModelName:      modelName,
+		Status:         dommsn.ExecutionLeased,
+		Version:        1,
+		InputJSON:      string(inputRaw),
+		ToolCallsJSON:  "[]",
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	if err := s.missions.CreateExecution(ctx, tc, exe); err != nil {
+		return err
+	}
+	if err := s.missions.MarkExecutionRunning(ctx, tc, exe.ID, provider.Name(), modelName, now); err != nil {
+		return err
+	}
+
+	var policies domagt.Policies
+	_ = json.Unmarshal([]byte(agentVer.PoliciesJSON), &policies)
+	policies = policies.WithDefaults()
+
+	toolSet := s.toolBuilder.BuildForRun(tc.WorkspaceID, msn.ProjectID, run.ID, exe.ID)
+	execRes, execErr := s.runtime.Execute(ctx, domrt.ExecutionInput{
+		ExecutionID:  exe.ID,
+		MissionRunID: run.ID,
+		ProjectID:    msn.ProjectID,
+		WorkspaceID:  tc.WorkspaceID,
+		Tenant:       tc,
+		Instructions: agentVer.Instructions,
+		UserPrompt:   promptText,
+		ModelName:    modelName,
+		Policies:     policies,
+		Provider:     provider,
+		Tools:        toolSet,
+	})
+
+	finishedAt := s.clock.NowUTC()
+	if execRes == nil {
+		execRes = &domrt.ExecutionResult{ProviderName: provider.Name(), ModelName: modelName, ToolCalls: []domrt.ToolCallRecord{}}
+	}
+	toolCallsBytes, _ := json.Marshal(execRes.ToolCalls)
+	exeStatus := dommsn.ExecutionSucceeded
+	wiStatus := dommsn.WorkItemSucceeded
+	errMsg := ""
+	if execErr != nil {
+		exeStatus = dommsn.ExecutionFailed
+		wiStatus = dommsn.WorkItemFailed
+		errMsg = execErr.Error()
+	}
+
+	exePayload := map[string]any{
+		"execution_id":     exe.ID,
+		"work_item_id":     wi.ID,
+		"stage":            wi.StageName,
+		"agent_version_id": agentVer.ID,
+		"model_provider":   execRes.ProviderName,
+		"model_name":       execRes.ModelName,
+		"status":           string(exeStatus),
+		"output_text":      execRes.OutputText,
+		"tool_calls":       execRes.ToolCalls,
+		"input_tokens":     execRes.InputTokens,
+		"output_tokens":    execRes.OutputTokens,
+		"cost_micro_usd":   execRes.CostMicroUSD,
+		"error_message":    errMsg,
+		"finished_at":      finishedAt.Format("2006-01-02T15:04:05.000Z"),
+	}
+	payloadHash, exeCanonical, _ := shared.PayloadHash(exePayload)
+
+	sealed := dommsn.Execution{
+		ID:             exe.ID,
+		OrganizationID: tc.OrganizationID,
+		MissionRunID:   run.ID,
+		WorkItemID:     wi.ID,
+		AgentVersionID: agentVer.ID,
+		ModelProvider:  execRes.ProviderName,
+		ModelName:      execRes.ModelName,
+		Status:         exeStatus,
+		OutputText:     execRes.OutputText,
+		ToolCallsJSON:  string(toolCallsBytes),
+		InputTokens:    execRes.InputTokens,
+		OutputTokens:   execRes.OutputTokens,
+		CostMicroUSD:   execRes.CostMicroUSD,
+		ErrorMessage:   errMsg,
+		PayloadHash:    payloadHash,
+		FinishedAt:     &finishedAt,
+		SealedAt:       &finishedAt,
+		UpdatedAt:      finishedAt,
+	}
+
+	return s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		if err := s.missions.SealExecution(txCtx, tc, sealed, dommsn.ExecutionRunning); err != nil {
+			return err
+		}
+		if execRes.InputTokens > 0 || execRes.OutputTokens > 0 {
+			if err := s.usage.Append(txCtx, domagt.UsageRecord{
+				ID:             shared.NewID(shared.PrefixUsageRecord),
+				OrganizationID: tc.OrganizationID,
+				MissionRunID:   run.ID,
+				ExecutionID:    exe.ID,
+				ModelProvider:  execRes.ProviderName,
+				ModelName:      execRes.ModelName,
+				InputTokens:    execRes.InputTokens,
+				OutputTokens:   execRes.OutputTokens,
+				CostMicroUSD:   execRes.CostMicroUSD,
+				CreatedAt:      finishedAt,
+			}); err != nil {
+				return err
+			}
+		}
+		if err := s.appendEvidence(txCtx, tc, run.ID, domgov.EvidenceExecutionSealed, exe.ID, exeCanonical, payloadHash, finishedAt); err != nil {
+			return err
+		}
+		if err := s.missions.TransitionWorkItemStatus(txCtx, tc, wi.ID, dommsn.WorkItemRunning, wiStatus, finishedAt); err != nil {
+			return err
+		}
+		if wiStatus == dommsn.WorkItemSucceeded {
+			// Unlock downstream WorkItems whose dependencies have all succeeded
+			updatedItems, err := s.missions.ListWorkItemsByRun(txCtx, tc, run.ID)
+			if err != nil {
+				return err
+			}
+			succeededKeys := make(map[string]bool)
+			for _, item := range updatedItems {
+				if item.Status == dommsn.WorkItemSucceeded {
+					succeededKeys[item.NodeKey] = true
+				}
+			}
+			for _, item := range updatedItems {
+				if item.Status != dommsn.WorkItemPending {
+					continue
+				}
+				var itemDeps []string
+				_ = json.Unmarshal([]byte(item.DependsOnJSON), &itemDeps)
+				allReady := true
+				for _, d := range itemDeps {
+					if !succeededKeys[d] {
+						allReady = false
+						break
+					}
+				}
+				if allReady {
+					_ = s.missions.TransitionWorkItemStatus(txCtx, tc, item.ID, dommsn.WorkItemPending, dommsn.WorkItemReady, finishedAt)
+				}
+			}
+		}
+		return execErr
+	})
+}
+
+// FinalizeRun seals any newly generated artifacts into evidence_ledger and completes the MissionRun & Mission via CAS.
+func (s *Service) FinalizeRun(ctx context.Context, tc tenancy.TenantContext, runID string, failedErr string) error {
+	run, err := s.missions.FindRun(ctx, tc, runID)
+	if err != nil {
+		return err
+	}
+	now := s.clock.NowUTC()
+	runTarget := dommsn.RunCompleted
+	msnTarget := dommsn.MissionCompleted
+	if failedErr != "" {
+		runTarget = dommsn.RunFailed
+		msnTarget = dommsn.MissionFailed
+	}
+
+	return s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		arts, err := s.artifacts.ListByRun(txCtx, tc, runID)
+		if err != nil {
+			return err
+		}
+		existingEvd, err := s.evidence.ListEvidenceByRun(txCtx, tc, runID)
+		if err != nil {
+			return err
+		}
+		recordedArts := make(map[string]bool)
+		for _, e := range existingEvd {
+			if e.RecordType == domgov.EvidenceArtifactCreated {
+				recordedArts[e.RecordID] = true
+			}
+		}
+		for _, art := range arts {
+			if recordedArts[art.ID] {
+				continue
+			}
+			artHash, artCanonical, err := shared.PayloadHash(map[string]any{
+				"artifact_id":    art.ID,
+				"execution_id":   art.ExecutionID,
+				"name":           art.Name,
+				"storage_path":   art.StoragePath,
+				"content_sha256": art.ContentSHA256,
+				"size_bytes":     art.SizeBytes,
+			})
+			if err != nil {
+				return err
+			}
+			if err := s.appendEvidence(txCtx, tc, runID, domgov.EvidenceArtifactCreated, art.ID, artCanonical, artHash, now); err != nil {
+				return err
+			}
+		}
+
+		if err := s.missions.TransitionRunStatus(txCtx, tc, run.ID, dommsn.RunRunning, runTarget, failedErr, now); err != nil {
+			return err
+		}
+		return s.missions.TransitionMissionStatus(txCtx, tc, run.MissionID, dommsn.MissionRunning, msnTarget, now)
+	})
+}
+
+func (s *Service) validateCandidatePlan(ctx context.Context, tc tenancy.TenantContext, teamVerID, wfVerID string, plan domwf.MissionPlan) ([]domwf.PlanNode, error) {
+	teamVer, err := s.teams.FindVersionByID(ctx, tc, teamVerID)
+	if err != nil {
+		return nil, err
+	}
+	wfVer, err := s.wfTemplates.FindVersionByID(ctx, tc, wfVerID)
+	if err != nil {
+		return nil, err
+	}
+	var members []domtm.MemberSpec
+	_ = json.Unmarshal([]byte(teamVer.MembersJSON), &members)
+	var stages []domwf.StageSpec
+	_ = json.Unmarshal([]byte(wfVer.StagesJSON), &stages)
+
+	allowedAgents := make(map[string]bool, len(members))
+	for _, m := range members {
+		if m.Enabled {
+			allowedAgents[m.AgentID] = true
+		}
+	}
+	return domwf.ValidatePlan(plan, stages, allowedAgents, 32)
+}
+
+func (s *Service) resolveProvider(ctx context.Context, tc tenancy.TenantContext, providerIDPtr *string, agentModel string) (domrt.ModelProvider, string, error) {
+	var providerCfg *domagt.ModelProviderConfig
+	var apiKey string
+	if providerIDPtr != nil && *providerIDPtr != "" {
+		cfg, err := s.providers.FindByID(ctx, tc, *providerIDPtr)
+		if err != nil {
+			return nil, "", err
+		}
+		providerCfg = &cfg
+	} else if defCfg, ok, err := s.providers.FindDefault(ctx, tc); err == nil && ok {
+		providerCfg = &defCfg
+	}
+	if providerCfg != nil && providerCfg.SecretID != "" {
+		sec, err := s.secrets.FindByID(ctx, tc, providerCfg.SecretID)
+		if err != nil {
+			return nil, "", err
+		}
+		apiKey, err = s.cipher.Decrypt(sec.CiphertextB64, sec.NonceB64, sec.KeyVersion)
+		if err != nil {
+			return nil, "", err
+		}
+	}
+	provider, err := s.providerBuilder.Build(providerCfg, apiKey)
+	if err != nil {
+		return nil, "", err
+	}
+	modelName := agentModel
+	if (modelName == "" || modelName == "default") && providerCfg != nil && providerCfg.DefaultModel != "" {
+		modelName = providerCfg.DefaultModel
+	}
+	if modelName == "" || modelName == "default" {
+		modelName = "mock-mosaic-1"
+	}
+	return provider, modelName, nil
+}
+
+func (s *Service) appendEvidence(ctx context.Context, tc tenancy.TenantContext, runID string, recType domgov.EvidenceRecordType, recordID string, canonical []byte, payloadHash string, ts time.Time) error {
+	latest, hasLatest, err := s.evidence.LatestEvidence(ctx, tc, runID)
+	if err != nil {
+		return err
+	}
+	seq := 0
+	prevHash := shared.GenesisPrevHash
+	if hasLatest {
+		seq = latest.Seq + 1
+		prevHash = latest.ChainHash
+	}
+	return s.evidence.AppendEvidence(ctx, tc, domgov.EvidenceEntry{
+		ID:             shared.NewID(shared.PrefixEvidence),
+		OrganizationID: tc.OrganizationID,
+		MissionRunID:   runID,
+		Seq:            seq,
+		RecordType:     recType,
+		RecordID:       recordID,
+		PayloadJSON:    string(canonical),
+		PayloadHash:    payloadHash,
+		PrevChainHash:  prevHash,
+		ChainHash:      shared.ChainHash(prevHash, payloadHash),
+		CreatedAt:      ts.UTC(),
+	})
+}
+
+func buildDefaultDAGPlan(goal string, members []domtm.MemberSpec, stages []domwf.StageSpec) domwf.MissionPlan {
+	enabled := make([]domtm.MemberSpec, 0, len(members))
+	byResp := make(map[string]string, len(members))
+	for _, m := range members {
+		if m.Enabled {
+			enabled = append(enabled, m)
+			byResp[strings.ToLower(m.Responsibility)] = m.AgentID
+		}
+	}
+
+	nodes := make([]domwf.PlanNode, 0, len(stages))
+	var prevKey string
+	for idx, st := range stages {
+		stageName := strings.ToLower(strings.TrimSpace(st.Name))
+		if stageName == "" || stageName == "human_approval" || stageName == "approval" {
+			continue
+		}
+		agentID := byResp[stageName]
+		if agentID == "" && len(enabled) > 0 {
+			agentID = enabled[idx%len(enabled)].AgentID
+		}
+		key := fmt.Sprintf("stage_%02d_%s", idx+1, stageName)
+		var deps []string
+		if prevKey != "" {
+			deps = []string{prevKey}
+		}
+		nodes = append(nodes, domwf.PlanNode{
+			Key:         key,
+			Title:       fmt.Sprintf("%s: %s", strings.ToUpper(stageName[:1])+stageName[1:], goal),
+			Description: fmt.Sprintf("Execute stage %q for mission goal: %s", stageName, goal),
+			Stage:       stageName,
+			AgentID:     agentID,
+			DependsOn:   deps,
+			Priority:    len(stages) - idx,
+		})
+		prevKey = key
+	}
+	return domwf.MissionPlan{Nodes: nodes}
+}

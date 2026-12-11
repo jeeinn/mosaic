@@ -25,24 +25,28 @@ type Mission struct {
 }
 
 type MissionRun struct {
-	ID              string     `json:"id"`
-	OrganizationID  string     `json:"organization_id"`
-	MissionID       string     `json:"mission_id"`
-	Status          RunStatus  `json:"status"`
-	Version         int        `json:"version"`
-	AgentVersionID  string     `json:"agent_version_id,omitempty"`
-	ModelProviderID *string    `json:"model_provider_id,omitempty"`
-	StartedAt       *time.Time `json:"started_at,omitempty"`
-	FinishedAt      *time.Time `json:"finished_at,omitempty"`
-	ErrorMessage    string     `json:"error_message,omitempty"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	ID                string     `json:"id"`
+	OrganizationID    string     `json:"organization_id"`
+	MissionID         string     `json:"mission_id"`
+	Status            RunStatus  `json:"status"`
+	Version           int        `json:"version"`
+	AgentVersionID    string     `json:"agent_version_id,omitempty"`
+	TeamVersionID     string     `json:"team_version_id,omitempty"`
+	WorkflowVersionID string     `json:"workflow_version_id,omitempty"`
+	ModelProviderID   *string    `json:"model_provider_id,omitempty"`
+	StartedAt         *time.Time `json:"started_at,omitempty"`
+	FinishedAt        *time.Time `json:"finished_at,omitempty"`
+	ErrorMessage      string     `json:"error_message,omitempty"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
 }
 
 type WorkItem struct {
 	ID             string         `json:"id"`
 	OrganizationID string         `json:"organization_id"`
 	MissionRunID   string         `json:"mission_run_id"`
+	NodeKey        string         `json:"node_key,omitempty"`
+	StageName      string         `json:"stage_name,omitempty"`
 	Title          string         `json:"title"`
 	Description    string         `json:"description"`
 	AgentID        string         `json:"agent_id"`
@@ -109,6 +113,9 @@ type Artifact struct {
 
 type MissionRepository interface {
 	CreateMissionBundle(ctx context.Context, tc tenancy.TenantContext, m Mission, run MissionRun, wi WorkItem, exe Execution) error
+	CreateTeamMissionAndRun(ctx context.Context, tc tenancy.TenantContext, m Mission, run MissionRun) error
+	CreateWorkItems(ctx context.Context, tc tenancy.TenantContext, items []WorkItem) error
+	CreateExecution(ctx context.Context, tc tenancy.TenantContext, exe Execution) error
 	FindMission(ctx context.Context, tc tenancy.TenantContext, missionID string) (Mission, error)
 	ListMissions(ctx context.Context, tc tenancy.TenantContext, limit int) ([]Mission, error)
 	TransitionMissionStatus(ctx context.Context, tc tenancy.TenantContext, missionID string, from, to MissionStatus, updatedAt time.Time) error
@@ -116,6 +123,7 @@ type MissionRepository interface {
 	FindRun(ctx context.Context, tc tenancy.TenantContext, runID string) (MissionRun, error)
 	TransitionRunStatus(ctx context.Context, tc tenancy.TenantContext, runID string, from, to RunStatus, errMsg string, ts time.Time) error
 
+	FindWorkItem(ctx context.Context, tc tenancy.TenantContext, workItemID string) (WorkItem, error)
 	ListWorkItemsByRun(ctx context.Context, tc tenancy.TenantContext, runID string) ([]WorkItem, error)
 	TransitionWorkItemStatus(ctx context.Context, tc tenancy.TenantContext, workItemID string, from, to WorkItemStatus, updatedAt time.Time) error
 

@@ -1,0 +1,138 @@
+package inertiaadapter
+
+import (
+	"net/http"
+
+	"go.laravel.com/web"
+
+	"mosaic/application/orchestrator"
+	domtm "mosaic/domain/team"
+	"mosaic/domain/tenancy"
+	domwf "mosaic/domain/workflow"
+)
+
+type OrchestratorHandlers struct {
+	svc *orchestrator.Service
+}
+
+func NewOrchestratorHandlers(svc *orchestrator.Service) *OrchestratorHandlers {
+	return &OrchestratorHandlers{svc: svc}
+}
+
+type createTeamReq struct {
+	WorkspaceID string             `json:"workspace_id"`
+	Name        string             `json:"name"`
+	Description string             `json:"description"`
+	Members     []domtm.MemberSpec `json:"members"`
+}
+
+func (h *OrchestratorHandlers) CreateTeam(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[createTeamReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	tm, ver, err := h.svc.CreateTeam(r, tc, orchestrator.CreateTeamInput{
+		WorkspaceID: req.WorkspaceID,
+		Name:        req.Name,
+		Description: req.Description,
+		Members:     req.Members,
+	})
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return Created(r, map[string]any{"team": tm, "version": ver})
+}
+
+func (h *OrchestratorHandlers) ListTeams(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	items, err := h.svc.ListTeams(r, tc)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"items": items})
+}
+
+type createWorkflowReq struct {
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	Stages      []domwf.StageSpec `json:"stages"`
+}
+
+func (h *OrchestratorHandlers) CreateWorkflowTemplate(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[createWorkflowReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	tpl, ver, err := h.svc.CreateWorkflowTemplate(r, tc, orchestrator.CreateWorkflowInput{
+		Name:        req.Name,
+		Description: req.Description,
+		Stages:      req.Stages,
+	})
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return Created(r, map[string]any{"template": tpl, "version": ver})
+}
+
+func (h *OrchestratorHandlers) ListWorkflowTemplates(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	items, err := h.svc.ListWorkflowTemplates(r, tc)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"items": items})
+}
+
+type submitTeamMissionReq struct {
+	ProjectID          string             `json:"project_id"`
+	TeamID             string             `json:"team_id"`
+	WorkflowTemplateID string             `json:"workflow_template_id"`
+	Goal               string             `json:"goal"`
+	ModelProviderID    string             `json:"model_provider_id"`
+	CandidatePlan      *domwf.MissionPlan `json:"candidate_plan,omitempty"`
+}
+
+func (h *OrchestratorHandlers) SubmitTeamMission(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[submitTeamMissionReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	res, err := h.svc.SubmitTeamMission(r, tc, orchestrator.SubmitTeamMissionInput{
+		ProjectID:          req.ProjectID,
+		TeamID:             req.TeamID,
+		WorkflowTemplateID: req.WorkflowTemplateID,
+		Goal:               req.Goal,
+		ModelProviderID:    req.ModelProviderID,
+		CandidatePlan:      req.CandidatePlan,
+	})
+	if err != nil {
+		if domwf.IsDAGError(err) {
+			return Fail(r, http.StatusUnprocessableEntity, CodeDAGInvalid, err.Error(), nil)
+		}
+		return MapDomainError(r, err)
+	}
+	return jsonWithStatus(http.StatusAccepted, Envelope{
+		Code:      CodeOK,
+		Message:   "accepted",
+		Data:      res,
+		RequestID: tenancy.RequestIDFromContext(r),
+	})
+}

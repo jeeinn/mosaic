@@ -21,17 +21,17 @@ type ModelProviderRepository struct{}
 var _ agent.ModelProviderRepository = ModelProviderRepository{}
 
 type providerRow struct {
-	ID             string  `db:"id"`
-	OrganizationID string  `db:"organization_id"`
-	Name           string  `db:"name"`
-	ProviderType   string  `db:"provider_type"`
-	BaseURL        string  `db:"base_url"`
-	DefaultModel   string  `db:"default_model"`
-	SecretID       *string `db:"secret_id"`
-	IsDefault      int64   `db:"is_default"`
-	Status         string  `db:"status"`
-	CreatedAt      string  `db:"created_at"`
-	UpdatedAt      string  `db:"updated_at"`
+	ID             string    `db:"id"`
+	OrganizationID string    `db:"organization_id"`
+	Name           string    `db:"name"`
+	ProviderType   string    `db:"provider_type"`
+	BaseURL        string    `db:"base_url"`
+	DefaultModel   string    `db:"default_model"`
+	SecretID       *string   `db:"secret_id"`
+	IsDefault      int64     `db:"is_default"`
+	Status         string    `db:"status"`
+	CreatedAt      time.Time `db:"created_at"`
+	UpdatedAt      time.Time `db:"updated_at"`
 }
 
 func (r providerRow) toDomain() agent.ModelProviderConfig {
@@ -49,8 +49,8 @@ func (r providerRow) toDomain() agent.ModelProviderConfig {
 		SecretID:       secID,
 		IsDefault:      r.IsDefault == 1,
 		Status:         r.Status,
-		CreatedAt:      parseUTC(r.CreatedAt),
-		UpdatedAt:      parseUTC(r.UpdatedAt),
+		CreatedAt:      r.CreatedAt.UTC(),
+		UpdatedAt:      r.UpdatedAt.UTC(),
 	}
 }
 
@@ -134,13 +134,13 @@ type AgentRepository struct{}
 var _ agent.AgentRepository = AgentRepository{}
 
 type agentRow struct {
-	ID               string  `db:"id"`
-	OrganizationID   string  `db:"organization_id"`
-	Name             string  `db:"name"`
-	Description      string  `db:"description"`
-	CurrentVersionID *string `db:"current_version_id"`
-	CreatedAt        string  `db:"created_at"`
-	UpdatedAt        string  `db:"updated_at"`
+	ID               string    `db:"id"`
+	OrganizationID   string    `db:"organization_id"`
+	Name             string    `db:"name"`
+	Description      string    `db:"description"`
+	CurrentVersionID *string   `db:"current_version_id"`
+	CreatedAt        time.Time `db:"created_at"`
+	UpdatedAt        time.Time `db:"updated_at"`
 }
 
 func (r agentRow) toDomain() agent.Agent {
@@ -154,22 +154,22 @@ func (r agentRow) toDomain() agent.Agent {
 		Name:             r.Name,
 		Description:      r.Description,
 		CurrentVersionID: curVer,
-		CreatedAt:        parseUTC(r.CreatedAt),
-		UpdatedAt:        parseUTC(r.UpdatedAt),
+		CreatedAt:        r.CreatedAt.UTC(),
+		UpdatedAt:        r.UpdatedAt.UTC(),
 	}
 }
 
 type agentVerRow struct {
-	ID               string `db:"id"`
-	OrganizationID   string `db:"organization_id"`
-	AgentID          string `db:"agent_id"`
-	VersionNumber    int64  `db:"version_number"`
-	Instructions     string `db:"instructions"`
-	ModelName        string `db:"model_name"`
-	CapabilitiesJSON string `db:"capabilities_json"`
-	PoliciesJSON     string `db:"policies_json"`
-	PayloadHash      string `db:"payload_hash"`
-	CreatedAt        string `db:"created_at"`
+	ID               string    `db:"id"`
+	OrganizationID   string    `db:"organization_id"`
+	AgentID          string    `db:"agent_id"`
+	VersionNumber    int64     `db:"version_number"`
+	Instructions     string    `db:"instructions"`
+	ModelName        string    `db:"model_name"`
+	CapabilitiesJSON string    `db:"capabilities_json"`
+	PoliciesJSON     string    `db:"policies_json"`
+	PayloadHash      string    `db:"payload_hash"`
+	CreatedAt        time.Time `db:"created_at"`
 }
 
 func (r agentVerRow) toDomain() agent.AgentVersion {
@@ -183,7 +183,7 @@ func (r agentVerRow) toDomain() agent.AgentVersion {
 		CapabilitiesJSON: r.CapabilitiesJSON,
 		PoliciesJSON:     r.PoliciesJSON,
 		PayloadHash:      r.PayloadHash,
-		CreatedAt:        parseUTC(r.CreatedAt),
+		CreatedAt:        r.CreatedAt.UTC(),
 	}
 }
 

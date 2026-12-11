@@ -12,6 +12,7 @@ import (
 	appgov "mosaic/application/governance"
 	appid "mosaic/application/identity"
 	appmsn "mosaic/application/mission"
+	"mosaic/application/orchestrator"
 	"mosaic/application/ports"
 	"mosaic/application/system"
 	appten "mosaic/application/tenancy"
@@ -32,6 +33,13 @@ func init() {
 			return nil
 		}
 		return svc.Mission
+	})
+	queueadapter.RegisterOrchestratorResolver(func(ctx context.Context) queueadapter.TeamOrchestratorRunner {
+		svc := From(ctx)
+		if svc == nil {
+			return nil
+		}
+		return svc.Orchestrator
 	})
 }
 
@@ -71,8 +79,9 @@ type Services struct {
 	Governance  *appgov.Service
 	Identity    *appid.Service
 	Tenancy     *appten.Service
-	Agent       *appagt.Service
-	Mission     *appmsn.Service
+	Agent        *appagt.Service
+	Mission      *appmsn.Service
+	Orchestrator *orchestrator.Service
 }
 
 func New(env *config.Env, app *laravel.App) Services {
@@ -92,6 +101,8 @@ func New(env *config.Env, app *laravel.App) Services {
 	docRepo := orm.DocumentRepository{}
 	artifactRepo := orm.ArtifactRepository{}
 	evidenceRepo := orm.EvidenceRepository{}
+	teamRepo := orm.TeamRepository{}
+	wfRepo := orm.WorkflowRepository{}
 
 	masterKey := env.String("SECRET_MASTER_KEY", "")
 	if masterKey == "" {
@@ -107,6 +118,7 @@ func New(env *config.Env, app *laravel.App) Services {
 	mockLLM := &llm.MockProvider{}
 	providerFactory := llm.Factory{MockFallback: mockLLM}
 	nativeRT := loop.NewNativeRuntime(policy.NewEngine())
+	toolBuilder := builtinToolBuilder{docs: docRepo, artifacts: artifactRepo, storage: localStore}
 
 	jobDispatcher := queueadapter.JobDispatcher{}
 	wfEngine := queueadapter.WorkflowEngine{}
@@ -121,7 +133,7 @@ func New(env *config.Env, app *laravel.App) Services {
 		jobDispatcher,
 		queueadapter.SingleAgentJobFactory{},
 		providerFactory,
-		builtinToolBuilder{docs: docRepo, artifacts: artifactRepo, storage: localStore},
+		toolBuilder,
 		nativeRT,
 		localStore,
 		cipher,
@@ -136,22 +148,43 @@ func New(env *config.Env, app *laravel.App) Services {
 		evidenceRepo,
 		govSvc,
 	)
+	orchSvc := orchestrator.NewService(
+		tx,
+		clock,
+		wfEngine,
+		queueadapter.TeamWorkflowFactory{},
+		providerFactory,
+		toolBuilder,
+		nativeRT,
+		cipher,
+		teamRepo,
+		wfRepo,
+		agentRepo,
+		providerRepo,
+		secretRepo,
+		usageRepo,
+		missionRepo,
+		artifactRepo,
+		evidenceRepo,
+		govSvc,
+	)
 
 	return Services{
-		Tx:          tx,
-		Clock:       clock,
-		Jobs:        jobDispatcher,
-		Workflows:   wfEngine,
-		Idempotency: idemRepo,
-		Storage:     localStore,
-		MockLLM:     mockLLM,
-		Runtime:     nativeRT,
-		System:      system.NewService(clock),
-		Governance:  govSvc,
-		Identity:    idSvc,
-		Tenancy:     tenSvc,
-		Agent:       agtSvc,
-		Mission:     msnSvc,
+		Tx:           tx,
+		Clock:        clock,
+		Jobs:         jobDispatcher,
+		Workflows:    wfEngine,
+		Idempotency:  idemRepo,
+		Storage:      localStore,
+		MockLLM:      mockLLM,
+		Runtime:      nativeRT,
+		System:       system.NewService(clock),
+		Governance:   govSvc,
+		Identity:     idSvc,
+		Tenancy:      tenSvc,
+		Agent:        agtSvc,
+		Mission:      msnSvc,
+		Orchestrator: orchSvc,
 	}
 }
 

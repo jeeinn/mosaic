@@ -332,7 +332,7 @@ onMounted(() => {
             </div>
 
             <div v-for="exe in activeRun.executions" :key="exe.id" class="mt-4 space-y-3">
-                <pre class="whitespace-pre-wrap rounded-lg bg-zinc-50 p-4 text-xs leading-relaxed text-zinc-800">{{
+                <pre class="overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-zinc-50 p-4 text-xs leading-relaxed text-zinc-800">{{
                     exe.output_text || exe.error_message || '等待 Worker 调度...'
                 }}</pre>
                 <div class="flex flex-wrap gap-4 font-mono text-[11px] text-zinc-500">
