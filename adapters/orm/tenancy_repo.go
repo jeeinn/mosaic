@@ -289,6 +289,26 @@ func (TenancyRepository) FindMembership(ctx context.Context, orgID, userID strin
 	}, nil
 }
 
+func (TenancyRepository) FindMemberByID(ctx context.Context, tc tenancy.TenantContext, memberID string) (tenancy.OrganizationMember, error) {
+	row, err := db.SelectOne[memberRow](ctx,
+		`SELECT id, organization_id, user_id, role, created_at, updated_at
+		 FROM organization_members WHERE organization_id = ? AND id = ?`, tc.OrganizationID, memberID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
+			return tenancy.OrganizationMember{}, shared.ErrNotFound
+		}
+		return tenancy.OrganizationMember{}, err
+	}
+	return tenancy.OrganizationMember{
+		ID:             row.ID,
+		OrganizationID: row.OrganizationID,
+		UserID:         row.UserID,
+		Role:           tenancy.Role(row.Role),
+		CreatedAt:      row.CreatedAt.UTC(),
+		UpdatedAt:      row.UpdatedAt.UTC(),
+	}, nil
+}
+
 func (TenancyRepository) AddMember(ctx context.Context, member tenancy.OrganizationMember) error {
 	_, err := db.Exec(ctx,
 		`INSERT INTO organization_members (id, organization_id, user_id, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
@@ -297,6 +317,34 @@ func (TenancyRepository) AddMember(ctx context.Context, member tenancy.Organizat
 		return fmt.Errorf("%w: user is already a member", shared.ErrInvalidArgument)
 	}
 	return err
+}
+
+func (TenancyRepository) UpdateMemberRole(ctx context.Context, tc tenancy.TenantContext, memberID string, role tenancy.Role, updatedAt time.Time) error {
+	res, err := db.Exec(ctx,
+		`UPDATE organization_members SET role = ?, updated_at = ? WHERE organization_id = ? AND id = ?`,
+		string(role), updatedAt.UTC(), tc.OrganizationID, memberID)
+	if err != nil {
+		return err
+	}
+	aff, _ := res.RowsAffected()
+	if aff == 0 {
+		return shared.ErrNotFound
+	}
+	return nil
+}
+
+func (TenancyRepository) RemoveMember(ctx context.Context, tc tenancy.TenantContext, memberID string) error {
+	res, err := db.Exec(ctx,
+		`DELETE FROM organization_members WHERE organization_id = ? AND id = ?`,
+		tc.OrganizationID, memberID)
+	if err != nil {
+		return err
+	}
+	aff, _ := res.RowsAffected()
+	if aff == 0 {
+		return shared.ErrNotFound
+	}
+	return nil
 }
 
 func (TenancyRepository) ListMembers(ctx context.Context, tc tenancy.TenantContext) ([]tenancy.OrganizationMember, error) {

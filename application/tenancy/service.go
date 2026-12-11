@@ -149,6 +149,90 @@ func (s *Service) ListMembers(ctx context.Context, tc domten.TenantContext) ([]d
 	return s.repo.ListMembers(ctx, tc)
 }
 
+func countOwners(members []domten.OrganizationMember) int {
+	n := 0
+	for _, m := range members {
+		if m.Role == domten.RoleOwner {
+			n++
+		}
+	}
+	return n
+}
+
+func (s *Service) UpdateMemberRole(ctx context.Context, tc domten.TenantContext, memberID string, newRole domten.Role) (domten.OrganizationMember, error) {
+	if !tc.Role.CanManageMembers() {
+		return domten.OrganizationMember{}, shared.ErrForbidden
+	}
+	if !newRole.IsValid() {
+		return domten.OrganizationMember{}, fmt.Errorf("%w: invalid role", shared.ErrInvalidArgument)
+	}
+	target, err := s.repo.FindMemberByID(ctx, tc, memberID)
+	if err != nil {
+		return domten.OrganizationMember{}, err
+	}
+	if (target.Role == domten.RoleOwner || newRole == domten.RoleOwner) && !tc.Role.CanManageOrg() {
+		return domten.OrganizationMember{}, shared.ErrForbidden
+	}
+	if target.Role == domten.RoleOwner && newRole != domten.RoleOwner {
+		members, err := s.repo.ListMembers(ctx, tc)
+		if err != nil {
+			return domten.OrganizationMember{}, err
+		}
+		if countOwners(members) <= 1 {
+			return domten.OrganizationMember{}, fmt.Errorf("%w: organization must retain at least one owner", shared.ErrInvalidArgument)
+		}
+	}
+	now := s.clock.NowUTC()
+	oldRole := target.Role
+	err = s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		if err := s.repo.UpdateMemberRole(txCtx, tc, memberID, newRole, now); err != nil {
+			return err
+		}
+		return s.gov.AppendAuditLog(txCtx, tc.OrganizationID, tc.UserID, "member.role_updated", "organization_member", memberID, "success", tc.RequestID, map[string]any{
+			"target_user_id": target.UserID,
+			"old_role":       string(oldRole),
+			"new_role":       string(newRole),
+		})
+	})
+	if err != nil {
+		return domten.OrganizationMember{}, err
+	}
+	target.Role = newRole
+	target.UpdatedAt = now
+	return target, nil
+}
+
+func (s *Service) RemoveMember(ctx context.Context, tc domten.TenantContext, memberID string) error {
+	if !tc.Role.CanManageMembers() {
+		return shared.ErrForbidden
+	}
+	target, err := s.repo.FindMemberByID(ctx, tc, memberID)
+	if err != nil {
+		return err
+	}
+	if target.Role == domten.RoleOwner {
+		if !tc.Role.CanManageOrg() {
+			return shared.ErrForbidden
+		}
+		members, err := s.repo.ListMembers(ctx, tc)
+		if err != nil {
+			return err
+		}
+		if countOwners(members) <= 1 {
+			return fmt.Errorf("%w: organization must retain at least one owner", shared.ErrInvalidArgument)
+		}
+	}
+	return s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		if err := s.repo.RemoveMember(txCtx, tc, memberID); err != nil {
+			return err
+		}
+		return s.gov.AppendAuditLog(txCtx, tc.OrganizationID, tc.UserID, "member.removed", "organization_member", memberID, "success", tc.RequestID, map[string]any{
+			"target_user_id": target.UserID,
+			"role":           string(target.Role),
+		})
+	})
+}
+
 func (s *Service) CreateWorkspace(ctx context.Context, tc domten.TenantContext, name string) (domten.Workspace, error) {
 	if !tc.Role.CanManageMembers() {
 		return domten.Workspace{}, shared.ErrForbidden

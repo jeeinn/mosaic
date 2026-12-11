@@ -149,7 +149,10 @@ type TenancyRepository interface {
 	CreateOrganization(ctx context.Context, org Organization, ownerMember OrganizationMember) error
 	ListOrganizationsForUser(ctx context.Context, userID string) ([]Organization, error)
 	FindMembership(ctx context.Context, orgID, userID string) (OrganizationMember, error)
+	FindMemberByID(ctx context.Context, tc TenantContext, memberID string) (OrganizationMember, error)
 	AddMember(ctx context.Context, member OrganizationMember) error
+	UpdateMemberRole(ctx context.Context, tc TenantContext, memberID string, role Role, updatedAt time.Time) error
+	RemoveMember(ctx context.Context, tc TenantContext, memberID string) error
 	ListMembers(ctx context.Context, tc TenantContext) ([]OrganizationMember, error)
 
 	// Workspaces & Projects (strictly tenant-scoped via TenantContext)

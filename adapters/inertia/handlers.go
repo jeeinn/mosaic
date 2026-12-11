@@ -218,6 +218,37 @@ func (h *TenancyHandlers) ListMembers(r *web.Request) *web.Response {
 	return OK(r, map[string]any{"items": list})
 }
 
+type updateMemberRoleReq struct {
+	Role tenancy.Role `json:"role"`
+}
+
+func (h *TenancyHandlers) UpdateMemberRole(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[updateMemberRoleReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	mem, err := h.ten.UpdateMemberRole(r, tc, r.PathValue("member"), req.Role)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, mem)
+}
+
+func (h *TenancyHandlers) RemoveMember(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	if err := h.ten.RemoveMember(r, tc, r.PathValue("member")); err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"removed": true})
+}
+
 type createWorkspaceReq struct {
 	Name string `json:"name"`
 }

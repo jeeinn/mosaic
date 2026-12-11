@@ -65,6 +65,12 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Post("/members", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).AddMember(r)
 			})
+			scoped.Put("/members/{member}", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).UpdateMemberRole(r)
+			})
+			scoped.Delete("/members/{member}", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).RemoveMember(r)
+			})
 			scoped.Get("/workspaces", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).ListWorkspaces(r)
 			})

@@ -403,6 +403,44 @@ const agentEditForm = ref({ instructions: '', model_name: 'default', allowed_too
 const teamEditForm = ref({ agent_id: '', responsibility: 'analyst' });
 const workflowEditForm = ref({ stages: 'planning, execution, human_approval' });
 const versionEditMsg = ref('');
+const memberInviteForm = ref({ email: '', role: 'member' });
+const memberActionMsg = ref('');
+
+async function inviteMember() {
+    memberActionMsg.value = '';
+    if (!memberInviteForm.value.email.trim()) return;
+    const res = await fetch('/api/v1/members', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(memberInviteForm.value),
+    });
+    const json = (await res.json()) as { code: number; message?: string };
+    memberActionMsg.value = json.code === 0 ? '已添加成员并写入审计日志' : json.message || '添加失败';
+    if (json.code === 0) {
+        memberInviteForm.value.email = '';
+        await loadSettings();
+    }
+}
+
+async function changeMemberRole(memberID: string, role: string) {
+    memberActionMsg.value = '';
+    const res = await fetch(`/api/v1/members/${memberID}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role }),
+    });
+    const json = (await res.json()) as { code: number; message?: string };
+    memberActionMsg.value = json.code === 0 ? '角色已更新并写入审计日志' : json.message || '更新失败';
+    await loadSettings();
+}
+
+async function removeMember(memberID: string) {
+    memberActionMsg.value = '';
+    const res = await fetch(`/api/v1/members/${memberID}`, { method: 'DELETE' });
+    const json = (await res.json()) as { code: number; message?: string };
+    memberActionMsg.value = json.code === 0 ? '成员已移除并写入审计日志' : json.message || '移除失败';
+    await loadSettings();
+}
 
 async function publishAgentVersion(agentID: string) {
     versionEditMsg.value = '';
@@ -1439,10 +1477,38 @@ onMounted(() => {
                     单任务上限 {{ quota.max_mission_cost_micro_usd }} micro-USD · 每日调用 {{ quota.daily_model_calls }} · 并发
                     {{ quota.max_concurrent_missions }}
                 </p>
+                <div class="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
+                    <input
+                        v-model="memberInviteForm.email"
+                        type="email"
+                        placeholder="成员邮箱（已注册账号）"
+                        class="min-w-48 flex-1 rounded border border-zinc-300 bg-white px-2.5 py-1"
+                    />
+                    <select v-model="memberInviteForm.role" class="rounded border border-zinc-300 bg-white px-2 py-1">
+                        <option value="viewer">viewer</option>
+                        <option value="member">member</option>
+                        <option value="admin">admin</option>
+                        <option value="owner">owner</option>
+                    </select>
+                    <button type="button" class="rounded bg-zinc-900 px-2.5 py-1 text-white" @click="inviteMember">添加成员</button>
+                </div>
+                <p v-if="memberActionMsg" class="mt-2 text-xs text-emerald-700">{{ memberActionMsg }}</p>
                 <ul class="mt-3 space-y-1 text-xs">
-                    <li v-for="mem in members" :key="mem.id" class="rounded bg-zinc-50 px-3 py-1.5">
+                    <li v-for="mem in members" :key="mem.id" class="flex items-center justify-between gap-2 rounded bg-zinc-50 px-3 py-1.5">
                         <span class="font-mono">{{ mem.user_id }}</span>
-                        <span class="ml-2 text-zinc-500">{{ mem.role }}</span>
+                        <span class="flex items-center gap-1.5">
+                            <select
+                                :value="mem.role"
+                                class="rounded border border-zinc-300 bg-white px-1.5 py-0.5 text-[11px]"
+                                @change="changeMemberRole(mem.id, ($event.target as HTMLSelectElement).value)"
+                            >
+                                <option value="viewer">viewer</option>
+                                <option value="member">member</option>
+                                <option value="admin">admin</option>
+                                <option value="owner">owner</option>
+                            </select>
+                            <button type="button" class="text-[11px] text-red-600 underline" @click="removeMember(mem.id)">移除</button>
+                        </span>
                     </li>
                 </ul>
                 <ul class="mt-3 space-y-1 text-[11px] text-zinc-600">
