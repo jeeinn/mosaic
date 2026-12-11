@@ -1,0 +1,340 @@
+# Mosaic — 领域模型、状态机与跨库数据基线（DOMAIN-MODEL）
+
+> 文档版本：v0.2（可执行基线）  
+> 权威边界：本文档是 Mosaic **领域实体、命名与 ID 前缀规范、核心不变式、显式状态迁移矩阵、双快照/Append-Only/SHA-256 模型，以及 SQLite ↔ PostgreSQL 跨库兼容规范** 的唯一事实源（SSOT）。  
+> 关联文档：产品边界见 `PRD.md`；系统分层与 Port+Adapter 边界见 `ARCHITECTURE.md`；演进顺序见 `ROADMAP.md`；代码红线见 `AGENTS.md`。
+
+---
+
+## 1. 领域建模原则
+
+1. **五层执行链路分离**：严格区分目标（`Mission`）、一次执行过程（`MissionRun`）、具体任务节点（`WorkItem`）、单次 Agent 尝试（`Execution`）与交付成果（`Artifact`），禁止字段耦合或合并表。
+2. **领域层纯净**：`domain/` 包仅包含纯 Go 值对象、实体、状态机规则、领域错误与仓储 Port 接口，**严禁导入任何 Laravel Go ORM、HTTP 或数据库驱动类型**。
+3. **租户隔离内生**：所有租户资源实体均携带不可变 `organization_id`，由服务端从 `TenantContext` 注入。
+4. **状态双闸门**：一切核心状态流转必须同时通过**领域层显式迁移矩阵**与**存储层 CAS 条件更新**。
+
+---
+
+## 2. 统一术语、命名规范与 ID 前缀基线
+
+### 2.1 命名约定
+
+- **表名**：小写蛇形复数（如 `mission_runs`、`work_items`、`agent_versions`）。
+- **列名**：小写蛇形单数（如 `organization_id`、`created_at`、`payload_hash`）。
+- **时间字段**：统一使用 `_at` 后缀，UTC RFC3339 毫秒级精度（`2026-12-11T09:30:00.000Z`）。
+- **状态字段**：统一命名为 `status`，使用小写蛇形字符串常量（如 `waiting_approval`），不使用数据库 `ENUM`。
+- **主键**：应用层生成的 **带前缀 ULID**（格式：`<prefix>_<26位ULID>`），具备字典序时间单调性、不依赖数据库自增序列，且日志排查一眼识别实体类型。
+
+### 2.2 核心实体术语与 ID 前缀表
+
+| 领域模块 | 实体名 | 表名 | ID 前缀 | 职责定义 |
+|---|---|---|---|---|
+| Identity & Tenancy | `User` | `users` | `usr_` | 平台登录账号 |
+| Identity & Tenancy | `Organization` | `organizations` | `org_` | 租户、隔离与配额主边界 |
+| Identity & Tenancy | `OrganizationMember` | `organization_members` | `mem_` | 用户在组织中的角色成员关系 |
+| Identity & Tenancy | `Workspace` | `workspaces` | `ws_` | 组织内的项目与团队容器 |
+| Project & Knowledge | `Project` | `projects` | `prj_` | 工作上下文、资料与成果容器（含 `kind`） |
+| Project & Knowledge | `Document` | `documents` | `doc_` | 项目参考资料与文本上下文 |
+| Project & Knowledge | `ProjectRepo` | `project_repos` | `rep_` | 项目关联的只读代码仓（V1.1 Development 用） |
+| Project & Knowledge | `Artifact` | `artifacts` | `art_` | 独立可追溯的交付成果对象 |
+| Agent & Capability | `ModelProvider` | `model_providers` | `mpv_` | 组织级模型提供商配置 |
+| Agent & Capability | `Agent` | `agents` | `agt_` | 智能体逻辑标识 |
+| Agent & Capability | `AgentVersion` | `agent_versions` | `agv_` | 不可变的 Agent 配置快照（指令/模型/策略） |
+| Agent & Capability | `ToolPermission` | `tool_permissions` | `tpm_` | Agent/策略级工具授权声明 |
+| Team & Workflow | `Team` | `teams` | `tm_` | 多 Agent 协作组织 |
+| Team & Workflow | `TeamVersion` | `team_versions` | `tmv_` | 不可变的 Team 成员与职责快照 |
+| Team & Workflow | `WorkflowTemplate` | `workflow_templates` | `wft_` | 协作流程模板定义 |
+| Team & Workflow | `WorkflowVersion` | `workflow_versions` | `wfv_` | 不可变的 Workflow 模板快照 |
+| Mission & Execution | `Mission` | `missions` | `msn_` | 用户提交的目标定义 |
+| Mission & Execution | `MissionRun` | `mission_runs` | `run_` | Mission 的一次实际运行实例（绑定四版本快照） |
+| Mission & Execution | `WorkItem` | `work_items` | `wi_` | MissionRun DAG 中的具体工作任务节点 |
+| Mission & Execution | `Execution` | `executions` | `exe_` | Agent 对 WorkItem 的一次实际执行尝试 |
+| Mission & Execution | `Approval` | `approvals` | `apr_` | Human Gate 人工审批记录 |
+| Platform & Governance | `Secret` | `secrets` | `sec_` | 加密存储的凭据（API Key 等） |
+| Platform & Governance | `UsageRecord` | `usage_records` | `usg_` | 模型调用 Token 与费用记录 |
+| Platform & Governance | `Quota` | `quotas` | `qta_` | 组织/项目级资源与成本配额 |
+| Platform & Governance | `Event` | `events` | `evt_` | 系统状态变化与产品行为事件 |
+| Platform & Governance | `AuditLog` | `audit_logs` | `aud_` | 安全与管理操作不可变审计记录 |
+| Platform & Governance | `IntegrityCheckRun` | `integrity_check_runs` | `chk_` | 只读完整性巡检任务记录 |
+
+---
+
+## 3. 六大领域模块与核心关系
+
+### 3.1 领域模块划分
+
+1. **Identity & Tenancy**：`User`、`Organization`、`OrganizationMember`（Role: `owner`/`admin`/`member`/`viewer`）、`Workspace`、`UserBootstrapState`（自动置备幂等锚点）。
+2. **Project & Knowledge**：`Project`、`Document`、`ProjectRepo`、`Artifact`。
+3. **Agent & Capability**：`Agent`、`AgentVersion`、`ModelProvider`、`Tool`（代码注册表 + 权限配置）、`ToolPermission`。
+4. **Team & Workflow**：`Team`、`TeamVersion`、`TeamMember`、`WorkflowTemplate`、`WorkflowVersion`。
+5. **Mission & Execution**：`Mission`、`MissionRun`、`WorkItem`、`Execution`、`Approval`。
+6. **Platform & Governance**：`Secret`、`UsageRecord`、`Quota`、`Event`、`AuditLog`、`IntegrityCheckRun`。
+
+### 3.2 核心实体关系拓扑
+
+```text
+Organization (org_)
+  ├── OrganizationMember (mem_) ── User (usr_)
+  ├── ModelProvider (mpv_) ── Secret (sec_)
+  ├── Agent (agt_) ── AgentVersion (agv_) [Append-Only]
+  ├── WorkflowTemplate (wft_) ── WorkflowVersion (wfv_) [Append-Only]
+  ├── Quota (qta_) / UsageRecord (usg_) / AuditLog (aud_) [Append-Only] / Event (evt_)
+  └── Workspace (ws_)
+        ├── Team (tm_) ── TeamVersion (tmv_) [Append-Only]
+        │                  └── TeamMember ── AgentVersion (agv_)
+        └── Project (prj_) [kind: general | research | content | development]
+              ├── Document (doc_)
+              ├── ProjectRepo (rep_) [0..N, 只读]
+              └── Mission (msn_) [team_id 可空, 禁止 mode 字段]
+                    └── MissionRun (run_) [冻结四版本快照 + 哈希链根]
+                          ├── WorkItem (wi_) [DAG 节点, 依赖列表]
+                          │     └── Execution (exe_) [终态不可变 + 哈希链节点]
+                          ├── Approval (apr_) [Append-Only 决策记录]
+                          └── Artifact (art_) [内容 SHA-256 + 追溯来源]
+```
+
+> 说明：`Team` 与 `Project` 通过中间关联表 `project_teams(organization_id, project_id, team_id)` 支持多对多复用。
+
+---
+
+## 4. 关键业务建模红线与不变式
+
+### 4.1 禁令：严禁新增 `Mission.mode` 字段
+
+为避免模式枚举膨胀和条件分支污染（历史项目教训），**严禁在 `missions` 表或 `Mission` 领域实体中新增 `mode` 字段**（如 `chat`/`solo`/`team`/`dev`）。
+
+不同任务形态必须由**正交业务属性组合**表达：
+
+| 运行形态 | `mission.team_id` | `project.kind` | `project_repos` 数量 | 执行路径 |
+|---|---|---|---|---|
+| **Quick Ask（快速提问）** | `NULL`（业务语义等价 `team_id=0`，无团队绑定） | `general` / 任意 | `0` | 直连单 Agent `NativeRuntime`（跳过 Planner/Orchestrator） |
+| **M2.5 单 Agent Research 切片** | `NULL`（指定 `default_agent_id`） | `research` | `0` | 单 Research Agent + 工具，生成 Markdown Artifact |
+| **多 Agent 协作 Mission** | 非空 `tm_...` | `research` / `content` | `0` | Planner 生成 DAG → Orchestrator 调度多 Agent |
+| **Development 只读 Patch（V1.1）** | 非空 `tm_...`（或单 Agent） | `development` | `>= 1` | 只读克隆仓库 → 本地生成 Patch Artifact → 人工审批 |
+
+> 注：因主键采用带前缀字符串 ULID，`team_id` 外键列允许为 `NULL` 表示“无 Team 绑定”（与评估建议中的 `team_id=0` 语义完全一致，同时满足 SQLite/PostgreSQL 外键约束，无需伪造 `id='0'` 的脏记录）。
+
+### 4.2 `Event` 与 `AuditLog` 严格边界
+
+| 维度 | `Event`（`events` 表） | `AuditLog`（`audit_logs` 表） |
+|---|---|---|
+| 核心语义 | 系统状态变化、异步流转信号、**产品行为埋点** | **谁在何时对何种敏感资源做了何种操作及结果** |
+| 典型记录 | `mission.started`、`work_item.succeeded`、**`scene_card_click`、`mission_submit`、`artifact_view`** | 登录/退出、成员权限变更、Secret 创建/轮换/撤销、Approval 审批决定、跨租户拒绝、Quota 变更 |
+| 不可变保护 | 只追加写入（推荐），允许按保留策略归档 | **强制 Append-Only（数据库触发器硬拒绝 UPDATE/DELETE）** |
+| 必填上下文 | `organization_id`, `event_type`, `actor_user_id`(可空), `request_id`, `payload_json`, `occurred_at` | `organization_id`, `actor_user_id`, `action`, `target_type`, `target_id`, `result`, `request_id`, `payload_hash`, `created_at` |
+
+### 4.3 Auto-Provision（首登自动置备）幂等约束
+
+为防止新用户首次登录时的并发请求（如前端同时触发多个接口或重复回调）产生两套默认实体：
+
+1. 建立幂等锚点表 `user_bootstrap_states`：
+   - 主键：`user_id TEXT PRIMARY KEY`（唯一约束保证同一用户至多初始化一次）；
+   - 记录 `default_organization_id`、`default_workspace_id`、`default_project_id`、`default_team_id`、`default_agent_id`、`bootstrapped_at`。
+2. 置备逻辑必须在**单个数据库事务**内执行：先尝试插入 `user_bootstrap_states(user_id, ...)`（或查重 + 唯一冲突捕获），冲突时直接回滚并返回已存在的默认实体 ID 集合。
+
+### 4.4 凭据响应白名单 DTO 契约
+
+针对 `Secret` 与 `ModelProvider` 的一切对外读取/列表/创建响应：
+
+- **禁止**直接将数据库 Model、ORM Struct 或 `auth_config` JSON 序列化为 HTTP/Inertia 响应。
+- **强制**经过显式白名单 DTO（如 `SecretSummaryDTO`），仅允许包含以下字段：
+  - `secret_id`（`sec_...`）
+  - `name`
+  - `scope`（`organization`）
+  - `provider_type`（如 `openai`、`anthropic`）
+  - `masked_preview`（固定掩码规则，如前 3 后 4，其余 `***`，总长短于 10 则全掩码 `***`）
+  - `status`（`active` / `revoked`）
+  - `created_at` / `updated_at`
+- 严禁返回明文密钥、密文原文、加密 IV/Nonce 或完整密钥哈希。
+
+---
+
+## 5. 显式状态迁移矩阵与双闸门契约
+
+### 5.1 双闸门不变量（领域层 + 存储层）
+
+1. **领域层闸门**：每个状态实体在 `domain/` 中定义纯函数 `CanTransition(from, to) bool` 与迁移表，**未在下列矩阵显式列出的任何迁移边一律返回领域错误 `ErrInvalidStateTransition`**。HTTP Handler 严禁直接给 `.Status` 赋值落库。
+2. **存储层 CAS 闸门**：Repository 执行状态变更时，**必须使用条件更新（Compare-And-Swap）**：
+   ```sql
+   UPDATE mission_runs
+   SET status = ?, version = version + 1, updated_at = ?
+   WHERE organization_id = ? AND id = ? AND status = ?;
+   ```
+   更新后必须校验 `rows_affected == 1`。若 `rows_affected == 0`，统一返回领域错误 `ErrStateConflict`（表明并发已被他人修改或前置状态不匹配），绝不静默覆盖。
+
+### 5.2 `Mission` 状态迁移矩阵
+
+| 当前状态 (`from`) | 允许目标状态 (`to`) | 触发条件 / 说明 |
+|---|---|---|
+| `draft` | `ready` | 校验必填目标与上下文通过 |
+| `draft` | `cancelled` | 用户放弃草稿 |
+| `ready` | `running` | 启动首个 `MissionRun` |
+| `ready` | `cancelled` | 启动前用户取消 |
+| `running` | `waiting_approval` | 命中 Human Gate 节点，暂停等待人工决策 |
+| `running` | `paused` | 用户手动暂停或系统限流挂起 |
+| `running` | `completed` | 全部必选阶段与产物交付完成 |
+| `running` | `failed` | 不可恢复错误或超配额/重试耗尽 |
+| `running` | `cancelled` | 用户主动取消 |
+| `waiting_approval` | `running` | 人工批准，后续仍有未执行阶段需继续推进 |
+| `waiting_approval` | **`completed`** | **人工批准的是最终交付审批门（Human Gate 为末节点），直接完结** |
+| `waiting_approval` | `failed` | 人工驳回且无自动返工路径，或审批超时失败 |
+| `waiting_approval` | `cancelled` | 审批等待期间用户取消 Mission |
+| `paused` | `running` | 用户恢复执行 |
+| `paused` | `cancelled` | 暂停期间用户取消 |
+| `failed` | `running` | 发起新的重试 `MissionRun` |
+| `completed` / `cancelled` | *（终态，无出边）* | 禁止任何迁移 |
+
+### 5.3 `MissionRun` 状态迁移矩阵
+
+| 当前状态 (`from`) | 允许目标状态 (`to`) | 说明 |
+|---|---|---|
+| `queued` | `planning`, `running`, `cancelled`, `failed` | Quick Ask / 单 Agent 可直接 `queued → running`；多 Agent 经 `planning` |
+| `planning` | `running`, `failed`, `cancelled` | Planner 生成合法 DAG 并通过 Orchestrator 验证后入 `running` |
+| `running` | `waiting_approval`, `paused`, `completed`, `failed`, `cancelled` | 正常执行推进 |
+| `waiting_approval` | `running`, **`completed`**, `failed`, `cancelled` | 与 `Mission` 保持一致，显式支持末节点审批直达 `completed` |
+| `paused` | `running`, `cancelled` | 暂停恢复或取消 |
+| `completed` / `failed` / `cancelled` | *（终态，无出边）* | 每次重跑新建一条 `MissionRun`，不复用终态 Run |
+
+### 5.4 `WorkItem` 状态迁移矩阵
+
+| 当前状态 (`from`) | 允许目标状态 (`to`) | 说明 |
+|---|---|---|
+| `pending` | `ready`, `blocked`, `cancelled` | 所有上游 DAG 依赖满足后入 `ready`；上游失败入 `blocked` |
+| `ready` | `running`, `blocked`, `cancelled` | Orchestrator 签发 Execution Lease 后入 `running` |
+| `running` | `succeeded`, `failed`, `ready`, `cancelled` | 可重试失败且未耗尽配额时经策略回退 `ready` 安排下一次 `Execution`；耗尽则入 `failed` |
+| `blocked` | `ready`, `cancelled` | 上游修复/重试成功后可解除阻塞 |
+| `succeeded` / `failed` / `cancelled` | *（终态，无出边）* | 禁止复用终态节点 |
+
+### 5.5 `Execution` 状态迁移矩阵
+
+| 当前状态 (`from`) | 允许目标状态 (`to`) | 说明 |
+|---|---|---|
+| `leased` | `running`, `failed`, `cancelled` | Worker 领取租约并开始执行 |
+| `running` | `succeeded`, `failed`, `timed_out`, `cancelled` | 到达终态时计算并写入执行快照 `payload_hash` |
+| `succeeded` / `failed` / `timed_out` / `cancelled` | *（终态，不可变）* | 终态后受 Append-Only 约束保护，禁止任何二次修改 |
+
+### 5.6 `Approval` 状态迁移矩阵
+
+| 当前状态 (`from`) | 允许目标状态 (`to`) | 说明 |
+|---|---|---|
+| `pending` | `approved`, `rejected`, `expired`, `cancelled` | 决策落库后记录审批人、时间、关联快照哈希与 `payload_hash`，进入终态不可再改 |
+
+---
+
+## 6. 双快照、Append-Only 与 SHA-256 完整性模型
+
+> 本节为 Mosaic 核心差异化能力（配置+执行双快照 + Append-Only + SHA-256）的权威数据契约。
+
+### 6.1 配置快照（四版本冻结）
+
+每次创建 `MissionRun` 时，系统必须在启动前冻结并持久化以下四份不可变快照引用与完整内容哈希，确保未来修改配置绝不影响历史记录：
+
+1. **`workflow_version_id`**（`wfv_`）+ `workflow_snapshot_hash`
+2. **`team_version_id`**（`tmv_`，单 Agent 模式可为 `NULL`）+ `team_snapshot_hash`
+3. **`agent_version_ids`**（参与的所有 `agv_` 集合，含 Instructions / Model / Policies）+ `agents_snapshot_hash`
+4. **`mission_plan_snapshot`**（经 Orchestrator 验证通过的 DAG JSON 与运行参数限制，如 max_tokens / max_cost / timeout）+ `plan_snapshot_hash`
+
+上述四项合成为 `MissionRun` 的 **配置根哈希 `config_snapshot_hash`**（`run_snapshots` 表，Append-Only）。
+
+### 6.2 执行快照与 Run 内局部哈希链
+
+为了既保证防篡改可验证性，又避免在 SQLite 单写者场景下出现全局单链锁竞争，哈希链按 **`mission_run_id` 分片** 构建：
+
+- **创世节点（Seq = 0）**：`run_snapshots` 记录（`prev_hash = "0000...0000"`，`payload_hash = SHA256(canonical_config_snapshot)`）。
+- **链式证据节点（`evidence_ledger` 表，按 `(mission_run_id, seq)` 唯一递增）**：
+  - 每当以下关键事实定稿落库时，追加一条不可变证据记录：
+    1. `Execution` 到达终态（包含 `execution_id`、AgentVersion、Model、输入上下文引用、工具调用摘要、Token/费用、终态结果）；
+    2. `Approval` 产生决策（包含 `approval_id`、审批人、决策、备注）；
+    3. `Artifact` 创建完成（包含 `artifact_id`、`storage_path`、文件字节流 **`content_sha256`**）。
+  - 链哈希计算公式：
+    ```text
+    payload_hash = SHA256(CanonicalJSON(record_payload))
+    chain_hash   = SHA256(prev_chain_hash + "|" + payload_hash)
+    ```
+- **Canonical JSON 规范化规则**：
+  - UTF-8 编码、无 BOM；
+  - 所有 JSON Object 键按 Unicode 码点升序递归排列；
+  - 去除一切非字符串内的多余空白字符；
+  - 时间戳统一为 UTC RFC3339 毫秒格式（`Z` 结尾）；
+  - 金额与计数统一为整数（禁用浮点精度漂移）。
+
+### 6.3 数据库层 Append-Only 触发器保护
+
+以下表受 **强 Append-Only** 约束，数据库迁移必须同步创建保护触发器：
+- `agent_versions`、`team_versions`、`workflow_versions`
+- `run_snapshots`、`evidence_ledger`
+- `audit_logs`
+
+**SQLite 触发器模板**：
+```sql
+CREATE TRIGGER trg_<table>_no_update
+BEFORE UPDATE ON <table>
+BEGIN
+    SELECT RAISE(ABORT, 'append_only_violation: update forbidden on <table>');
+END;
+
+CREATE TRIGGER trg_<table>_no_delete
+BEFORE DELETE ON <table>
+BEGIN
+    SELECT RAISE(ABORT, 'append_only_violation: delete forbidden on <table>');
+END;
+```
+
+**PostgreSQL 触发器要求**：在 PG 迁移中创建等效 `BEFORE UPDATE OR DELETE` 触发器函数，抛出异常 `append_only_violation`。
+
+> 对于 `executions` 与 `approvals` 等有生命周期状态机但终态后不可改的表：状态流转通过 CAS 完成；一旦 `status` 进入终态（或独立字段 `sealed_at IS NOT NULL`），触发器同样拒绝后续任何 `UPDATE` / `DELETE`。
+
+---
+
+## 7. 跨数据库兼容规范（SQLite ↔ PostgreSQL 唯一事实源）
+
+> 原 `MOSAIC-DESIGN.md` 中散落于 5 处的跨库兼容规则全部收拢于本节，其他文档一律引用本节。
+
+### 7.1 统一数据类型映射表
+
+| 逻辑类型 | Go 应用层类型 | SQLite 列类型 | PostgreSQL 列类型 | 说明 |
+|---|---|---|---|---|
+| 实体 ID | `string`（带前缀 ULID） | `TEXT` | `TEXT`（或 `VARCHAR(64)`） | 统一 `TEXT` 最简单且零转换成本，不使用自增 ID |
+| UTC 时间 | `time.Time` (UTC) | `TEXT` (RFC3339 `.000Z`) | `TIMESTAMPTZ` | 写入前统一 `.UTC()`，字典序与时间序一致 |
+| 布尔值 | `bool` | `INTEGER` (`0`/`1`) | `BOOLEAN` | ORM/Adapter 层统一转换 |
+| 结构化 JSON | `[]byte` / 结构体 | `TEXT` | `JSONB` | 仅存扩展载荷与快照，不承担外键关联 |
+| 计数 / Token | `int64` | `INTEGER` | `BIGINT` | 禁止使用 32 位整型存 Token |
+| 货币金额 | `int64`（微美元 / 分） | `INTEGER` | `BIGINT` | **严禁使用浮点数存储费用** |
+| 状态 / 枚举 | `string` 常量 | `TEXT` | `TEXT` | 不使用数据库原生 `ENUM` |
+| SHA-256 哈希 | `string` (64 hex) | `TEXT` | `CHAR(64)` 或 `TEXT` | 小写十六进制字符串 |
+
+### 7.2 SQL 编写十条硬禁止项
+
+1. **禁止**依赖 SQLite 专有 SQL 语法（如 `INSERT OR REPLACE`、非标准 `GROUP BY` 省略列、`rowid` 业务依赖）。
+2. **禁止**将 SQLite `FTS5` 作为唯一全文检索实现（MVP 基础检索使用标准 `LIKE` / 独立抽象 `KnowledgeSearcher` 接口，后续按后端替换）。
+3. **禁止**依赖 SQLite 专有 JSON 函数（如 `json_extract` 差异行为）承担核心查询条件；需按列检索的字段必须显式建列与索引。
+4. **禁止**依赖 `SELECT ... FOR UPDATE` 实现并发互斥（SQLite 不支持行级悲观锁；统一采用第 5.1 节的 CAS 乐观条件更新 + Execution Lease）。
+5. **禁止**依赖 PostgreSQL 专有数组类型（`TEXT[]`）、`LATERAL` 或 `DISTINCT ON`。
+6. **禁止**在 `domain/` 或业务逻辑中拼接数据库特有日期/字符串函数（如 `datetime('now')` / `NOW()` 混用）；时间戳统一由应用层 UTC 时钟注入。
+7. **禁止**依赖 SQLite 宽松类型亲和性（如向整型列塞字符串）；所有类型校验必须在应用层与测试中严格断言。
+8. **禁止**在迁移脚本中编写无法同时在 SQLite 与 PostgreSQL 上执行的方言 SQL（触发器差异必须通过 Migration Adapter 显式按驱动分支声明，且两套分支均须通过测试）。
+9. **禁止**用 JSON 字段替代关键业务外键关联。
+10. **禁止**业务服务直接返回或暴露底层数据库驱动类型或 ORM Model。
+
+### 7.3 租户复合唯一与复合外键约束规范
+
+所有租户核心表必须包含 `UNIQUE (organization_id, id)`，子表引用父表时采用复合外键，防止应用层漏校验导致跨租户关联：
+
+```sql
+CREATE TABLE projects (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'general',
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+
+    UNIQUE (organization_id, id),
+    FOREIGN KEY (organization_id, workspace_id)
+        REFERENCES workspaces (organization_id, id)
+);
+```
+
+- **SQLite**：每次建立连接必须执行 `PRAGMA foreign_keys = ON;` 并在集成测试中断言跨租户插入被数据库拒绝。
+- **PostgreSQL**：作为云端 SaaS 生产库时，复合外键保持一致；PostgreSQL Row-Level Security (RLS) 作为云端 SaaS 托管阶段的纵深防御层，不阻塞 V1.0 MVP。

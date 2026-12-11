@@ -1,0 +1,276 @@
+# Mosaic — 产品需求文档（PRD）
+
+> 文档版本：v0.2（可执行基线）  
+> 状态：已拍板冻结（基于 `MOSAIC-DESIGN.md` v0.1 与首轮项目评估修订）  
+> 权威边界：本文档是 Mosaic **产品定位、用户路径、功能范围、验收标准与不做清单** 的唯一事实源（SSOT）。  
+> 关联文档：领域实体与状态机见 `DOMAIN-MODEL.md`；技术架构与 API 约定见 `ARCHITECTURE.md`；里程碑排期见 `ROADMAP.md`；研发红线见 `AGENTS.md`。
+
+---
+
+## 1. 产品拍板基线（V1.0 冻结前提）
+
+| 决策维度 | V1.0 冻结结论 | 对产品与架构的约束 |
+|---|---|---|
+| 第一优先级用户 | **个人开发者 / 小团队（≤10 人）** | 首登必须零配置快速开干，同时原生支持小团队共享 Project、Team、Agent 与 Artifact |
+| 部署与分发形态 | **自部署开源 + 同步准备云端 SaaS 运营能力（Hybrid）** | V1.0 默认 SQLite 单机自部署开箱即用；底层前置多租户隔离、配额计量与 PG 迁移能力，为云端 SaaS 托管做好准备（MVP 不做商业化计费与云运营后台） |
+| 核心差异化钩子 | **配置+执行双快照 + Append-Only + SHA-256 完整性校验** | 不仅“能追溯”，而且提供不可篡改、可独立验证的执行与产物证据链（数据模型见 `DOMAIN-MODEL.md §6`） |
+| 时间与人力预算 | **单人 + Coding Agent，8–12 周交付完整 M0–M5** | 严格控制范围；M2 后强制插入 M2.5 Research 垂直切片提前验证产品闭环；V1.0 聚焦单场景深度交付 |
+
+---
+
+## 2. 产品定位与愿景
+
+### 2.1 项目定位
+
+Mosaic 是一个面向个人开发者与小团队的通用 **AI Collaboration Platform（AI 协作平台）**。
+
+它不是普通的 AI Chat 壳子，也不是仅服务于代码生成的单点工具，而是一个能够组织人类、AI Agent、工具与工作流，在**可控、可恢复、可验证**的过程中共同交付工作成果的协作系统。
+
+核心目标：
+
+> **让用户从直接操作 AI，转变为管理一支能够协作完成工作的 AI 团队，并交付可独立验证的工作成果。**
+
+### 2.2 核心工作模型
+
+传统软件围绕交互操作组织：`User → Interface → Function → Result`。  
+Mosaic 围绕目标与交付组织：
+
+```text
+Human → Mission → MissionRun → WorkItem → Execution → Artifact
+                     ↑
+             Team + Workflow + Policy
+```
+
+各角色分工：
+- **人类**：定义目标、提供背景上下文、制定权限边界、在关键节点审批决策。
+- **AI Agent**：在受控权限下理解任务、调用模型与工具、交付阶段成果。
+- **Team & Workflow**：组织多 Agent 协作分工与流程约束。
+- **Orchestrator**：验证计划、调度依赖、控制并发与重试恢复。
+- **Artifact & 证据链**：沉淀可下载、可复用、可做 SHA-256 完整性校验的最终成果。
+
+---
+
+## 3. 目标用户与分层上手路径（L0–L3）
+
+> **设计红线**：彻底废弃旧版 13 步全必填线性流程，避免用户尚未产出任何价值即被配置劝退。
+
+Mosaic 将全部配置按使用频率与作用域划分为 **四层（L0–L3）**，默认采用**极短路径**：
+
+| 层级 | 作用域 | 包含配置 | 新用户默认状态（零门槛机制） |
+|---|---|---|---|
+| **L0 全局** | 实例 / 个人账户 | 用户账号、默认模型提供商 Key | 首次登录引导或一键配置 1 个 Model Provider Key 即可开干（本地调试支持 Mock Provider） |
+| **L1 组织** | Organization / Workspace | 成员与 RBAC、默认 Workspace、配额、审计设置 | **首登自动置备** `Default Organization` + `Default Workspace` |
+| **L2 项目与团队** | Project / Team / Agent / Workflow | 项目背景资料、多 Agent 团队、自定义 Workflow 模板 | **首登自动置备** `Default Project` + `Default Research Team` + `1 个内置默认 Agent` |
+| **L3 任务** | Mission / MissionRun | 用户目标描述、附加输入、人工审批决策 | **用户唯一必填层**：直接输入问题或点选场景卡提交目标 |
+
+### 3.1 首登自动置备（Auto-Provision）产品要求
+
+1. 新用户完成注册并首次登录时，系统在后台**幂等**自动创建：
+   - 1 个默认 `Organization`（当前用户为 `Owner`）
+   - 1 个默认 `Workspace`
+   - 1 个默认 `Project`
+   - 1 个默认 `Team` 与至少 1 个可用的内置通用 `Agent`（含默认 `AgentVersion`）
+2. 置备过程必须幂等（唯一约束 + 事务，见 `DOMAIN-MODEL.md §4.3`），并发请求绝不能产生重复的默认实体。
+3. 新用户从打开首页到产出首份调研报告，**前置配置步骤 = 0（模型 Key 已就绪前提下），操作步数 ≤ 3 步**：
+   - 第 1 步：点击首页 **Research 场景卡**（或直接在 Quick Ask 输入目标）；
+   - 第 2 步：输入调研主题并提交 Mission；
+   - 第 3 步：查看并下载生成的 Markdown Artifact 报告。
+
+---
+
+## 4. 首页入口、场景策略与页面结构
+
+### 4.1 首页双态入口
+
+首页（`Overview`）是用户进入 Mosaic 的主工作台，采用极简双区结构：
+
+1. **顶部默认态：Quick Ask（快速提问，零卡）**
+   - 首页默认聚焦的零门槛输入框，不作为“第二张场景卡”展示。
+   - 适用于单轮或轻量任务（检索、问答、简短整理、单步工具调用）。
+   - **技术复用要求**：直接复用 M2 单 Agent `NativeRuntime`，落库为标准 `Mission` / `MissionRun` / `Execution`（`team_id` 为空，跳过 Team 编排与 Planner，见 `DOMAIN-MODEL.md §4.1`），同样享受策略检查与双快照记录。
+2. **下方场景区：场景入口卡**
+   - 严格按版本收敛，禁止在首页堆砌未就绪的场景入口。
+
+### 4.2 V1.0 与 V1.1 场景卡片收敛规则
+
+| 场景 | 首页卡片开放版本 | 优先级 | 范围说明 |
+|---|---|---|---|
+| **Quick Ask（快速提问）** | V1.0（首页默认输入态，零卡） | P0 | 复用单 Agent Runtime，零配置即问即答 |
+| **Research（研究与调研）** | **V1.0（首页唯一场景卡）** | **P0** | M2.5 先行单 Agent 垂直切片；M5 交付完整多 Agent Research Team 协作闭环 |
+| **Content（内容生产）** | V1.1 开放卡片 | P1 | 复用通用多 Agent 内核，V1.0 不在首页展示卡片 |
+| **Development（软件研发）** | V1.1 开放卡片 | P2 | **严格收敛为只读克隆 → 本地 Patch Artifact → 人工审批 → 用户自行推送**，V1.0 不在首页展示卡片 |
+
+> **一致性声明**：上述版本边界与第 8 节 Demo 验收、第 9 节 AC-12 拆分完全对齐，禁止在任何文档中将 Development 或 Content 列为 V1.0 阻塞发布项。
+
+### 4.3 产品主导航与核心页面
+
+主导航结构：
+
+```text
+Mosaic
+  ├── Overview（首页：Quick Ask 默认输入态 + V1.0 Research 场景卡 + 最近 Mission）
+  ├── Missions（任务列表、发起、执行详情与审批）
+  ├── Artifacts（成果库、预览、下载与 SHA-256 校验状态）
+  ├── Workspace（二级折叠：Projects / Teams / Agents）
+  └── Settings（模型提供商、Secret、成员与 RBAC、配额与审计）
+```
+
+核心页面清单（MVP）：
+1. 登录与注册（首登触发自动置备）。
+2. Organization / Workspace 切换器（顶栏组件，非强制独立拦截页）。
+3. **Overview 首页**（Quick Ask 输入框 + Research 场景卡 + 进行中任务）。
+4. **Mission 执行详情页**（核心页面，见 4.4）。
+5. **Artifact 详情与证据校验视图**（Markdown 渲染、下载、关联快照版本号与 SHA-256 完整性校验结果）。
+6. **Approval 审批抽屉/页面**（展示待审批动作、关联产物预览、批准/驳回及意见）。
+7. Project 列表与详情（背景上下文与文档管理）。
+8. Team 与 Workflow 模板管理（查看/编辑成员分工与模板版本）。
+9. Agent 配置（Identity / Instructions / Model / Capabilities / Policies 与版本历史）。
+10. Organization 设置（Model Providers、Secrets 掩码管理、成员 RBAC、配额与只读审计日志）。
+
+### 4.4 Mission 执行详情页核心展示
+
+MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状态时间线 + 阶段/任务列表**呈现：
+- Mission 目标、当前状态与整体进度；
+- 绑定的四版本快照标识（WorkflowVersion / TeamVersion / AgentVersion / Plan Snapshot Hash）；
+- Workflow 阶段与 DAG WorkItem 列表（依赖关系与各节点状态）；
+- 每次 Execution 的明细（模型、Token、费用、工具调用记录、日志与错误信息）；
+- 人工审批入口（`WaitingApproval` 状态高亮提醒）；
+- 生成的 Artifact 列表及 SHA-256 校验徽章。
+
+---
+
+## 5. 业务场景规格
+
+### 5.1 Research：研究与调研（V1.0 P0 核心场景）
+
+- **典型用户目标**：“调研目前主流的开源 AI Agent 记忆系统，比较架构、特点和适用场景，最终生成一份技术选型报告。”
+- **两阶段演进**：
+  - **M2.5 垂直切片**：单 Research Agent + 基础工具，0 前置配置、≤3 步产出可下载 Markdown 报告并落库配置/执行双快照。
+  - **M5 完整版**：多 Agent Team（Planner / Researcher / Analyst / Writer / Reviewer）按固定模板 + 动态 DAG 协作：`Planning → Research → Analysis → Report → Review → Human Approval`。
+- **交付产物**：Markdown 报告 Artifact、参考资料与引用来源、结构化研究结论、不可篡改的执行与审批证据链。
+
+### 5.2 Content：内容生产（V1.1 P1）
+
+- **典型用户目标**：“围绕 AI 编程工具的发展，生成一篇适合技术公众号发布的文章。”
+- **Agent Team**：Planner、Researcher、Writer、Editor、Reviewer。
+- **交付产物**：文章 Markdown、标题备选、素材与引用记录。
+
+### 5.3 Development：软件研发（V1.1 P2，严格收敛）
+
+- **典型用户目标**：“分析指定仓库模块，为当前项目生成增加某功能的补丁与测试代码。”
+- **严格范围边界**：
+  1. 仅支持**只读克隆**目标 Git 仓库（HTTPS 公开库或用户提供的只读令牌，不托管写入凭证）；
+  2. Planner 拆解 → Developer / Tester / Reviewer 在隔离本地工作区生成代码变更与测试结果；
+  3. 输出标准 **Code Patch（`.diff` / `.patch`）Artifact** 与变更说明；
+  4. 进入 **Human Approval** 人工审查，审批通过后由**用户自行下载 Patch 并本地应用/推送**。
+- **明确排除**：不提供远端 Git 推送、不自动创建 PR、不管理任务级 deploy key、不做分支 base 漂移自动 rebase 与 PR head 复用。
+
+---
+
+## 6. 核心功能与治理需求
+
+### 6.1 多用户、组织与 RBAC
+
+- 支持单用户加入多个 Organization；Organization 下可设多个 Workspace；Workspace 组织 Project 与 Team；Team 可跨 Project 复用。
+- MVP 提供 4 级组织 RBAC：`Owner`（全部权限）、`Admin`（成员/Workspace/资源管理）、`Member`（在授权范围内发起与执行 Mission）、`Viewer`（只读查看与下载允许的 Artifact）。
+- 租户数据严格按 `organization_id` 隔离，禁止任何跨租户读取或关联引用。
+
+### 6.2 Agent、工具权限与人工审批
+
+- Agent 为配置驱动（非硬编码角色枚举），包含 Identity、Instructions、Model、Capabilities、Policies 五部分。
+- **权限零信任**：Agent 声明的能力不等于实际权限；每次 Tool Call 必须经由后端 `PolicyEngine` 校验，模型提示词无法绕过权限控制。
+- **Human Gate**：对不可逆操作或 Workflow 约定的审批阶段，Mission 暂停进入 `WaitingApproval`，等待人工批准或驳回后继续流转或终止。
+
+### 6.3 Artifact 与轻量 Knowledge
+
+- MVP 支持 Artifact 类型：`Markdown`、`Text`、`JSON`、`Code Patch`、图片与常见附件。所有 Artifact 必须记录来源（`organization_id` / `project_id` / `mission_run_id` / `execution_id`）及内容 SHA-256。
+- Project 支持上传与维护背景资料、参考文档与历史 Artifact；MVP 仅提供基础文档管理与基础全文搜索，不引入向量数据库或复杂长期记忆引擎。
+
+### 6.4 差异化能力：可验证双快照与完整性校验
+
+- **历史不可变**：修改 Agent、Team 或 Workflow 配置仅生成新版本，绝不影响历史 `MissionRun` 的展示与回溯。
+- **不可篡改与可校验**：核心配置快照、执行记录、审批决策与审计日志遵循 Append-Only 保护并生成规范化 JSON 的 SHA-256 哈希链；用户可在任务或产物页面查看“完整性校验状态”，系统提供限流的只读巡检能力验证链路与文件哈希未被篡改。
+
+### 6.5 成本与配额
+
+- 记录每次模型调用的 Token 消耗与费用（整数最小货币单位）。
+- 支持配置基础安全阀：单次 Mission 最大成本、单次 Execution 最大循环次数 / Token / 执行时间、Agent 与 Mission 最大并发、每日模型调用限额。
+- 为未来云端 SaaS 预留租户级配额表与计量口径，MVP 不做自动计费与支付。
+
+---
+
+## 7. 产品埋点规范
+
+为验证新用户零配置上手路径与场景卡转化，MVP 必须落地以下 3 个核心埋点：
+
+| 事件名 | 触发时机 | 必备属性 | 存储归属 |
+|---|---|---|---|
+| `scene_card_click` | 用户在首页点击场景卡（如 Research 卡） | `scene_type`, `organization_id`, `user_id`, `request_id` | **`events` 表** |
+| `mission_submit` | 用户提交 Quick Ask 或场景 Mission | `entry_source` (`quick_ask` \| `scene_card`), `mission_id`, `has_team`, `organization_id`, `user_id`, `request_id` | **`events` 表** |
+| `artifact_view` | 用户打开或下载 Artifact 详情 | `artifact_id`, `artifact_type`, `action` (`view` \| `download`), `organization_id`, `user_id`, `request_id` | **`events` 表** |
+
+> **强制约束**：上述 3 个埋点属于业务/产品事件，**必须写入 `Event`（`events` 表）而非 `AuditLog`**，并纳入全局 `X-Request-ID` 链路规范（语义划分见 `DOMAIN-MODEL.md §4.2`，请求 ID 见 `ARCHITECTURE.md §8.5`）。
+
+---
+
+## 8. Demo 验收场景
+
+### Demo A：Research 场景闭环（V1.0 P0，核心必过）
+
+> **起步路径统一修正**：从首页 Research 场景卡起步（不再从手动创建 Project/Team 起步），与 M2.5 垂直切片保持一致。
+
+1. **阶段 1（M2.5 单 Agent 切片）**：新用户注册首登（自动置备完成）→ 首页点击 Research 场景卡 → 输入调研主题提交（≤3 步、前置配置=0）→ 单 Agent 执行 → 生成并查看/下载首份 Markdown Artifact，验证三埋点写入 `events` 及配置/执行双快照 SHA-256 校验通过。
+2. **阶段 2（M5 多 Agent 团队完整版）**：用户在 Research 场景卡下选择（或默认使用）多 Agent Research Team（Planner / Researcher / Analyst / Writer / Reviewer）→ Planner 生成 DAG 计划 → Orchestrator 验证并按依赖调度各 Agent → 进入 Human Approval 人工审批 → 批准后交付最终 Markdown 报告 Artifact，且完整执行链通过 SHA-256 完整性校验。
+
+### Demo B：Development 只读 Patch 场景（V1.1 P2，非 V1.0 阻塞项）
+
+1. 关联只读 Git 仓库地址 → 只读克隆代码到本地隔离工作区；
+2. Planner 拆解任务 → Developer 生成代码变更、Tester 运行测试、Reviewer 审查；
+3. 生成本地 `.patch` / `.diff` Code Patch Artifact 与变更说明；
+4. 进入 Human Approval 人工审批 → 审批通过后由用户自行下载并在本地应用推送。
+
+### Demo C：执行引擎异常恢复（V1.0 P0，核心必过）
+
+1. 启动包含多步骤与外部/有副作用工具的 Mission；
+2. Worker 执行中途人为强制终止 Worker 进程；
+3. 重启 Worker，验证系统基于 Execution Lease 与持久化状态自动恢复任务；
+4. 检查数据库状态与外部调用记录，确认未重复产生已确认的不可逆副作用。
+
+---
+
+## 9. 核心验收清单（Acceptance Criteria）
+
+| 编号 | 验收要求 | 交付版本 | 优先级 | 备注 |
+|---|---|---|---|---|
+| **AC-01** | A 租户无法读取、修改或关联引用 B 租户的任何资源与文件 | V1.0 | **P0（不可妥协）** | 含 API、Worker 与 Artifact 下载 |
+| **AC-02** | Agent 无权限时无法调用工具，提示词无法绕过 `PolicyEngine` | V1.0 | **P0（不可妥协）** | 含参数与策略负面测试 |
+| **AC-03** | 单 Agent Tool Use Loop 及首页 Quick Ask 正常运行 | V1.0 | P0 | 超时、最大循环与 Token 限制生效 |
+| **AC-04** | Planner 能生成合法 DAG，非法/成环计划被 Orchestrator 拦截 | V1.0 | P0 | 依赖校验全覆盖 |
+| **AC-05** | 至少 3 个 Agent 能够按 DAG 依赖顺序协作完成一项 Mission | V1.0 | P0 | 多 Agent 协作闭环 |
+| **AC-06** | 人工审批能够暂停执行并在批准/驳回后正确流转或恢复 | V1.0 | **P0（不可妥协）** | 含 `WaitingApproval → Completed` |
+| **AC-07** | 修改 Agent/Team/Workflow 配置不影响历史执行；双快照 + Append-Only + SHA-256 校验通过 | V1.0 | **P0（不可妥协）** | 含 DB 触发器拒改与只读巡检校验 |
+| **AC-08** | Worker 崩溃重启后能够自动恢复未完成任务 | V1.0 | **P0（不可妥协）** | 对应 Demo C |
+| **AC-09** | 任务重试不会重复产生已确认的不可逆外部副作用 | V1.0 | P0 | 幂等键 + 调用记录保护 |
+| **AC-10** | 能够准确统计模型 Token/费用，并触发限额保护 | V1.0 | P1 | 整数最小单位计费 |
+| **AC-11** | Artifact 可查看、鉴权下载、追溯来源并校验内容 SHA-256 | V1.0 | P0 | 含租户路径隔离 |
+| **AC-12a** | Research 场景通过验证（M2.5 零配置 ≤3 步首报告 + M5 多 Agent Demo A） | V1.0 | **P0** | V1.0 核心业务闭环 |
+| **AC-12b** | Content 场景通过验证（首页开放 Content 卡） | V1.1 | P1 | 不阻塞 V1.0 发布 |
+| **AC-12c** | Development 只读克隆 → 本地 Patch Artifact 场景通过验证（Demo B） | V1.1 | P2 | 不含远端 PR，不阻塞 V1.0 发布 |
+| **AC-13** | SQLite 与 PostgreSQL 双数据库迁移及核心集成测试全部通过 | V1.0（M3 起） | P0 | 保障混合部署与 PG 演进 |
+| **AC-14** | 凭据接口严禁明文回显，仅返回白名单 DTO 字段 | V1.0 | **P0（不可妥协）** | 防范凭据泄露风险 |
+
+---
+
+## 10. MVP（V1.0）明确不做清单
+
+为了保证单人 + Coding Agent 在 8–12 周内稳定交付，V1.0 明确**不做**以下内容（非永久禁止，而是当前阶段不承担其复杂度）：
+
+1. **不做远端 Git 写入与 PR 自动化**：不做远端 `git push`、自动创建/更新 PR、任务级 deploy key 管理、base 漂移检测与自动 rebase。
+2. **不做多场景首页铺开**：V1.0 首页只展示 Research 一张场景卡（加默认态 Quick Ask），Content 与 Development 卡延至 V1.1。
+3. **不做复杂可视化 Workflow 拖拽编辑器**：仅提供模板选择与列表/时间线视图。
+4. **不做重型基础设施**：不引入 Kubernetes、Kafka、NATS、向量数据库；无真实压测证据前不引入 Redis。
+5. **不做多种数据库隔离模式**：仅采用 Shared Database + Shared Schema + `organization_id`（PG RLS 留作云端 SaaS 阶段纵深防御）。
+6. **不做云端商业化与企业级合规运营**：不做自动支付/账单/计费网关、不做云托管多区域运营后台、不做 SSO/SAML 或复杂多级企业审批流。
+7. **不做生态市场与多端覆盖**：不做 Agent 市场、第三方插件分发平台、移动端应用、多语言国际化界面。
+8. **不做外部 Harness 全面接入与自研模型网关**：仅内置 `NativeRuntime` 与轻量 HTTP `ModelProvider`，外部 Harness 与 MCP 仅保留接口边界。
+9. **不做完整长期记忆引擎**：仅做 Project 基础文档管理与基础检索。
