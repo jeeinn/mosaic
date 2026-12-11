@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Controlled Append-Only Version Editing (V1.2-T1)**:
+  - `PUT /api/v1/teams/{team}` and `PUT /api/v1/workflows/{workflow}` endpoints appending immutable `TeamVersion` / `WorkflowVersion` snapshots with Canonical JSON `payload_hash` and non-empty stage/member validation.
+  - L3 version editing forms in `Overview.vue` for publishing new Agent (instructions, model, `allowed_tools`), Team (member roles), and Workflow (stages & approval gates) versions.
+- **Incremental MissionRun Stream & Run Controls (V1.2-T2)**:
+  - `GET /api/v1/mission-runs/{run}/stream?since=<cursor>` lightweight incremental polling API that skips full integrity hash recomputation during active runs and short-circuits unchanged responses (`changed: false`).
+  - Frontend live stream polling, cooperative cancel button (`POST /api/v1/mission-runs/{run}/cancel`), and failure/abort reason banner.
+- **Organization Member & 4-Level RBAC Management (V1.2-T3)**:
+  - `PUT /api/v1/members/{member}` and `DELETE /api/v1/members/{member}` with strict 4-level RBAC, last-owner retention invariant, and transactional Append-Only `audit_logs` (`member.role_updated`, `member.removed`).
+  - Settings page UI for inviting members, switching roles inline, and removing members.
+- **Controlled Sandbox Test Execution Tool (V1.2-T4 Option B)**:
+  - `sandbox.test.run` built-in tool (`runtime/tools/sandbox_exec.go`) supporting whitelisted test commands (`go test`/`go vet`, `npm test`, `pytest`) without shell interpretation, directory traversal protection, secret environment variable scrubbing, timeout enforcement, and 32KB output truncation.
+
 ## [0.1.0] - 2026-12-12
 
 Initial public milestone release delivering the complete Mosaic MVP (`V1.0`, M0–M5) and `V1.1` scene & read-only workspace capabilities.
