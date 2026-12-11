@@ -287,6 +287,32 @@ async function loadInitial() {
     await loadProjects();
 }
 
+const projectForm = ref({ name: '', kind: 'general', description: '' });
+const projectMsg = ref('');
+
+async function createProject() {
+    projectMsg.value = '';
+    if (!projectForm.value.name.trim()) return;
+    const wsRes = await fetch('/api/v1/workspaces');
+    const wsJson = (await wsRes.json()) as { code: number; data?: { items: Array<{ id: string }> } };
+    const workspaceID = wsJson.code === 0 && wsJson.data ? wsJson.data.items[0]?.id : '';
+    if (!workspaceID) {
+        projectMsg.value = '未找到可用工作区';
+        return;
+    }
+    const res = await fetch('/api/v1/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspace_id: workspaceID, ...projectForm.value }),
+    });
+    const json = (await res.json()) as { code: number; message?: string };
+    projectMsg.value = json.code === 0 ? '项目已创建' : json.message || '创建失败';
+    if (json.code === 0) {
+        projectForm.value = { name: '', kind: 'general', description: '' };
+        await loadProjects();
+    }
+}
+
 async function loadProjects() {
     const res = await fetch('/api/v1/projects');
     const json = (await res.json()) as { code: number; data?: { items: ProjectSummary[] } };
@@ -1373,6 +1399,30 @@ onMounted(() => {
 
         <!-- TAB 3: 设置与完整性巡检 -->
         <section v-if="activeTab === 'settings'" class="space-y-5">
+            <div class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+                <h2 class="text-sm font-semibold text-zinc-900">0. 项目（Project）</h2>
+                <p class="mt-1 text-xs text-zinc-500">项目类型决定场景资料与 Development 只读仓库的归属（不新增 Mission.mode）。</p>
+                <form class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-4" @submit.prevent="createProject">
+                    <input v-model="projectForm.name" placeholder="项目名称" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                    <select v-model="projectForm.kind" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                        <option value="general">general · 通用</option>
+                        <option value="research">research · 调研</option>
+                        <option value="content">content · 内容</option>
+                        <option value="development">development · 开发</option>
+                    </select>
+                    <input v-model="projectForm.description" placeholder="项目描述（可选）" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white">新建项目</button>
+                </form>
+                <p v-if="projectMsg" class="mt-2 text-xs text-emerald-700">{{ projectMsg }}</p>
+                <ul class="mt-3 space-y-1 text-xs">
+                    <li v-for="p in projects" :key="p.id" class="flex items-center justify-between rounded bg-zinc-50 px-3 py-1.5">
+                        <span class="font-medium">{{ p.name }}</span>
+                        <span class="font-mono text-zinc-500">{{ p.kind }}</span>
+                    </li>
+                    <li v-if="projects.length === 0" class="text-zinc-400">暂无项目</li>
+                </ul>
+            </div>
+
             <div class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
                 <h2 class="text-sm font-semibold text-zinc-900">1. 模型凭据（Secret 白名单脱敏）</h2>
                 <p class="mt-1 text-xs text-zinc-500">
