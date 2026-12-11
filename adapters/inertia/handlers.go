@@ -385,3 +385,71 @@ func (h *GovernanceHandlers) ListAuditLogs(r *web.Request) *web.Response {
 		HasMore:    hasMore,
 	})
 }
+
+func (h *GovernanceHandlers) GetQuota(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	q, err := h.gov.GetQuota(r, tc)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, q)
+}
+
+type updateQuotaReq struct {
+	MaxMissionCostMicroUSD int64 `json:"max_mission_cost_micro_usd"`
+	DailyModelCalls        int64 `json:"daily_model_calls"`
+	MaxConcurrentMissions  int64 `json:"max_concurrent_missions"`
+}
+
+func (h *GovernanceHandlers) UpdateQuota(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[updateQuotaReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	q, err := h.gov.UpdateQuota(r, tc, appgov.UpdateQuotaInput{
+		MaxMissionCostMicroUSD: req.MaxMissionCostMicroUSD,
+		DailyModelCalls:        req.DailyModelCalls,
+		MaxConcurrentMissions:  req.MaxConcurrentMissions,
+	})
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, q)
+}
+
+type runIntegrityReq struct {
+	BatchSize int `json:"batch_size"`
+	SleepMS   int `json:"sleep_ms"`
+}
+
+func (h *GovernanceHandlers) RunIntegrityInspection(r *web.Request, verify appgov.RunVerifier) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, _ := r.JSON[runIntegrityReq]()
+	res, err := h.gov.RunIntegrityInspection(r, tc, req.BatchSize, req.SleepMS, verify)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return Created(r, res)
+}
+
+func (h *GovernanceHandlers) ListIntegrityChecks(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	items, err := h.gov.ListIntegrityChecks(r, tc, 20)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"items": items})
+}

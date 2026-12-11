@@ -136,3 +136,65 @@ func (h *OrchestratorHandlers) SubmitTeamMission(r *web.Request) *web.Response {
 		RequestID: tenancy.RequestIDFromContext(r),
 	})
 }
+
+func (h *OrchestratorHandlers) ListPendingApprovals(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	items, err := h.svc.ListPendingApprovals(r, tc)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"items": items})
+}
+
+type decideApprovalReq struct {
+	Decision string `json:"decision"`
+	Note     string `json:"note"`
+}
+
+func (h *OrchestratorHandlers) DecideApproval(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	approvalID := r.PathValue("approval")
+	req, err := r.JSON[decideApprovalReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	apr, err := h.svc.DecideApproval(r, tc, approvalID, orchestrator.DecideApprovalInput{
+		Decision: req.Decision,
+		Note:     req.Note,
+	})
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, apr)
+}
+
+func (h *OrchestratorHandlers) CancelMissionRun(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	runID := r.PathValue("run")
+	run, err := h.svc.CancelMissionRun(r, tc, runID)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, run)
+}
+
+func (h *OrchestratorHandlers) RecoverExpiredLeases(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	rep, err := h.svc.RecoverExpiredLeases(r, tc)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, rep)
+}

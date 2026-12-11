@@ -44,23 +44,31 @@ func init() {
 }
 
 type builtinToolBuilder struct {
-	docs      dommsn.DocumentRepository
-	artifacts dommsn.ArtifactRepository
-	storage   domrt.ArtifactStorage
+	docs        dommsn.DocumentRepository
+	artifacts   dommsn.ArtifactRepository
+	sideEffects dommsn.SideEffectRepository
+	storage     domrt.ArtifactStorage
 }
 
 func (b builtinToolBuilder) BuildForRun(workspaceID, projectID, missionRunID, executionID string) []domrt.Tool {
+	mdTool := tools.MarkdownArtifactCreateTool{
+		WorkspaceID:  workspaceID,
+		ProjectID:    projectID,
+		MissionRunID: missionRunID,
+		ExecutionID:  executionID,
+		Storage:      b.storage,
+		Artifacts:    b.artifacts,
+	}
 	return []domrt.Tool{
 		tools.ProjectDocumentsSearchTool{ProjectID: projectID, Docs: b.docs},
 		tools.ProjectDocumentsReadTool{Docs: b.docs},
 		tools.HTTPGetTool{},
-		tools.MarkdownArtifactCreateTool{
-			WorkspaceID:  workspaceID,
-			ProjectID:    projectID,
+		tools.IdempotentToolWrapper{
+			Inner:        mdTool,
 			MissionRunID: missionRunID,
 			ExecutionID:  executionID,
-			Storage:      b.storage,
-			Artifacts:    b.artifacts,
+			ScopeKey:     missionRunID,
+			Repo:         b.sideEffects,
 		},
 	}
 }
@@ -103,6 +111,11 @@ func New(env *config.Env, app *laravel.App) Services {
 	evidenceRepo := orm.EvidenceRepository{}
 	teamRepo := orm.TeamRepository{}
 	wfRepo := orm.WorkflowRepository{}
+	approvalRepo := orm.ApprovalRepository{}
+	leaseRepo := orm.LeaseRepository{}
+	sideEffectRepo := orm.SideEffectRepository{}
+	quotaRepo := orm.QuotaRepository{}
+	inspectorRepo := orm.IntegrityCheckRepository{}
 
 	masterKey := env.String("SECRET_MASTER_KEY", "")
 	if masterKey == "" {
@@ -118,12 +131,13 @@ func New(env *config.Env, app *laravel.App) Services {
 	mockLLM := &llm.MockProvider{}
 	providerFactory := llm.Factory{MockFallback: mockLLM}
 	nativeRT := loop.NewNativeRuntime(policy.NewEngine())
-	toolBuilder := builtinToolBuilder{docs: docRepo, artifacts: artifactRepo, storage: localStore}
+	toolBuilder := builtinToolBuilder{docs: docRepo, artifacts: artifactRepo, sideEffects: sideEffectRepo, storage: localStore}
 
 	jobDispatcher := queueadapter.JobDispatcher{}
 	wfEngine := queueadapter.WorkflowEngine{}
 
 	govSvc := appgov.NewService(tx, clock, cipher, secretRepo, eventRepo, auditRepo)
+	govSvc.WithQuotaAndInspector(quotaRepo, inspectorRepo)
 	idSvc := appid.NewService(tx, clock, hasher, userRepo, tenancyRepo, govSvc)
 	tenSvc := appten.NewService(tx, clock, tenancyRepo, userRepo, govSvc)
 	agtSvc := appagt.NewService(tx, clock, providerRepo, agentRepo, secretRepo, usageRepo, govSvc)
@@ -168,6 +182,7 @@ func New(env *config.Env, app *laravel.App) Services {
 		evidenceRepo,
 		govSvc,
 	)
+	orchSvc.WithReliabilityRepos(approvalRepo, leaseRepo)
 
 	return Services{
 		Tx:           tx,

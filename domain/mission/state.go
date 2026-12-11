@@ -214,3 +214,35 @@ func (s ExecutionStatus) IsTerminal() bool {
 		return false
 	}
 }
+
+// --- Approval Status & Explicit Transition Matrix (SSOT: DOMAIN-MODEL.md §5.6) ---
+
+type ApprovalStatus string
+
+const (
+	ApprovalPending   ApprovalStatus = "pending"
+	ApprovalApproved  ApprovalStatus = "approved"
+	ApprovalRejected  ApprovalStatus = "rejected"
+	ApprovalExpired   ApprovalStatus = "expired"
+	ApprovalCancelled ApprovalStatus = "cancelled"
+)
+
+var approvalTransitions = map[ApprovalStatus]map[ApprovalStatus]bool{
+	ApprovalPending: {
+		ApprovalApproved:  true,
+		ApprovalRejected:  true,
+		ApprovalExpired:   true,
+		ApprovalCancelled: true,
+	},
+}
+
+func CanTransitionApproval(from, to ApprovalStatus) bool {
+	return approvalTransitions[from][to]
+}
+
+func ValidateApprovalTransition(from, to ApprovalStatus) error {
+	if !CanTransitionApproval(from, to) {
+		return fmt.Errorf("%w: approval %s -> %s", shared.ErrInvalidStateTransition, from, to)
+	}
+	return nil
+}

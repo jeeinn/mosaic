@@ -25,6 +25,7 @@ type JobDispatcher interface {
 type WorkflowEnginePort interface {
 	Start(ctx context.Context, workflow any) (string, error)
 	Cancel(ctx context.Context, runID string, reason string) (bool, error)
+	ResumeApproval(ctx context.Context, token string, decision string) (bool, error)
 }
 
 // Clock provides UTC timestamps for deterministic testing and cross-DB compatibility.

@@ -168,6 +168,33 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Post("/team-missions", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).SubmitTeamMission(r)
 			})
+
+			// M4: Human Gate Approvals, Cancellation, Lease Recovery, Quotas & Integrity Inspection
+			scoped.Get("/approvals", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).ListPendingApprovals(r)
+			})
+			scoped.Post("/approvals/{approval}/decide", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).DecideApproval(r)
+			})
+			scoped.Post("/mission-runs/{run}/cancel", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).CancelMissionRun(r)
+			})
+			scoped.Post("/recovery/leases", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).RecoverExpiredLeases(r)
+			})
+			scoped.Get("/quotas", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewGovernanceHandlers(services.From(r).Governance).GetQuota(r)
+			})
+			scoped.Put("/quotas", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewGovernanceHandlers(services.From(r).Governance).UpdateQuota(r)
+			})
+			scoped.Post("/integrity-checks", func(r *web.Request) *web.Response {
+				svcs := services.From(r)
+				return inertiaadapter.NewGovernanceHandlers(svcs.Governance).RunIntegrityInspection(r, svcs.Mission.VerifyRunIntegrity)
+			})
+			scoped.Get("/integrity-checks", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewGovernanceHandlers(services.From(r).Governance).ListIntegrityChecks(r)
+			})
 		})
 	})
 }

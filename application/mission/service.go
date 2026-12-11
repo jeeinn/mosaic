@@ -137,6 +137,9 @@ func (s *Service) SubmitQuickAsk(ctx context.Context, tc tenancy.TenantContext, 
 	if !tc.Role.CanWriteResources() {
 		return QuickAskResult{}, shared.ErrForbidden
 	}
+	if err := s.gov.CheckQuota(ctx, tc, ""); err != nil {
+		return QuickAskResult{}, err
+	}
 	prompt := strings.TrimSpace(in.Prompt)
 	if prompt == "" {
 		return QuickAskResult{}, fmt.Errorf("%w: prompt is required", shared.ErrInvalidArgument)

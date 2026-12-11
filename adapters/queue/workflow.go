@@ -8,12 +8,14 @@ import (
 
 	"mosaic/application/orchestrator"
 	"mosaic/application/ports"
+	dommsn "mosaic/domain/mission"
 	"mosaic/domain/tenancy"
 )
 
 type TeamOrchestratorRunner interface {
-	PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, runID string) ([]orchestrator.PlannedWorkItem, error)
+	PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, runID string) (orchestrator.PlanFreezeResult, error)
 	ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantContext, runID, workItemID string) error
+	RequestApproval(ctx context.Context, tc tenancy.TenantContext, runID, stageName, wfToken string, isFinalGate bool) (dommsn.Approval, error)
 	FinalizeRun(ctx context.Context, tc tenancy.TenantContext, runID string, failedErr string) error
 }
 
@@ -47,27 +49,27 @@ func (w MultiAgentMissionWorkflow) tenantContext() tenancy.TenantContext {
 func (w MultiAgentMissionWorkflow) Handle(run *workflow.Run) error {
 	tc := w.tenantContext()
 
-	planned, err := run.Step("plan-and-freeze", func(ctx context.Context) ([]orchestrator.PlannedWorkItem, error) {
+	planRes, err := run.Step("plan-and-freeze", func(ctx context.Context) (orchestrator.PlanFreezeResult, error) {
 		if resolveOrchestrator == nil {
-			return nil, workflow.Fatal(errors.New("workflow: orchestrator resolver not registered"))
+			return orchestrator.PlanFreezeResult{}, workflow.Fatal(errors.New("workflow: orchestrator resolver not registered"))
 		}
 		orch := resolveOrchestrator(ctx)
 		if orch == nil {
-			return nil, workflow.Fatal(errors.New("workflow: orchestrator unavailable in context"))
+			return orchestrator.PlanFreezeResult{}, workflow.Fatal(errors.New("workflow: orchestrator unavailable in context"))
 		}
 		ctx = tenancy.WithRequestID(tenancy.WithTenant(ctx, tc), w.RequestID)
-		items, err := orch.PlanAndFreeze(ctx, tc, w.MissionRunID)
+		res, err := orch.PlanAndFreeze(ctx, tc, w.MissionRunID)
 		if err != nil {
-			return nil, workflow.Fatal(err)
+			return orchestrator.PlanFreezeResult{}, workflow.Fatal(err)
 		}
-		return items, nil
+		return res, nil
 	}, workflow.Tries(1))
 	if err != nil {
 		return err
 	}
 
 	var stepFailure string
-	for _, item := range planned {
+	for _, item := range planRes.Items {
 		wi := item
 		err := run.Do("work-item-"+wi.WorkItemID, func(ctx context.Context) error {
 			orch := resolveOrchestrator(ctx)
@@ -78,6 +80,24 @@ func (w MultiAgentMissionWorkflow) Handle(run *workflow.Run) error {
 			stepFailure = err.Error()
 			break
 		}
+	}
+
+	// Human Gate final approval: durably suspend via WaitFor(token) until human decides (AC-06)!
+	if stepFailure == "" && planRes.RequiresFinalApproval {
+		token := run.NewToken[string]()
+		if err := run.Do("request-final-approval", func(ctx context.Context) error {
+			orch := resolveOrchestrator(ctx)
+			ctx = tenancy.WithRequestID(tenancy.WithTenant(ctx, tc), w.RequestID)
+			_, err := orch.RequestApproval(ctx, tc, w.MissionRunID, planRes.ApprovalStageName, string(token), true)
+			return err
+		}, workflow.Tries(1)); err != nil {
+			return err
+		}
+
+		// Suspends durably; DecideApproval transitions Mission/Run directly to completed/failed
+		// and resumes this token so the workflow closes cleanly.
+		_, err := run.WaitFor(token)
+		return err
 	}
 
 	return run.Do("finalize-run", func(ctx context.Context) error {

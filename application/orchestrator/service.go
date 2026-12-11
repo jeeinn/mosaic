@@ -53,6 +53,12 @@ type PlannedWorkItem struct {
 	StageName  string `json:"stage_name"`
 }
 
+type PlanFreezeResult struct {
+	Items                 []PlannedWorkItem `json:"items"`
+	RequiresFinalApproval bool              `json:"requires_final_approval"`
+	ApprovalStageName     string            `json:"approval_stage_name,omitempty"`
+}
+
 type Service struct {
 	tx              ports.TxManager
 	clock           ports.Clock
@@ -72,6 +78,8 @@ type Service struct {
 	missions    dommsn.MissionRepository
 	artifacts   dommsn.ArtifactRepository
 	evidence    domgov.EvidenceRepository
+	approvals   dommsn.ApprovalRepository
+	leases      dommsn.LeaseRepository
 	gov         *appgov.Service
 }
 
@@ -250,6 +258,9 @@ func (s *Service) SubmitTeamMission(ctx context.Context, tc tenancy.TenantContex
 	if !tc.Role.CanWriteResources() {
 		return SubmitTeamMissionResult{}, shared.ErrForbidden
 	}
+	if err := s.gov.CheckQuota(ctx, tc, ""); err != nil {
+		return SubmitTeamMissionResult{}, err
+	}
 	goal := strings.TrimSpace(in.Goal)
 	if goal == "" || strings.TrimSpace(in.ProjectID) == "" || strings.TrimSpace(in.TeamID) == "" || strings.TrimSpace(in.WorkflowTemplateID) == "" {
 		return SubmitTeamMissionResult{}, fmt.Errorf("%w: project_id, team_id, workflow_template_id, and goal are required", shared.ErrInvalidArgument)
@@ -344,39 +355,49 @@ func (s *Service) SubmitTeamMission(ctx context.Context, tc tenancy.TenantContex
 
 // PlanAndFreeze is Durable Workflow Step 1: generates/validates the DAG MissionPlan,
 // freezes the 4-version RunSnapshot + genesis evidence_ledger node, and persists DAG WorkItems.
-func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, runID string) ([]PlannedWorkItem, error) {
+func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, runID string) (PlanFreezeResult, error) {
 	run, err := s.missions.FindRun(ctx, tc, runID)
 	if err != nil {
-		return nil, err
+		return PlanFreezeResult{}, err
 	}
 	msn, err := s.missions.FindMission(ctx, tc, run.MissionID)
 	if err != nil {
-		return nil, err
+		return PlanFreezeResult{}, err
 	}
 	teamVer, err := s.teams.FindVersionByID(ctx, tc, run.TeamVersionID)
 	if err != nil {
-		return nil, err
+		return PlanFreezeResult{}, err
 	}
 	wfVer, err := s.wfTemplates.FindVersionByID(ctx, tc, run.WorkflowVersionID)
 	if err != nil {
-		return nil, err
+		return PlanFreezeResult{}, err
 	}
 
 	now := s.clock.NowUTC()
 	if err := s.missions.TransitionMissionStatus(ctx, tc, msn.ID, dommsn.MissionReady, dommsn.MissionRunning, now); err != nil {
-		return nil, err
+		return PlanFreezeResult{}, err
 	}
 	if err := s.missions.TransitionRunStatus(ctx, tc, run.ID, dommsn.RunQueued, dommsn.RunPlanning, "", now); err != nil {
-		return nil, err
+		return PlanFreezeResult{}, err
 	}
 
 	var members []domtm.MemberSpec
 	if err := json.Unmarshal([]byte(teamVer.MembersJSON), &members); err != nil {
-		return nil, err
+		return PlanFreezeResult{}, err
 	}
 	var stages []domwf.StageSpec
 	if err := json.Unmarshal([]byte(wfVer.StagesJSON), &stages); err != nil {
-		return nil, err
+		return PlanFreezeResult{}, err
+	}
+
+	requiresApproval := false
+	approvalStage := ""
+	for _, st := range stages {
+		low := strings.ToLower(strings.TrimSpace(st.Name))
+		if st.RequiresApproval || low == "human_approval" || low == "approval" {
+			requiresApproval = true
+			approvalStage = st.Name
+		}
 	}
 
 	plan := buildDefaultDAGPlan(msn.Goal, members, stages)
@@ -385,7 +406,7 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 	if err != nil {
 		_ = s.missions.TransitionRunStatus(ctx, tc, run.ID, dommsn.RunPlanning, dommsn.RunFailed, err.Error(), s.clock.NowUTC())
 		_ = s.missions.TransitionMissionStatus(ctx, tc, msn.ID, dommsn.MissionRunning, dommsn.MissionFailed, s.clock.NowUTC())
-		return nil, err
+		return PlanFreezeResult{}, err
 	}
 
 	// Collect frozen member AgentVersion IDs & hashes for the 4-version RunSnapshot
@@ -447,7 +468,7 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 	}
 	configHash, configCanonical, err := shared.PayloadHash(configSnapPayload)
 	if err != nil {
-		return nil, err
+		return PlanFreezeResult{}, err
 	}
 
 	snap := domgov.RunSnapshot{
@@ -488,9 +509,13 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 		return s.missions.TransitionRunStatus(txCtx, tc, run.ID, dommsn.RunPlanning, dommsn.RunRunning, "", now)
 	})
 	if err != nil {
-		return nil, err
+		return PlanFreezeResult{}, err
 	}
-	return planned, nil
+	return PlanFreezeResult{
+		Items:                 planned,
+		RequiresFinalApproval: requiresApproval,
+		ApprovalStageName:     approvalStage,
+	}, nil
 }
 
 // ExecuteWorkItemStep runs a single DAG WorkItem after verifying all upstream dependencies succeeded,
@@ -553,7 +578,33 @@ func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantCont
 		return err
 	}
 
+	if err := s.gov.CheckQuota(ctx, tc, runID); err != nil {
+		return err
+	}
+
 	now := s.clock.NowUTC()
+	exeID := shared.NewID(shared.PrefixExecution)
+	leaseOwner := "worker:" + exeID
+	if s.leases != nil {
+		acquired, _, err := s.leases.AcquireOrReclaim(ctx, tc, dommsn.ExecutionLease{
+			WorkItemID:     wi.ID,
+			OrganizationID: tc.OrganizationID,
+			MissionRunID:   run.ID,
+			ExecutionID:    exeID,
+			LeaseOwner:     leaseOwner,
+			LeaseExpiresAt: now.Add(LeaseTTL),
+		}, now)
+		if err != nil {
+			return err
+		}
+		if !acquired {
+			return fmt.Errorf("%w: work_item %s is actively leased by another worker", shared.ErrStateConflict, wi.ID)
+		}
+		defer func() {
+			_ = s.leases.Release(ctx, tc, wi.ID, leaseOwner)
+		}()
+	}
+
 	if wi.Status == dommsn.WorkItemPending {
 		if err := s.missions.TransitionWorkItemStatus(ctx, tc, wi.ID, dommsn.WorkItemPending, dommsn.WorkItemReady, now); err != nil {
 			return err
@@ -563,7 +614,6 @@ func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantCont
 		return err
 	}
 
-	exeID := shared.NewID(shared.PrefixExecution)
 	promptText := fmt.Sprintf("Mission Goal: %s\nStage: %s\nTask: %s%s", msn.Goal, wi.StageName, wi.Description, upstreamBuf.String())
 	if strings.EqualFold(wi.StageName, "report") {
 		promptText = "[Research] " + msn.Goal + upstreamBuf.String()
@@ -794,13 +844,22 @@ func (s *Service) validateCandidatePlan(ctx context.Context, tc tenancy.TenantCo
 	var stages []domwf.StageSpec
 	_ = json.Unmarshal([]byte(wfVer.StagesJSON), &stages)
 
+	var agentStages []domwf.StageSpec
+	for _, st := range stages {
+		low := strings.ToLower(strings.TrimSpace(st.Name))
+		if low == "human_approval" || low == "approval" {
+			continue
+		}
+		agentStages = append(agentStages, st)
+	}
+
 	allowedAgents := make(map[string]bool, len(members))
 	for _, m := range members {
 		if m.Enabled {
 			allowedAgents[m.AgentID] = true
 		}
 	}
-	return domwf.ValidatePlan(plan, stages, allowedAgents, 32)
+	return domwf.ValidatePlan(plan, agentStages, allowedAgents, 32)
 }
 
 func (s *Service) resolveProvider(ctx context.Context, tc tenancy.TenantContext, providerIDPtr *string, agentModel string) (domrt.ModelProvider, string, error) {

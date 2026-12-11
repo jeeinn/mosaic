@@ -18,12 +18,14 @@ type CreateSecretInput struct {
 }
 
 type Service struct {
-	tx      ports.TxManager
-	clock   ports.Clock
-	cipher  domgov.SecretCipher
-	secrets domgov.SecretRepository
-	events  domgov.EventRepository
-	audits  domgov.AuditLogRepository
+	tx        ports.TxManager
+	clock     ports.Clock
+	cipher    domgov.SecretCipher
+	secrets   domgov.SecretRepository
+	events    domgov.EventRepository
+	audits    domgov.AuditLogRepository
+	quotas    domgov.QuotaRepository
+	inspector domgov.IntegrityCheckRepository
 }
 
 func NewService(

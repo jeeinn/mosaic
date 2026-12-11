@@ -38,3 +38,11 @@ func (WorkflowEngine) Start(ctx context.Context, wf any) (string, error) {
 func (WorkflowEngine) Cancel(ctx context.Context, runID string, reason string) (bool, error) {
 	return workflow.Cancel(ctx, workflow.RunID(runID), reason)
 }
+
+func (WorkflowEngine) ResumeApproval(ctx context.Context, token string, decision string) (bool, error) {
+	res, err := workflow.Resume(ctx, workflow.Token[string](token), decision)
+	if err != nil {
+		return false, err
+	}
+	return res == workflow.ResumeDelivered, nil
+}
