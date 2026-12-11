@@ -339,7 +339,7 @@ func (h *GovernanceHandlers) RevokeSecret(r *web.Request) *web.Response {
 	if err != nil {
 		return MapDomainError(r, err)
 	}
-	secretID := r.RouteField("secret")
+	secretID := r.PathValue("secret")
 	dto, err := h.gov.RevokeSecret(r, tc, secretID)
 	if err != nil {
 		return MapDomainError(r, err)

@@ -58,20 +58,19 @@ func API(route *routing.Router, cfg *config.Config) {
 		}
 
 		v1.Middleware(tenantMW, idemMW).Group(func(scoped *routing.Router) {
+			// Tenancy
 			scoped.Get("/members", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).ListMembers(r)
 			})
 			scoped.Post("/members", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).AddMember(r)
 			})
-
 			scoped.Get("/workspaces", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).ListWorkspaces(r)
 			})
 			scoped.Post("/workspaces", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).CreateWorkspace(r)
 			})
-
 			scoped.Get("/projects", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).ListProjects(r)
 			})
@@ -79,6 +78,7 @@ func API(route *routing.Router, cfg *config.Config) {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).CreateProject(r)
 			})
 
+			// Governance (Secrets whitelist DTO, Events, AuditLogs)
 			scoped.Get("/secrets", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewGovernanceHandlers(services.From(r).Governance).ListSecrets(r)
 			})
@@ -88,12 +88,51 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Post("/secrets/{secret}/revoke", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewGovernanceHandlers(services.From(r).Governance).RevokeSecret(r)
 			})
-
 			scoped.Post("/events", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewGovernanceHandlers(services.From(r).Governance).RecordEvent(r)
 			})
 			scoped.Get("/audit-logs", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewGovernanceHandlers(services.From(r).Governance).ListAuditLogs(r)
+			})
+
+			// M2: ModelProviders, Agents, Usage
+			scoped.Get("/model-providers", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewAgentHandlers(services.From(r).Agent).ListModelProviders(r)
+			})
+			scoped.Post("/model-providers", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewAgentHandlers(services.From(r).Agent).CreateModelProvider(r)
+			})
+			scoped.Get("/agents", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewAgentHandlers(services.From(r).Agent).ListAgents(r)
+			})
+			scoped.Post("/agents", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewAgentHandlers(services.From(r).Agent).CreateAgent(r)
+			})
+			scoped.Put("/agents/{agent}", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewAgentHandlers(services.From(r).Agent).UpdateAgent(r)
+			})
+			scoped.Get("/agents/{agent}/versions", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewAgentHandlers(services.From(r).Agent).ListAgentVersions(r)
+			})
+			scoped.Get("/usage/summary", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewAgentHandlers(services.From(r).Agent).UsageSummary(r)
+			})
+
+			// M2: Documents, Quick Ask (zero-card default entry), Missions & MissionRuns
+			scoped.Get("/documents", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).SearchDocuments(r)
+			})
+			scoped.Post("/documents", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).CreateDocument(r)
+			})
+			scoped.Post("/quick-ask", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).SubmitQuickAsk(r)
+			})
+			scoped.Get("/missions", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).ListMissions(r)
+			})
+			scoped.Get("/mission-runs/{run}", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).GetRunDetail(r)
 			})
 		})
 	})

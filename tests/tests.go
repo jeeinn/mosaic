@@ -13,6 +13,7 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 		laraveltest.Env(map[string]string{
 			"APP_ENV":              "testing",
 			"APP_DEBUG":            "true",
+			"ARTIFACT_STORAGE_DIR": t.TempDir(),
 			"DATABASE_URL":         "sqlite::memory:",
 			"DB_MAX_CONNECTIONS":   "1",
 			"BCRYPT_ROUNDS":        "4",

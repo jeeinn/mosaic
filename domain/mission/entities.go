@@ -1,0 +1,138 @@
+package mission
+
+import (
+	"context"
+	"time"
+
+	"mosaic/domain/tenancy"
+)
+
+// Mission represents a user goal.
+// RED LINE (DOMAIN-MODEL.md §4.1): NEVER add a Mode field. Express solo/Quick Ask via TeamID == nil.
+type Mission struct {
+	ID              string        `json:"id"`
+	OrganizationID  string        `json:"organization_id"`
+	ProjectID       string        `json:"project_id"`
+	TeamID          *string       `json:"team_id,omitempty"`
+	DefaultAgentID  *string       `json:"default_agent_id,omitempty"`
+	Title           string        `json:"title"`
+	Goal            string        `json:"goal"`
+	Status          MissionStatus `json:"status"`
+	Version         int           `json:"version"`
+	CreatedByUserID string        `json:"created_by_user_id"`
+	CreatedAt       time.Time     `json:"created_at"`
+	UpdatedAt       time.Time     `json:"updated_at"`
+}
+
+type MissionRun struct {
+	ID              string     `json:"id"`
+	OrganizationID  string     `json:"organization_id"`
+	MissionID       string     `json:"mission_id"`
+	Status          RunStatus  `json:"status"`
+	Version         int        `json:"version"`
+	AgentVersionID  string     `json:"agent_version_id,omitempty"`
+	ModelProviderID *string    `json:"model_provider_id,omitempty"`
+	StartedAt       *time.Time `json:"started_at,omitempty"`
+	FinishedAt      *time.Time `json:"finished_at,omitempty"`
+	ErrorMessage    string     `json:"error_message,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+type WorkItem struct {
+	ID             string         `json:"id"`
+	OrganizationID string         `json:"organization_id"`
+	MissionRunID   string         `json:"mission_run_id"`
+	Title          string         `json:"title"`
+	Description    string         `json:"description"`
+	AgentID        string         `json:"agent_id"`
+	AgentVersionID string         `json:"agent_version_id"`
+	DependsOnJSON  string         `json:"depends_on_json"`
+	Status         WorkItemStatus `json:"status"`
+	Version        int            `json:"version"`
+	Priority       int            `json:"priority"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+}
+
+type Execution struct {
+	ID             string          `json:"id"`
+	OrganizationID string          `json:"organization_id"`
+	MissionRunID   string          `json:"mission_run_id"`
+	WorkItemID     string          `json:"work_item_id"`
+	AgentVersionID string          `json:"agent_version_id"`
+	ModelProvider  string          `json:"model_provider"`
+	ModelName      string          `json:"model_name"`
+	Status         ExecutionStatus `json:"status"`
+	Version        int             `json:"version"`
+	InputJSON      string          `json:"input_json"`
+	OutputText     string          `json:"output_text"`
+	ToolCallsJSON  string          `json:"tool_calls_json"`
+	InputTokens    int64           `json:"input_tokens"`
+	OutputTokens   int64           `json:"output_tokens"`
+	CostMicroUSD   int64           `json:"cost_micro_usd"`
+	ErrorMessage   string          `json:"error_message,omitempty"`
+	PayloadHash    string          `json:"payload_hash,omitempty"`
+	StartedAt      *time.Time      `json:"started_at,omitempty"`
+	FinishedAt     *time.Time      `json:"finished_at,omitempty"`
+	SealedAt       *time.Time      `json:"sealed_at,omitempty"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
+}
+
+type Document struct {
+	ID             string    `json:"id"`
+	OrganizationID string    `json:"organization_id"`
+	ProjectID      string    `json:"project_id"`
+	Title          string    `json:"title"`
+	Content        string    `json:"content"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+type Artifact struct {
+	ID             string    `json:"id"`
+	OrganizationID string    `json:"organization_id"`
+	ProjectID      string    `json:"project_id"`
+	MissionRunID   string    `json:"mission_run_id"`
+	ExecutionID    string    `json:"execution_id"`
+	Name           string    `json:"name"`
+	ArtifactType   string    `json:"artifact_type"`
+	MIMEType       string    `json:"mime_type"`
+	StoragePath    string    `json:"storage_path"`
+	ContentSHA256  string    `json:"content_sha256"`
+	SizeBytes      int64     `json:"size_bytes"`
+	Version        int       `json:"version"`
+	Visibility     string    `json:"visibility"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+type MissionRepository interface {
+	CreateMissionBundle(ctx context.Context, tc tenancy.TenantContext, m Mission, run MissionRun, wi WorkItem, exe Execution) error
+	FindMission(ctx context.Context, tc tenancy.TenantContext, missionID string) (Mission, error)
+	ListMissions(ctx context.Context, tc tenancy.TenantContext, limit int) ([]Mission, error)
+	TransitionMissionStatus(ctx context.Context, tc tenancy.TenantContext, missionID string, from, to MissionStatus, updatedAt time.Time) error
+
+	FindRun(ctx context.Context, tc tenancy.TenantContext, runID string) (MissionRun, error)
+	TransitionRunStatus(ctx context.Context, tc tenancy.TenantContext, runID string, from, to RunStatus, errMsg string, ts time.Time) error
+
+	ListWorkItemsByRun(ctx context.Context, tc tenancy.TenantContext, runID string) ([]WorkItem, error)
+	TransitionWorkItemStatus(ctx context.Context, tc tenancy.TenantContext, workItemID string, from, to WorkItemStatus, updatedAt time.Time) error
+
+	FindExecution(ctx context.Context, tc tenancy.TenantContext, executionID string) (Execution, error)
+	ListExecutionsByRun(ctx context.Context, tc tenancy.TenantContext, runID string) ([]Execution, error)
+	MarkExecutionRunning(ctx context.Context, tc tenancy.TenantContext, executionID string, provider, modelName string, startedAt time.Time) error
+	SealExecution(ctx context.Context, tc tenancy.TenantContext, exe Execution, from ExecutionStatus) error
+}
+
+type DocumentRepository interface {
+	Create(ctx context.Context, tc tenancy.TenantContext, doc Document) error
+	FindByID(ctx context.Context, tc tenancy.TenantContext, docID string) (Document, error)
+	Search(ctx context.Context, tc tenancy.TenantContext, projectID, query string, limit int) ([]Document, error)
+}
+
+type ArtifactRepository interface {
+	Create(ctx context.Context, tc tenancy.TenantContext, art Artifact) error
+	ListByRun(ctx context.Context, tc tenancy.TenantContext, runID string) ([]Artifact, error)
+	FindByID(ctx context.Context, tc tenancy.TenantContext, artifactID string) (Artifact, error)
+}

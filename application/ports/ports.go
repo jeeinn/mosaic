@@ -3,6 +3,10 @@ package ports
 import (
 	"context"
 	"time"
+
+	"mosaic/domain/agent"
+	domrt "mosaic/domain/runtime"
+	"mosaic/domain/tenancy"
 )
 
 // TxManager abstracts database transaction boundaries so application services never import ORM types
@@ -32,4 +36,20 @@ type Clock interface {
 type PasswordHasher interface {
 	Make(ctx context.Context, plain string) (string, error)
 	Check(plain, hashed string) bool
+}
+
+// ModelProviderBuilder constructs a runtime ModelProvider from config and decrypted key.
+type ModelProviderBuilder interface {
+	Build(cfg *agent.ModelProviderConfig, apiKey string) (domrt.ModelProvider, error)
+}
+
+// ToolSetBuilder constructs the built-in tool set bound to the active run context.
+type ToolSetBuilder interface {
+	BuildForRun(workspaceID, projectID, missionRunID, executionID string) []domrt.Tool
+}
+
+// SingleAgentJobFactory constructs a concrete queue job payload for async execution
+// without coupling application/mission to the jobs/ package.
+type SingleAgentJobFactory interface {
+	NewSingleAgentJob(tc tenancy.TenantContext, missionRunID, executionID string) any
 }

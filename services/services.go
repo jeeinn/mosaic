@@ -8,13 +8,54 @@ import (
 
 	"mosaic/adapters/orm"
 	queueadapter "mosaic/adapters/queue"
+	appagt "mosaic/application/agent"
 	appgov "mosaic/application/governance"
 	appid "mosaic/application/identity"
+	appmsn "mosaic/application/mission"
 	"mosaic/application/ports"
 	"mosaic/application/system"
 	appten "mosaic/application/tenancy"
 	domgov "mosaic/domain/governance"
+	dommsn "mosaic/domain/mission"
+	domrt "mosaic/domain/runtime"
+	"mosaic/providers/llm"
+	"mosaic/providers/storage"
+	"mosaic/runtime/loop"
+	"mosaic/runtime/policy"
+	"mosaic/runtime/tools"
 )
+
+func init() {
+	queueadapter.RegisterRunnerResolver(func(ctx context.Context) queueadapter.SingleAgentRunner {
+		svc := From(ctx)
+		if svc == nil {
+			return nil
+		}
+		return svc.Mission
+	})
+}
+
+type builtinToolBuilder struct {
+	docs      dommsn.DocumentRepository
+	artifacts dommsn.ArtifactRepository
+	storage   domrt.ArtifactStorage
+}
+
+func (b builtinToolBuilder) BuildForRun(workspaceID, projectID, missionRunID, executionID string) []domrt.Tool {
+	return []domrt.Tool{
+		tools.ProjectDocumentsSearchTool{ProjectID: projectID, Docs: b.docs},
+		tools.ProjectDocumentsReadTool{Docs: b.docs},
+		tools.HTTPGetTool{},
+		tools.MarkdownArtifactCreateTool{
+			WorkspaceID:  workspaceID,
+			ProjectID:    projectID,
+			MissionRunID: missionRunID,
+			ExecutionID:  executionID,
+			Storage:      b.storage,
+			Artifacts:    b.artifacts,
+		},
+	}
+}
 
 // Services wires application services to concrete framework adapters.
 type Services struct {
@@ -23,10 +64,15 @@ type Services struct {
 	Jobs        ports.JobDispatcher
 	Workflows   ports.WorkflowEnginePort
 	Idempotency domgov.IdempotencyRepository
+	Storage     domrt.ArtifactStorage
+	MockLLM     *llm.MockProvider
+	Runtime     *loop.NativeRuntime
 	System      *system.Service
 	Governance  *appgov.Service
 	Identity    *appid.Service
 	Tenancy     *appten.Service
+	Agent       *appagt.Service
+	Mission     *appmsn.Service
 }
 
 func New(env *config.Env, app *laravel.App) Services {
@@ -39,6 +85,12 @@ func New(env *config.Env, app *laravel.App) Services {
 	eventRepo := orm.EventRepository{}
 	auditRepo := orm.AuditLogRepository{}
 	idemRepo := orm.IdempotencyRepository{}
+	providerRepo := orm.ModelProviderRepository{}
+	agentRepo := orm.AgentRepository{}
+	usageRepo := orm.UsageRepository{}
+	missionRepo := orm.MissionRepository{}
+	docRepo := orm.DocumentRepository{}
+	artifactRepo := orm.ArtifactRepository{}
 
 	masterKey := env.String("SECRET_MASTER_KEY", "")
 	if masterKey == "" {
@@ -49,20 +101,54 @@ func New(env *config.Env, app *laravel.App) Services {
 		panic(err)
 	}
 
+	artifactDir := env.String("ARTIFACT_STORAGE_DIR", "storage/artifacts")
+	localStore := storage.NewLocalStorage(artifactDir)
+	mockLLM := &llm.MockProvider{}
+	providerFactory := llm.Factory{MockFallback: mockLLM}
+	nativeRT := loop.NewNativeRuntime(policy.NewEngine())
+
+	jobDispatcher := queueadapter.JobDispatcher{}
+	wfEngine := queueadapter.WorkflowEngine{}
+
 	govSvc := appgov.NewService(tx, clock, cipher, secretRepo, eventRepo, auditRepo)
 	idSvc := appid.NewService(tx, clock, hasher, userRepo, tenancyRepo, govSvc)
 	tenSvc := appten.NewService(tx, clock, tenancyRepo, userRepo, govSvc)
+	agtSvc := appagt.NewService(tx, clock, providerRepo, agentRepo, secretRepo, usageRepo, govSvc)
+	msnSvc := appmsn.NewService(
+		tx,
+		clock,
+		jobDispatcher,
+		queueadapter.SingleAgentJobFactory{},
+		providerFactory,
+		builtinToolBuilder{docs: docRepo, artifacts: artifactRepo, storage: localStore},
+		nativeRT,
+		cipher,
+		tenancyRepo,
+		agentRepo,
+		providerRepo,
+		secretRepo,
+		usageRepo,
+		missionRepo,
+		docRepo,
+		artifactRepo,
+		govSvc,
+	)
 
 	return Services{
 		Tx:          tx,
 		Clock:       clock,
-		Jobs:        queueadapter.JobDispatcher{},
-		Workflows:   queueadapter.WorkflowEngine{},
+		Jobs:        jobDispatcher,
+		Workflows:   wfEngine,
 		Idempotency: idemRepo,
+		Storage:     localStore,
+		MockLLM:     mockLLM,
+		Runtime:     nativeRT,
 		System:      system.NewService(clock),
 		Governance:  govSvc,
 		Identity:    idSvc,
 		Tenancy:     tenSvc,
+		Agent:       agtSvc,
+		Mission:     msnSvc,
 	}
 }
 

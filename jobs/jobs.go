@@ -1,3 +1,7 @@
 package jobs
 
-var All = []any{}
+import queueadapter "mosaic/adapters/queue"
+
+var All = []any{
+	queueadapter.RunSingleAgentJob{},
+}
