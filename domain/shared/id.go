@@ -35,6 +35,8 @@ const (
 	PrefixQuota          = "qta"
 	PrefixEvent          = "evt"
 	PrefixAuditLog       = "aud"
+	PrefixRunSnapshot    = "snp"
+	PrefixEvidence       = "evd"
 	PrefixIntegrityCheck = "chk"
 	PrefixRequest        = "req"
 )

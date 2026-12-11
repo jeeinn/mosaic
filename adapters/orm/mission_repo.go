@@ -544,6 +544,23 @@ func (ArtifactRepository) ListByRun(ctx context.Context, tc tenancy.TenantContex
 	return out, nil
 }
 
+func (ArtifactRepository) ListByOrg(ctx context.Context, tc tenancy.TenantContext, limit int) ([]mission.Artifact, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	rows, err := db.Select[artifactRow](ctx,
+		`SELECT id, organization_id, project_id, mission_run_id, execution_id, name, artifact_type, mime_type, storage_path, content_sha256, size_bytes, version, visibility, created_at
+		 FROM artifacts WHERE organization_id = ? ORDER BY id DESC LIMIT ?`, tc.OrganizationID, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]mission.Artifact, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, r.toDomain())
+	}
+	return out, nil
+}
+
 func (ArtifactRepository) FindByID(ctx context.Context, tc tenancy.TenantContext, artifactID string) (mission.Artifact, error) {
 	row, err := db.SelectOne[artifactRow](ctx,
 		`SELECT id, organization_id, project_id, mission_run_id, execution_id, name, artifact_type, mime_type, storage_path, content_sha256, size_bytes, version, visibility, created_at

@@ -128,11 +128,28 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Post("/quick-ask", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).SubmitQuickAsk(r)
 			})
+			scoped.Post("/research/missions", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).SubmitResearchMission(r)
+			})
 			scoped.Get("/missions", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).ListMissions(r)
 			})
 			scoped.Get("/mission-runs/{run}", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).GetRunDetail(r)
+			})
+			scoped.Get("/mission-runs/{run}/integrity", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).VerifyRunIntegrity(r)
+			})
+
+			// M2.5: Artifacts (tenant-authenticated view & download + artifact_view telemetry)
+			scoped.Get("/artifacts", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).ListArtifacts(r)
+			})
+			scoped.Get("/artifacts/{artifact}", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).GetArtifactDetail(r)
+			})
+			scoped.Get("/artifacts/{artifact}/download", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).DownloadArtifact(r)
 			})
 		})
 	})

@@ -1,6 +1,8 @@
 package inertiaadapter
 
 import (
+	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 
@@ -264,4 +266,107 @@ func (h *MissionHandlers) SearchDocuments(r *web.Request) *web.Response {
 		return MapDomainError(r, err)
 	}
 	return OK(r, map[string]any{"items": docs})
+}
+
+type researchMissionReq struct {
+	Topic           string `json:"topic"`
+	ProjectID       string `json:"project_id"`
+	AgentID         string `json:"agent_id"`
+	ModelProviderID string `json:"model_provider_id"`
+}
+
+func (h *MissionHandlers) SubmitResearchMission(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[researchMissionReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	res, err := h.svc.SubmitResearchMission(r, tc, appmsn.ResearchMissionInput{
+		Topic:           req.Topic,
+		ProjectID:       req.ProjectID,
+		AgentID:         req.AgentID,
+		ModelProviderID: req.ModelProviderID,
+	})
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return jsonWithStatus(http.StatusAccepted, Envelope{
+		Code:      CodeOK,
+		Message:   "accepted",
+		Data:      res,
+		RequestID: tenancy.RequestIDFromContext(r),
+	})
+}
+
+func (h *MissionHandlers) VerifyRunIntegrity(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	runID := r.PathValue("run")
+	report, err := h.svc.VerifyRunIntegrity(r, tc, runID)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, report)
+}
+
+func (h *MissionHandlers) ListArtifacts(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	items, err := h.svc.ListArtifacts(r, tc, limit)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"items": items})
+}
+
+func (h *MissionHandlers) GetArtifactDetail(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	artID := r.PathValue("artifact")
+	detail, err := h.svc.GetArtifactDetail(r, tc, artID)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, detail)
+}
+
+func (h *MissionHandlers) DownloadArtifact(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	artID := r.PathValue("artifact")
+	art, rc, err := h.svc.OpenArtifactDownload(r, tc, artID)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	defer rc.Close()
+
+	data, err := io.ReadAll(io.LimitReader(rc, 10<<20))
+	if err != nil {
+		return Fail(r, http.StatusInternalServerError, CodeInternalError, "failed to read artifact", nil)
+	}
+	mime := art.MIMEType
+	if mime == "" {
+		mime = "application/octet-stream"
+	}
+	hdr := make(http.Header)
+	hdr.Set("Content-Type", mime)
+	hdr.Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, art.Name))
+	hdr.Set("X-Content-SHA256", art.ContentSHA256)
+	return &web.Response{
+		Status: http.StatusOK,
+		Header: hdr,
+		Body:   data,
+	}
 }

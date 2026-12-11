@@ -134,5 +134,6 @@ type DocumentRepository interface {
 type ArtifactRepository interface {
 	Create(ctx context.Context, tc tenancy.TenantContext, art Artifact) error
 	ListByRun(ctx context.Context, tc tenancy.TenantContext, runID string) ([]Artifact, error)
+	ListByOrg(ctx context.Context, tc tenancy.TenantContext, limit int) ([]Artifact, error)
 	FindByID(ctx context.Context, tc tenancy.TenantContext, artifactID string) (Artifact, error)
 }

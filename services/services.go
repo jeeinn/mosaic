@@ -91,6 +91,7 @@ func New(env *config.Env, app *laravel.App) Services {
 	missionRepo := orm.MissionRepository{}
 	docRepo := orm.DocumentRepository{}
 	artifactRepo := orm.ArtifactRepository{}
+	evidenceRepo := orm.EvidenceRepository{}
 
 	masterKey := env.String("SECRET_MASTER_KEY", "")
 	if masterKey == "" {
@@ -122,6 +123,7 @@ func New(env *config.Env, app *laravel.App) Services {
 		providerFactory,
 		builtinToolBuilder{docs: docRepo, artifacts: artifactRepo, storage: localStore},
 		nativeRT,
+		localStore,
 		cipher,
 		tenancyRepo,
 		agentRepo,
@@ -131,6 +133,7 @@ func New(env *config.Env, app *laravel.App) Services {
 		missionRepo,
 		docRepo,
 		artifactRepo,
+		evidenceRepo,
 		govSvc,
 	)
 

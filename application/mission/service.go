@@ -24,18 +24,28 @@ type QuickAskInput struct {
 	EntrySource     string // "quick_ask" | "scene_card"
 }
 
+type ResearchMissionInput struct {
+	Topic           string
+	ProjectID       string
+	AgentID         string
+	ModelProviderID string
+}
+
 type QuickAskResult struct {
-	Mission    dommsn.Mission    `json:"mission"`
-	MissionRun dommsn.MissionRun `json:"mission_run"`
-	Execution  dommsn.Execution  `json:"execution"`
+	Mission     dommsn.Mission     `json:"mission"`
+	MissionRun  dommsn.MissionRun  `json:"mission_run"`
+	Execution   dommsn.Execution   `json:"execution"`
+	RunSnapshot domgov.RunSnapshot `json:"run_snapshot"`
 }
 
 type RunDetail struct {
-	Mission    dommsn.Mission     `json:"mission"`
-	MissionRun dommsn.MissionRun  `json:"mission_run"`
-	WorkItems  []dommsn.WorkItem  `json:"work_items"`
-	Executions []dommsn.Execution `json:"executions"`
-	Artifacts  []dommsn.Artifact  `json:"artifacts"`
+	Mission    dommsn.Mission             `json:"mission"`
+	MissionRun dommsn.MissionRun          `json:"mission_run"`
+	Snapshot   *domgov.RunSnapshot        `json:"snapshot,omitempty"`
+	Integrity  *domgov.RunIntegrityReport `json:"integrity,omitempty"`
+	WorkItems  []dommsn.WorkItem          `json:"work_items"`
+	Executions []dommsn.Execution         `json:"executions"`
+	Artifacts  []dommsn.Artifact          `json:"artifacts"`
 }
 
 type Service struct {
@@ -46,6 +56,7 @@ type Service struct {
 	providerBuilder ports.ModelProviderBuilder
 	toolBuilder     ports.ToolSetBuilder
 	runtime         domrt.AgentRuntime
+	storage         domrt.ArtifactStorage
 	cipher          domgov.SecretCipher
 
 	tenancy   tenancy.TenancyRepository
@@ -56,6 +67,7 @@ type Service struct {
 	missions  dommsn.MissionRepository
 	docs      dommsn.DocumentRepository
 	artifacts dommsn.ArtifactRepository
+	evidence  domgov.EvidenceRepository
 	gov       *appgov.Service
 }
 
@@ -67,6 +79,7 @@ func NewService(
 	providerBuilder ports.ModelProviderBuilder,
 	toolBuilder ports.ToolSetBuilder,
 	rt domrt.AgentRuntime,
+	store domrt.ArtifactStorage,
 	cipher domgov.SecretCipher,
 	tenancyRepo tenancy.TenancyRepository,
 	agentRepo domagt.AgentRepository,
@@ -76,6 +89,7 @@ func NewService(
 	missionRepo dommsn.MissionRepository,
 	docRepo dommsn.DocumentRepository,
 	artifactRepo dommsn.ArtifactRepository,
+	evidenceRepo domgov.EvidenceRepository,
 	gov *appgov.Service,
 ) *Service {
 	return &Service{
@@ -86,6 +100,7 @@ func NewService(
 		providerBuilder: providerBuilder,
 		toolBuilder:     toolBuilder,
 		runtime:         rt,
+		storage:         store,
 		cipher:          cipher,
 		tenancy:         tenancyRepo,
 		agents:          agentRepo,
@@ -95,12 +110,29 @@ func NewService(
 		missions:        missionRepo,
 		docs:            docRepo,
 		artifacts:       artifactRepo,
+		evidence:        evidenceRepo,
 		gov:             gov,
 	}
 }
 
-// SubmitQuickAsk creates a solo single-agent Mission (team_id = NULL, NO mode field per DOMAIN-MODEL.md §4.1)
-// and dispatches async execution to the Queue Worker (ARCHITECTURE.md §9 request/execution isolation).
+// SubmitResearchMission launches the M2.5 single-agent Research vertical slice (PRD.md §5.1 & Demo A stage 1)
+// using the same solo Mission model (team_id = NULL, NO Mission.mode field).
+func (s *Service) SubmitResearchMission(ctx context.Context, tc tenancy.TenantContext, in ResearchMissionInput) (QuickAskResult, error) {
+	topic := strings.TrimSpace(in.Topic)
+	if topic == "" {
+		return QuickAskResult{}, fmt.Errorf("%w: research topic is required", shared.ErrInvalidArgument)
+	}
+	return s.SubmitQuickAsk(ctx, tc, QuickAskInput{
+		Prompt:          "[Research] " + topic,
+		ProjectID:       in.ProjectID,
+		AgentID:         in.AgentID,
+		ModelProviderID: in.ModelProviderID,
+		EntrySource:     "scene_card",
+	})
+}
+
+// SubmitQuickAsk creates a solo single-agent Mission (team_id = NULL, NO mode field per DOMAIN-MODEL.md §4.1),
+// freezes the RunSnapshot + genesis evidence_ledger node, records mission_submit telemetry, and dispatches async execution.
 func (s *Service) SubmitQuickAsk(ctx context.Context, tc tenancy.TenantContext, in QuickAskInput) (QuickAskResult, error) {
 	if !tc.Role.CanWriteResources() {
 		return QuickAskResult{}, shared.ErrForbidden
@@ -149,6 +181,10 @@ func (s *Service) SubmitQuickAsk(ctx context.Context, tc tenancy.TenantContext, 
 	if agt.CurrentVersionID == "" {
 		return QuickAskResult{}, fmt.Errorf("%w: agent has no active version", shared.ErrInvalidArgument)
 	}
+	agentVer, err := s.agents.FindVersionByID(ctx, tc, agt.CurrentVersionID)
+	if err != nil {
+		return QuickAskResult{}, err
+	}
 
 	var providerIDPtr *string
 	if pid := strings.TrimSpace(in.ModelProviderID); pid != "" {
@@ -159,7 +195,7 @@ func (s *Service) SubmitQuickAsk(ctx context.Context, tc tenancy.TenantContext, 
 	}
 
 	now := s.clock.NowUTC()
-	title := prompt
+	title := strings.TrimSpace(strings.TrimPrefix(prompt, "[Research]"))
 	if len([]rune(title)) > 60 {
 		title = string([]rune(title)[:60]) + "..."
 	}
@@ -174,7 +210,7 @@ func (s *Service) SubmitQuickAsk(ctx context.Context, tc tenancy.TenantContext, 
 		ID:              msnID,
 		OrganizationID:  tc.OrganizationID,
 		ProjectID:       projectID,
-		TeamID:          nil, // Quick Ask / single-agent: team_id = NULL, no mode field!
+		TeamID:          nil, // Quick Ask / single-agent Research: team_id = NULL, no mode field!
 		DefaultAgentID:  &defaultAgentID,
 		Title:           title,
 		Goal:            prompt,
@@ -190,7 +226,7 @@ func (s *Service) SubmitQuickAsk(ctx context.Context, tc tenancy.TenantContext, 
 		MissionID:       msnID,
 		Status:          dommsn.RunQueued,
 		Version:         1,
-		AgentVersionID:  agt.CurrentVersionID, // frozen AgentVersion snapshot!
+		AgentVersionID:  agt.CurrentVersionID,
 		ModelProviderID: providerIDPtr,
 		CreatedAt:       now,
 		UpdatedAt:       now,
@@ -227,6 +263,54 @@ func (s *Service) SubmitQuickAsk(ctx context.Context, tc tenancy.TenantContext, 
 		UpdatedAt:      now,
 	}
 
+	// Build frozen configuration snapshot + genesis evidence_ledger entry (DOMAIN-MODEL.md §6.1 & §6.2)
+	agentIDs := []string{agentVer.ID}
+	_, agentIDsJSON, _ := shared.PayloadHash(agentIDs)
+	planPayload := map[string]any{
+		"mission_id":         msnID,
+		"mission_run_id":     runID,
+		"project_id":         projectID,
+		"goal":               prompt,
+		"agent_version_id":   agentVer.ID,
+		"agent_version_hash": agentVer.PayloadHash,
+	}
+	_, planJSON, _ := shared.PayloadHash(planPayload)
+	configSnapPayload := map[string]any{
+		"workflow_version_id": "",
+		"team_version_id":     "",
+		"agent_version_ids":   agentIDs,
+		"plan_snapshot":       planPayload,
+	}
+	configSnapHash, configSnapCanonical, err := shared.PayloadHash(configSnapPayload)
+	if err != nil {
+		return QuickAskResult{}, err
+	}
+
+	snap := domgov.RunSnapshot{
+		ID:                  shared.NewID(shared.PrefixRunSnapshot),
+		OrganizationID:      tc.OrganizationID,
+		MissionRunID:        runID,
+		WorkflowVersionID:   "",
+		TeamVersionID:       "",
+		AgentVersionIDsJSON: string(agentIDsJSON),
+		PlanSnapshotJSON:    string(planJSON),
+		ConfigSnapshotHash:  configSnapHash,
+		CreatedAt:           now,
+	}
+	genesisEvidence := domgov.EvidenceEntry{
+		ID:             shared.NewID(shared.PrefixEvidence),
+		OrganizationID: tc.OrganizationID,
+		MissionRunID:   runID,
+		Seq:            0,
+		RecordType:     domgov.EvidenceConfigSnapshot,
+		RecordID:       snap.ID,
+		PayloadJSON:    string(configSnapCanonical),
+		PayloadHash:    configSnapHash,
+		PrevChainHash:  shared.GenesisPrevHash,
+		ChainHash:      shared.ChainHash(shared.GenesisPrevHash, configSnapHash),
+		CreatedAt:      now,
+	}
+
 	entrySource := strings.TrimSpace(in.EntrySource)
 	if entrySource == "" {
 		entrySource = "quick_ask"
@@ -234,6 +318,12 @@ func (s *Service) SubmitQuickAsk(ctx context.Context, tc tenancy.TenantContext, 
 
 	err = s.tx.WithinTx(ctx, func(txCtx context.Context) error {
 		if err := s.missions.CreateMissionBundle(txCtx, tc, msn, run, wi, exe); err != nil {
+			return err
+		}
+		if err := s.evidence.CreateRunSnapshot(txCtx, tc, snap); err != nil {
+			return err
+		}
+		if err := s.evidence.AppendEvidence(txCtx, tc, genesisEvidence); err != nil {
 			return err
 		}
 		_, err := s.gov.RecordEvent(txCtx, tc, "mission_submit", map[string]any{
@@ -247,15 +337,15 @@ func (s *Service) SubmitQuickAsk(ctx context.Context, tc tenancy.TenantContext, 
 		return QuickAskResult{}, err
 	}
 
-	// Dispatch async execution to Queue Worker (never run LLM loop on HTTP goroutine)
 	if _, err := s.jobs.Dispatch(ctx, s.jobFactory.NewSingleAgentJob(tc, run.ID, exe.ID)); err != nil {
 		return QuickAskResult{}, fmt.Errorf("dispatch single-agent execution: %w", err)
 	}
 
 	return QuickAskResult{
-		Mission:    msn,
-		MissionRun: run,
-		Execution:  exe,
+		Mission:     msn,
+		MissionRun:  run,
+		Execution:   exe,
+		RunSnapshot: snap,
 	}, nil
 }
 
@@ -278,7 +368,6 @@ func (s *Service) ExecuteSingleAgentRun(ctx context.Context, tc tenancy.TenantCo
 		return err
 	}
 
-	// Resolve ModelProvider (explicit -> org default -> mock fallback)
 	var providerCfg *domagt.ModelProviderConfig
 	var apiKey string
 	if run.ModelProviderID != nil && *run.ModelProviderID != "" {
@@ -317,7 +406,6 @@ func (s *Service) ExecuteSingleAgentRun(ctx context.Context, tc tenancy.TenantCo
 		modelName = "mock-mosaic-1"
 	}
 
-	// Transition Mission/Run/WorkItem/Execution -> running via explicit state machine + CAS!
 	now := s.clock.NowUTC()
 	if err := s.missions.TransitionMissionStatus(ctx, tc, msn.ID, dommsn.MissionReady, dommsn.MissionRunning, now); err != nil {
 		return err
@@ -386,7 +474,7 @@ func (s *Service) ExecuteSingleAgentRun(ctx context.Context, tc tenancy.TenantCo
 		}
 	}
 
-	payloadHash, _, _ := shared.PayloadHash(map[string]any{
+	exeEvidencePayload := map[string]any{
 		"execution_id":     exe.ID,
 		"agent_version_id": exe.AgentVersionID,
 		"model_provider":   execRes.ProviderName,
@@ -399,7 +487,8 @@ func (s *Service) ExecuteSingleAgentRun(ctx context.Context, tc tenancy.TenantCo
 		"cost_micro_usd":   execRes.CostMicroUSD,
 		"error_message":    errMsg,
 		"finished_at":      finishedAt.Format("2006-01-02T15:04:05.000Z"),
-	})
+	}
+	payloadHash, exeCanonical, _ := shared.PayloadHash(exeEvidencePayload)
 
 	sealed := dommsn.Execution{
 		ID:             exe.ID,
@@ -442,6 +531,34 @@ func (s *Service) ExecuteSingleAgentRun(ctx context.Context, tc tenancy.TenantCo
 				return err
 			}
 		}
+
+		// Append execution_sealed node to per-run SHA-256 evidence_ledger
+		if err := s.appendEvidenceNode(txCtx, tc, run.ID, domgov.EvidenceExecutionSealed, exe.ID, exeCanonical, payloadHash, finishedAt); err != nil {
+			return err
+		}
+
+		// Append artifact_created evidence node for each artifact produced in this run
+		arts, err := s.artifacts.ListByRun(txCtx, tc, run.ID)
+		if err != nil {
+			return err
+		}
+		for _, art := range arts {
+			artHash, artCanonical, err := shared.PayloadHash(map[string]any{
+				"artifact_id":    art.ID,
+				"execution_id":   art.ExecutionID,
+				"name":           art.Name,
+				"storage_path":   art.StoragePath,
+				"content_sha256": art.ContentSHA256,
+				"size_bytes":     art.SizeBytes,
+			})
+			if err != nil {
+				return err
+			}
+			if err := s.appendEvidenceNode(txCtx, tc, run.ID, domgov.EvidenceArtifactCreated, art.ID, artCanonical, artHash, finishedAt); err != nil {
+				return err
+			}
+		}
+
 		if err := s.missions.TransitionWorkItemStatus(txCtx, tc, exe.WorkItemID, dommsn.WorkItemRunning, wiStatus, finishedAt); err != nil {
 			return err
 		}
@@ -476,9 +593,19 @@ func (s *Service) GetRunDetail(ctx context.Context, tc tenancy.TenantContext, ru
 	if err != nil {
 		return RunDetail{}, err
 	}
+	var snapPtr *domgov.RunSnapshot
+	if snap, err := s.evidence.FindRunSnapshot(ctx, tc, runID); err == nil {
+		snapPtr = &snap
+	}
+	var reportPtr *domgov.RunIntegrityReport
+	if report, err := s.VerifyRunIntegrity(ctx, tc, runID); err == nil {
+		reportPtr = &report
+	}
 	return RunDetail{
 		Mission:    msn,
 		MissionRun: run,
+		Snapshot:   snapPtr,
+		Integrity:  reportPtr,
 		WorkItems:  wis,
 		Executions: exes,
 		Artifacts:  arts,
