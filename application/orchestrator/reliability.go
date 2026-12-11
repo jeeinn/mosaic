@@ -22,9 +22,10 @@ type RecoveryReport struct {
 	RecoveredWorkItems []string `json:"recovered_work_items"`
 }
 
-func (s *Service) WithReliabilityRepos(approvals dommsn.ApprovalRepository, leases dommsn.LeaseRepository) {
+func (s *Service) WithReliabilityRepos(approvals dommsn.ApprovalRepository, leases dommsn.LeaseRepository, tenancyRepo tenancy.TenancyRepository) {
 	s.approvals = approvals
 	s.leases = leases
+	s.tenancy = tenancyRepo
 }
 
 // RequestApproval creates a pending Human Gate Approval bound to RunSnapshot and pauses

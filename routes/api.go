@@ -131,6 +131,9 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Post("/research/missions", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).SubmitResearchMission(r)
 			})
+			scoped.Post("/research/team-missions", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).StartResearchTeamMission(r)
+			})
 			scoped.Get("/missions", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).ListMissions(r)
 			})

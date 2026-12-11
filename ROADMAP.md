@@ -181,6 +181,12 @@ V1.1 (Post)   │ Content 场景卡（AC-12b）+ Development 只读 Patch 场景
 - `Demo A` 与 `Demo C` 端到端录屏/自动化验证通过；
 - 无 P0/P1 安全或数据隔离缺陷。
 
+> **V1.0 交付验收记录（2026-12-11 · 全部通过）**：
+> - `scripts/archcheck`：`domain/` 与 `application/` 全部 16 个包 0 框架依赖违规；
+> - SQLite & PostgreSQL 17 双库全量回归：15/15 集成测试全绿（覆盖 `AC-01`~`AC-11`、`AC-12a`、`AC-13`、`AC-14`、`Demo A` 5-Agent + 人工审批、`Demo C` 租约崩溃恢复与副作用幂等）；
+> - 真实 SQLite → PostgreSQL 17 迁移演练（`scripts/migrate-sqlite-to-pg`）：32 张表、57 条完整 Demo A 业务与证据链记录 100% 迁移校验通过，切库后 PostgreSQL 实时重算 8 节点 SHA-256 证据链与 Artifact 文件哈希 `verified=true`；
+> - 前端 Vue 3 + TypeScript + Vite Plus：`vue-tsc --noEmit` 0 错误，`vp build` 通过。
+
 **V1.1 候选演进（不阻塞 V1.0，时间充裕可在 Week 12 做设计预研）**：
 - `AC-12b`：开放首页 **Content 场景卡** 与内容生产模板；
 - `AC-12c` & `Demo B`：开放首页 **Development 场景卡**（仅实现只读克隆 → 本地 Patch Artifact → 人工审批 → 用户自行推送，仍不做远端 PR / deploy key / 自动 rebase）；

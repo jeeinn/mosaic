@@ -198,3 +198,34 @@ func (h *OrchestratorHandlers) RecoverExpiredLeases(r *web.Request) *web.Respons
 	}
 	return OK(r, rep)
 }
+
+type startResearchTeamReq struct {
+	Topic           string `json:"topic"`
+	ProjectID       string `json:"project_id"`
+	ModelProviderID string `json:"model_provider_id"`
+}
+
+func (h *OrchestratorHandlers) StartResearchTeamMission(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[startResearchTeamReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	res, err := h.svc.StartDefaultResearchTeamMission(r, tc, orchestrator.StartResearchTeamMissionInput{
+		Topic:           req.Topic,
+		ProjectID:       req.ProjectID,
+		ModelProviderID: req.ModelProviderID,
+	})
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return jsonWithStatus(http.StatusAccepted, Envelope{
+		Code:      CodeOK,
+		Message:   "accepted",
+		Data:      res,
+		RequestID: tenancy.RequestIDFromContext(r),
+	})
+}

@@ -26,6 +26,7 @@ interface ArtifactSummary {
     artifact_type: string;
     content_sha256: string;
     size_bytes: number;
+    created_at?: string;
 }
 
 interface IntegrityReport {
@@ -37,8 +38,26 @@ interface IntegrityReport {
     issues: string[];
 }
 
+interface WorkItemDetail {
+    id: string;
+    stage_name?: string;
+    title: string;
+    status: string;
+    agent_version_id: string;
+}
+
+interface ApprovalDetail {
+    id: string;
+    stage_name: string;
+    status: string;
+    is_final_gate: boolean;
+    requested_reason: string;
+    decision_note?: string;
+}
+
 interface ExecutionDetail {
     id: string;
+    work_item_id: string;
     status: string;
     model_provider: string;
     model_name: string;
@@ -51,10 +70,35 @@ interface ExecutionDetail {
 
 interface RunDetail {
     mission: { id: string; title: string; status: string };
-    mission_run: { id: string; status: string; agent_version_id: string };
+    mission_run: {
+        id: string;
+        status: string;
+        agent_version_id?: string;
+        team_version_id?: string;
+        workflow_version_id?: string;
+    };
     integrity?: IntegrityReport;
+    work_items: WorkItemDetail[];
     executions: ExecutionDetail[];
     artifacts: ArtifactSummary[];
+    approvals?: ApprovalDetail[];
+}
+
+interface SecretSummary {
+    secret_id: string;
+    name: string;
+    provider_type: string;
+    masked_preview: string;
+    status: string;
+}
+
+interface IntegrityCheckSummary {
+    id: string;
+    status: string;
+    checked_runs: number;
+    verified_runs: number;
+    tampered_runs: number;
+    created_at: string;
 }
 
 const props = defineProps<{
@@ -62,21 +106,38 @@ const props = defineProps<{
     user?: UserSummary;
 }>();
 
+type TabKey = 'overview' | 'artifacts' | 'settings';
+const activeTab = ref<TabKey>('overview');
+
 const orgs = ref<Organization[]>([]);
 const prompt = ref('');
 const submitting = ref(false);
 const errorMsg = ref('');
 const activeRun = ref<RunDetail | null>(null);
 
-// V1.0 唯一场景卡：Research 状态
-const showResearchModal = ref(false);
+// V1.0 唯一场景卡：Research（支持单 Agent 快速模式 / 5-Agent 团队 + 人工审批 Demo A）
+const showResearchPanel = ref(false);
 const researchTopic = ref('');
+const researchTeamMode = ref(true);
 const researchSubmitting = ref(false);
 
-// Artifact 预览
+// 人工审批
+const approvalNote = ref('');
+const decidingApproval = ref(false);
+
+// 成果库 & 预览
+const allArtifacts = ref<ArtifactSummary[]>([]);
 const previewArtifact = ref<{ artifact: ArtifactSummary; content: string } | null>(null);
 
-async function loadOrgs() {
+// 设置（凭据白名单、巡检）
+const secrets = ref<SecretSummary[]>([]);
+const secretName = ref('');
+const secretProvider = ref('openai');
+const secretValue = ref('');
+const integrityRuns = ref<IntegrityCheckSummary[]>([]);
+const inspecting = ref(false);
+
+async function loadInitial() {
     if (!props.user) return;
     const res = await fetch('/api/v1/organizations');
     const json = (await res.json()) as { code: number; data?: { items: Organization[] } };
@@ -85,14 +146,38 @@ async function loadOrgs() {
     }
 }
 
+async function loadArtifacts() {
+    if (!props.user) return;
+    const res = await fetch('/api/v1/artifacts');
+    const json = (await res.json()) as { code: number; data?: { items: ArtifactSummary[] } };
+    if (json.code === 0 && json.data) {
+        allArtifacts.value = json.data.items;
+    }
+}
+
+async function loadSettings() {
+    if (!props.user) return;
+    const [secRes, chkRes] = await Promise.all([fetch('/api/v1/secrets'), fetch('/api/v1/integrity-checks')]);
+    const secJson = (await secRes.json()) as { code: number; data?: { items: SecretSummary[] } };
+    if (secJson.code === 0 && secJson.data) secrets.value = secJson.data.items;
+    const chkJson = (await chkRes.json()) as { code: number; data?: { items: IntegrityCheckSummary[] } };
+    if (chkJson.code === 0 && chkJson.data) integrityRuns.value = chkJson.data.items;
+}
+
+function switchTab(tab: TabKey) {
+    activeTab.value = tab;
+    if (tab === 'artifacts') void loadArtifacts();
+    if (tab === 'settings') void loadSettings();
+}
+
 async function pollRun(runID: string) {
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 45; i++) {
         const res = await fetch(`/api/v1/mission-runs/${runID}`);
         const json = (await res.json()) as { code: number; data?: RunDetail };
         if (json.code === 0 && json.data) {
             activeRun.value = json.data;
             const st = json.data.mission_run.status;
-            if (st === 'completed' || st === 'failed' || st === 'cancelled') {
+            if (st === 'completed' || st === 'failed' || st === 'cancelled' || st === 'waiting_approval') {
                 return;
             }
         }
@@ -128,9 +213,8 @@ async function submitQuickAsk() {
 }
 
 async function openResearchCard() {
-    showResearchModal.value = true;
+    showResearchPanel.value = true;
     if (props.user) {
-        // 埋点 1：scene_card_click 写入 events（非 audit_logs，PRD.md §7）
         void fetch('/api/v1/events', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -148,7 +232,8 @@ async function submitResearch() {
     previewArtifact.value = null;
     researchSubmitting.value = true;
     try {
-        const res = await fetch('/api/v1/research/missions', {
+        const endpoint = researchTeamMode.value ? '/api/v1/research/team-missions' : '/api/v1/research/missions';
+        const res = await fetch(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ topic: researchTopic.value }),
@@ -163,10 +248,31 @@ async function submitResearch() {
             return;
         }
         researchTopic.value = '';
-        showResearchModal.value = false;
+        showResearchPanel.value = false;
         await pollRun(json.data.mission_run.id);
     } finally {
         researchSubmitting.value = false;
+    }
+}
+
+async function decideApproval(approvalID: string, decision: 'approved' | 'rejected') {
+    if (!activeRun.value) return;
+    decidingApproval.value = true;
+    try {
+        const res = await fetch(`/api/v1/approvals/${approvalID}/decide`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ decision, note: approvalNote.value }),
+        });
+        const json = (await res.json()) as { code: number; message: string };
+        if (json.code !== 0) {
+            errorMsg.value = json.message || '审批提交失败';
+            return;
+        }
+        approvalNote.value = '';
+        await pollRun(activeRun.value.mission_run.id);
+    } finally {
+        decidingApproval.value = false;
     }
 }
 
@@ -181,24 +287,83 @@ async function openArtifact(artifactID: string) {
     }
 }
 
+async function createSecret() {
+    if (!secretName.value.trim() || !secretValue.value.trim()) return;
+    const res = await fetch('/api/v1/secrets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            name: secretName.value,
+            provider_type: secretProvider.value,
+            value: secretValue.value,
+        }),
+    });
+    const json = (await res.json()) as { code: number; message: string };
+    if (json.code === 0) {
+        secretName.value = '';
+        secretValue.value = '';
+        await loadSettings();
+    } else {
+        errorMsg.value = json.message;
+    }
+}
+
+async function triggerInspection() {
+    inspecting.value = true;
+    try {
+        await fetch('/api/v1/integrity-checks', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ batch_size: 25, sleep_ms: 50 }),
+        });
+        await loadSettings();
+    } finally {
+        inspecting.value = false;
+    }
+}
+
 async function logout() {
     await fetch('/api/v1/auth/logout', { method: 'POST' });
     window.location.href = '/login';
 }
 
 onMounted(() => {
-    void loadOrgs();
+    void loadInitial();
 });
 </script>
 
 <template>
-    <main class="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-6 py-10">
-        <header class="mb-6 flex items-center justify-between">
+    <main class="mx-auto flex min-h-screen max-w-4xl flex-col px-6 py-8">
+        <header class="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-4">
             <div class="flex items-center gap-3">
                 <h1 class="text-xl font-semibold tracking-tight text-zinc-900">{{ system.name }}</h1>
-                <span class="rounded-full bg-zinc-900 px-2.5 py-0.5 text-xs font-medium text-white">
-                    M2.5 · Research Slice
-                </span>
+                <span class="rounded-full bg-zinc-900 px-2.5 py-0.5 text-xs font-medium text-white">V1.0</span>
+                <nav v-if="user" class="ml-3 flex items-center gap-1 text-xs">
+                    <button
+                        type="button"
+                        :class="activeTab === 'overview' ? 'bg-zinc-900 text-white' : 'text-zinc-600 hover:bg-zinc-100'"
+                        class="rounded-md px-2.5 py-1 font-medium"
+                        @click="switchTab('overview')"
+                    >
+                        工作台
+                    </button>
+                    <button
+                        type="button"
+                        :class="activeTab === 'artifacts' ? 'bg-zinc-900 text-white' : 'text-zinc-600 hover:bg-zinc-100'"
+                        class="rounded-md px-2.5 py-1 font-medium"
+                        @click="switchTab('artifacts')"
+                    >
+                        成果库
+                    </button>
+                    <button
+                        type="button"
+                        :class="activeTab === 'settings' ? 'bg-zinc-900 text-white' : 'text-zinc-600 hover:bg-zinc-100'"
+                        class="rounded-md px-2.5 py-1 font-medium"
+                        @click="switchTab('settings')"
+                    >
+                        设置与巡检
+                    </button>
+                </nav>
             </div>
             <div class="flex items-center gap-3 text-xs">
                 <template v-if="user">
@@ -215,181 +380,339 @@ onMounted(() => {
             </div>
         </header>
 
-        <!-- 1. 首页默认态：Quick Ask 零门槛输入框（零卡，PRD.md §4.1） -->
-        <section class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
-            <h2 class="text-sm font-medium text-zinc-900">快速提问（Quick Ask）</h2>
-            <p class="mt-1 text-xs text-zinc-500">
-                零前置配置直连内置默认 Agent（单 Agent NativeRuntime + 策略校验 + 不可变双快照）。
-            </p>
+        <!-- TAB 1: 工作台（Quick Ask + V1.0 Research 单卡 + 执行详情与审批） -->
+        <template v-if="activeTab === 'overview'">
+            <section class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+                <h2 class="text-sm font-medium text-zinc-900">快速提问（Quick Ask）</h2>
+                <p class="mt-1 text-xs text-zinc-500">
+                    零前置配置直连内置默认 Agent（单 Agent NativeRuntime + 策略校验 + 不可变双快照）。
+                </p>
 
-            <form v-if="user" class="mt-4 space-y-3" @submit.prevent="submitQuickAsk">
-                <textarea
-                    v-model="prompt"
-                    rows="3"
-                    placeholder="输入你想快速解决的问题或指令..."
-                    class="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-900 focus:outline-none"
-                />
-                <div class="flex items-center justify-between">
-                    <span v-if="errorMsg" class="text-xs text-red-600">{{ errorMsg }}</span>
-                    <span v-else class="font-mono text-xs text-zinc-400">Request: {{ system.request_id }}</span>
-                    <button
-                        type="submit"
-                        :disabled="submitting || !prompt.trim()"
-                        class="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
-                    >
-                        {{ submitting ? '执行中...' : '立即执行' }}
-                    </button>
-                </div>
-            </form>
-
-            <div v-else class="mt-4 rounded-lg bg-zinc-50 p-4 text-xs text-zinc-600">
-                请先 <a href="/register" class="font-medium text-zinc-900 underline">注册</a> 或
-                <a href="/login" class="font-medium text-zinc-900 underline">登录</a>，系统将自动置备默认工作空间与 Agent，0 配置直接开始。
-            </div>
-        </section>
-
-        <!-- 2. V1.0 唯一场景入口卡：Research（PRD.md §4.2） -->
-        <section v-if="user" class="mt-5">
-            <div class="mb-2 flex items-center justify-between">
-                <h2 class="text-xs font-medium tracking-wide text-zinc-500 uppercase">V1.0 场景入口</h2>
-                <span class="text-[11px] text-zinc-400">0 前置配置 · ≤3 步产出首份可验证 Markdown 报告</span>
-            </div>
-
-            <div class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
-                <div class="flex items-start justify-between gap-4">
-                    <div>
-                        <span class="inline-block rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
-                            Research · 深度调研
-                        </span>
-                        <h3 class="mt-2 text-base font-semibold text-zinc-900">研究与技术选型调研</h3>
-                        <p class="mt-1 text-xs leading-relaxed text-zinc-600">
-                            输入任意调研主题，自动生成结构化 Markdown 报告 Artifact，并附带配置+执行双快照与 SHA-256 防篡改证据链。
-                        </p>
-                    </div>
-                    <button
-                        type="button"
-                        class="shrink-0 rounded-md border border-zinc-900 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800"
-                        @click="openResearchCard"
-                    >
-                        发起调研
-                    </button>
-                </div>
-
-                <!-- 展开的 Research 表单（第 2 步） -->
-                <form v-if="showResearchModal" class="mt-4 border-t border-zinc-100 pt-4" @submit.prevent="submitResearch">
-                    <label class="block text-xs font-medium text-zinc-700">调研主题</label>
-                    <input
-                        v-model="researchTopic"
-                        type="text"
-                        required
-                        placeholder="例如：调研目前主流的开源 AI Agent 记忆系统，比较架构、特点与适用场景"
-                        class="mt-1.5 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-900 focus:outline-none"
+                <form v-if="user" class="mt-4 space-y-3" @submit.prevent="submitQuickAsk">
+                    <textarea
+                        v-model="prompt"
+                        rows="3"
+                        placeholder="输入你想快速解决的问题或指令..."
+                        class="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-900 focus:outline-none"
                     />
-                    <div class="mt-3 flex justify-end gap-2">
-                        <button
-                            type="button"
-                            class="rounded-md border border-zinc-300 px-3 py-1.5 text-xs text-zinc-600 hover:bg-zinc-50"
-                            @click="showResearchModal = false"
-                        >
-                            取消
-                        </button>
+                    <div class="flex items-center justify-between">
+                        <span v-if="errorMsg" class="text-xs text-red-600">{{ errorMsg }}</span>
+                        <span v-else class="font-mono text-xs text-zinc-400">Request: {{ system.request_id }}</span>
                         <button
                             type="submit"
-                            :disabled="researchSubmitting || !researchTopic.trim()"
-                            class="rounded-md bg-emerald-700 px-4 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+                            :disabled="submitting || !prompt.trim()"
+                            class="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
                         >
-                            {{ researchSubmitting ? '生成报告中...' : '生成调研报告' }}
+                            {{ submitting ? '执行中...' : '立即执行' }}
                         </button>
                     </div>
                 </form>
+
+                <div v-else class="mt-4 rounded-lg bg-zinc-50 p-4 text-xs text-zinc-600">
+                    请先 <a href="/register" class="font-medium text-zinc-900 underline">注册</a> 或
+                    <a href="/login" class="font-medium text-zinc-900 underline">登录</a>，系统将自动置备默认工作空间与 Agent，0 配置直接开始。
+                </div>
+            </section>
+
+            <!-- V1.0 唯一场景入口卡：Research -->
+            <section v-if="user" class="mt-5">
+                <div class="mb-2 flex items-center justify-between">
+                    <h2 class="text-xs font-medium tracking-wide text-zinc-500 uppercase">V1.0 场景入口</h2>
+                    <span class="text-[11px] text-zinc-400">0 前置配置 · 支持单 Agent 快速切片与 5-Agent 团队审批协作</span>
+                </div>
+
+                <div class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
+                    <div class="flex items-start justify-between gap-4">
+                        <div>
+                            <span class="inline-block rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                                Research · 深度调研
+                            </span>
+                            <h3 class="mt-2 text-base font-semibold text-zinc-900">研究与技术选型调研</h3>
+                            <p class="mt-1 text-xs leading-relaxed text-zinc-600">
+                                由 Planner → Researcher → Analyst → Writer → Reviewer 协作交付结构化 Markdown 报告，支持 Human Approval 人工审批与 SHA-256 证据链校验。
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            class="shrink-0 rounded-md bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800"
+                            @click="openResearchCard"
+                        >
+                            发起调研
+                        </button>
+                    </div>
+
+                    <form v-if="showResearchPanel" class="mt-4 border-t border-zinc-100 pt-4" @submit.prevent="submitResearch">
+                        <div class="mb-3 flex items-center gap-4 text-xs">
+                            <label class="flex cursor-pointer items-center gap-1.5">
+                                <input v-model="researchTeamMode" type="radio" :value="true" />
+                                <span class="font-medium text-zinc-800">5-Agent 协作团队 + 人工审批（Demo A 完整版）</span>
+                            </label>
+                            <label class="flex cursor-pointer items-center gap-1.5">
+                                <input v-model="researchTeamMode" type="radio" :value="false" />
+                                <span class="text-zinc-600">单 Agent 快速直出</span>
+                            </label>
+                        </div>
+                        <label class="block text-xs font-medium text-zinc-700">调研主题</label>
+                        <input
+                            v-model="researchTopic"
+                            type="text"
+                            required
+                            placeholder="例如：调研目前主流的开源 AI Agent 记忆系统，比较架构、特点与适用场景"
+                            class="mt-1.5 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-900 focus:outline-none"
+                        />
+                        <div class="mt-3 flex justify-end gap-2">
+                            <button
+                                type="button"
+                                class="rounded-md border border-zinc-300 px-3 py-1.5 text-xs text-zinc-600 hover:bg-zinc-50"
+                                @click="showResearchPanel = false"
+                            >
+                                取消
+                            </button>
+                            <button
+                                type="submit"
+                                :disabled="researchSubmitting || !researchTopic.trim()"
+                                class="rounded-md bg-emerald-700 px-4 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+                            >
+                                {{ researchSubmitting ? '执行中...' : '启动调研 Mission' }}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </section>
+
+            <!-- Mission 执行详情、DAG 进度、人工审批与 Artifact -->
+            <section v-if="activeRun" class="mt-6 rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h3 class="text-sm font-semibold text-zinc-900">{{ activeRun.mission.title }}</h3>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span
+                            v-if="activeRun.integrity"
+                            :class="
+                                activeRun.integrity.verified
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : 'bg-red-50 text-red-700 border-red-200'
+                            "
+                            class="rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+                        >
+                            {{
+                                activeRun.integrity.verified
+                                    ? `✓ SHA-256 证据链校验通过 (${activeRun.integrity.checked_entries} 节点)`
+                                    : '✕ 完整性校验异常'
+                            }}
+                        </span>
+                        <span
+                            :class="
+                                activeRun.mission_run.status === 'waiting_approval'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-zinc-100 text-zinc-700'
+                            "
+                            class="rounded px-2 py-0.5 font-mono text-xs"
+                        >
+                            {{ activeRun.mission_run.status }}
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Human Approval 审批卡 -->
+                <div
+                    v-for="apr in (activeRun.approvals || []).filter((a) => a.status === 'pending')"
+                    :key="apr.id"
+                    class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4"
+                >
+                    <p class="text-xs font-semibold text-amber-900">等待人工审批（Human Gate · {{ apr.stage_name }}）</p>
+                    <p class="mt-1 text-xs text-amber-800">{{ apr.requested_reason }}</p>
+                    <input
+                        v-model="approvalNote"
+                        type="text"
+                        placeholder="审批备注（可选）"
+                        class="mt-2.5 w-full rounded border border-amber-300 bg-white px-3 py-1.5 text-xs"
+                    />
+                    <div class="mt-3 flex gap-2">
+                        <button
+                            type="button"
+                            :disabled="decidingApproval"
+                            class="rounded bg-emerald-700 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+                            @click="decideApproval(apr.id, 'approved')"
+                        >
+                            批准并完成交付
+                        </button>
+                        <button
+                            type="button"
+                            :disabled="decidingApproval"
+                            class="rounded border border-red-300 bg-white px-3.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                            @click="decideApproval(apr.id, 'rejected')"
+                        >
+                            驳回
+                        </button>
+                    </div>
+                </div>
+
+                <!-- DAG WorkItem 列表 -->
+                <div v-if="activeRun.work_items && activeRun.work_items.length > 1" class="mt-4">
+                    <p class="text-xs font-medium text-zinc-600">协作阶段（{{ activeRun.work_items.length }} 步 DAG）</p>
+                    <div class="mt-2 flex flex-wrap gap-2">
+                        <span
+                            v-for="wi in activeRun.work_items"
+                            :key="wi.id"
+                            class="rounded border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] text-zinc-700"
+                        >
+                            <span class="font-medium">{{ wi.stage_name || wi.title }}</span>
+                            <span class="ml-1.5 font-mono text-emerald-700">{{ wi.status }}</span>
+                        </span>
+                    </div>
+                </div>
+
+                <!-- 最新执行输出 -->
+                <div v-if="activeRun.executions.length > 0" class="mt-4 space-y-3">
+                    <pre class="overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-zinc-50 p-4 text-xs leading-relaxed text-zinc-800">{{
+                        activeRun.executions[activeRun.executions.length - 1].output_text ||
+                        activeRun.executions[activeRun.executions.length - 1].error_message ||
+                        '等待 Worker 调度...'
+                    }}</pre>
+                    <div class="flex flex-wrap gap-4 font-mono text-[11px] text-zinc-500">
+                        <span v-if="activeRun.mission_run.team_version_id">TeamVer: {{ activeRun.mission_run.team_version_id }}</span>
+                        <span v-if="activeRun.mission_run.workflow_version_id">WorkflowVer: {{ activeRun.mission_run.workflow_version_id }}</span>
+                        <span>Executions: {{ activeRun.executions.length }}</span>
+                        <span v-if="activeRun.integrity?.head_chain_hash">
+                            ChainHead: {{ activeRun.integrity.head_chain_hash.slice(0, 16) }}…
+                        </span>
+                    </div>
+                </div>
+
+                <!-- 交付 Artifact 列表 -->
+                <div v-if="activeRun.artifacts && activeRun.artifacts.length > 0" class="mt-5 border-t border-zinc-100 pt-4">
+                    <p class="text-xs font-medium text-zinc-700">交付成果（Artifacts）</p>
+                    <ul class="mt-2 space-y-2">
+                        <li
+                            v-for="art in activeRun.artifacts"
+                            :key="art.id"
+                            class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs"
+                        >
+                            <div>
+                                <span class="font-medium text-zinc-900">{{ art.name }}</span>
+                                <span class="ml-2 font-mono text-[11px] text-zinc-500">
+                                    SHA256: {{ art.content_sha256.slice(0, 16) }}… · {{ art.size_bytes }} B
+                                </span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    class="rounded border border-zinc-300 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100"
+                                    @click="openArtifact(art.id)"
+                                >
+                                    预览报告
+                                </button>
+                                <a
+                                    :href="`/api/v1/artifacts/${art.id}/download`"
+                                    class="rounded bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-zinc-800"
+                                >
+                                    下载 .md
+                                </a>
+                            </div>
+                        </li>
+                    </ul>
+                </div>
+
+                <div v-if="previewArtifact" class="mt-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4">
+                    <div class="mb-2 flex items-center justify-between">
+                        <span class="text-xs font-semibold text-zinc-800">{{ previewArtifact.artifact.name }}</span>
+                        <button type="button" class="text-xs text-zinc-500 underline" @click="previewArtifact = null">
+                            关闭预览
+                        </button>
+                    </div>
+                    <pre class="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-zinc-800">{{
+                        previewArtifact.content
+                    }}</pre>
+                </div>
+            </section>
+        </template>
+
+        <!-- TAB 2: 成果库 -->
+        <section v-if="activeTab === 'artifacts'" class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+            <h2 class="text-sm font-semibold text-zinc-900">组织成果库（Artifacts）</h2>
+            <p class="mt-1 text-xs text-zinc-500">所有交付产物均受租户权限隔离并附带内容 SHA-256 校验。</p>
+            <ul v-if="allArtifacts.length > 0" class="mt-4 space-y-2">
+                <li
+                    v-for="art in allArtifacts"
+                    :key="art.id"
+                    class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs"
+                >
+                    <div>
+                        <span class="font-medium text-zinc-900">{{ art.name }}</span>
+                        <span class="ml-2 font-mono text-[11px] text-zinc-500">{{ art.content_sha256.slice(0, 16) }}…</span>
+                    </div>
+                    <div class="flex gap-2">
+                        <button
+                            type="button"
+                            class="rounded border border-zinc-300 bg-white px-2.5 py-1 text-xs"
+                            @click="openArtifact(art.id)"
+                        >
+                            预览
+                        </button>
+                        <a
+                            :href="`/api/v1/artifacts/${art.id}/download`"
+                            class="rounded bg-zinc-900 px-2.5 py-1 text-xs text-white"
+                        >
+                            下载
+                        </a>
+                    </div>
+                </li>
+            </ul>
+            <p v-else class="mt-4 text-xs text-zinc-400">暂无 Artifact，请先在工作台发起一次调研。</p>
+
+            <div v-if="previewArtifact" class="mt-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4">
+                <div class="mb-2 flex items-center justify-between">
+                    <span class="text-xs font-semibold text-zinc-800">{{ previewArtifact.artifact.name }}</span>
+                    <button type="button" class="text-xs text-zinc-500 underline" @click="previewArtifact = null">关闭</button>
+                </div>
+                <pre class="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-zinc-800">{{
+                    previewArtifact.content
+                }}</pre>
             </div>
         </section>
 
-        <!-- 3. Mission 执行结果、完整性校验徽章与 Artifact 查看/下载（第 3 步） -->
-        <section v-if="activeRun" class="mt-6 rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <h3 class="text-sm font-semibold text-zinc-900">{{ activeRun.mission.title }}</h3>
-                <div class="flex items-center gap-2">
-                    <span
-                        v-if="activeRun.integrity"
-                        :class="
-                            activeRun.integrity.verified
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-red-50 text-red-700 border-red-200'
-                        "
-                        class="rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
-                    >
-                        {{
-                            activeRun.integrity.verified
-                                ? `✓ SHA-256 证据链校验通过 (${activeRun.integrity.checked_entries} 节点)`
-                                : '✕ 完整性校验异常'
-                        }}
-                    </span>
-                    <span class="rounded bg-zinc-100 px-2 py-0.5 font-mono text-xs text-zinc-700">
-                        {{ activeRun.mission_run.status }}
-                    </span>
-                </div>
-            </div>
-
-            <div v-for="exe in activeRun.executions" :key="exe.id" class="mt-4 space-y-3">
-                <pre class="overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-zinc-50 p-4 text-xs leading-relaxed text-zinc-800">{{
-                    exe.output_text || exe.error_message || '等待 Worker 调度...'
-                }}</pre>
-                <div class="flex flex-wrap gap-4 font-mono text-[11px] text-zinc-500">
-                    <span>AgentVer: {{ activeRun.mission_run.agent_version_id }}</span>
-                    <span>Model: {{ exe.model_provider }}/{{ exe.model_name }}</span>
-                    <span>Tokens: {{ exe.input_tokens }} in / {{ exe.output_tokens }} out</span>
-                    <span v-if="activeRun.integrity?.head_chain_hash">
-                        ChainHead: {{ activeRun.integrity.head_chain_hash.slice(0, 16) }}…
-                    </span>
-                </div>
-            </div>
-
-            <!-- 交付 Artifact 列表 -->
-            <div v-if="activeRun.artifacts && activeRun.artifacts.length > 0" class="mt-5 border-t border-zinc-100 pt-4">
-                <p class="text-xs font-medium text-zinc-700">交付成果（Artifacts）</p>
-                <ul class="mt-2 space-y-2">
-                    <li
-                        v-for="art in activeRun.artifacts"
-                        :key="art.id"
-                        class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs"
-                    >
-                        <div>
-                            <span class="font-medium text-zinc-900">{{ art.name }}</span>
-                            <span class="ml-2 font-mono text-[11px] text-zinc-500">
-                                SHA256: {{ art.content_sha256.slice(0, 16) }}… · {{ art.size_bytes }} B
-                            </span>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <button
-                                type="button"
-                                class="rounded border border-zinc-300 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100"
-                                @click="openArtifact(art.id)"
-                            >
-                                预览报告
-                            </button>
-                            <a
-                                :href="`/api/v1/artifacts/${art.id}/download`"
-                                class="rounded bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-zinc-800"
-                            >
-                                下载 .md
-                            </a>
-                        </div>
+        <!-- TAB 3: 设置与完整性巡检 -->
+        <section v-if="activeTab === 'settings'" class="space-y-5">
+            <div class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+                <h2 class="text-sm font-semibold text-zinc-900">模型凭据（Secret 白名单脱敏）</h2>
+                <form class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-4" @submit.prevent="createSecret">
+                    <input v-model="secretName" placeholder="名称（如 openai-main）" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                    <select v-model="secretProvider" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                        <option value="openai">OpenAI 兼容</option>
+                        <option value="anthropic">Anthropic</option>
+                    </select>
+                    <input v-model="secretValue" type="password" placeholder="API Key（加密存储）" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white">加密保存</button>
+                </form>
+                <ul v-if="secrets.length > 0" class="mt-3 space-y-1.5 text-xs">
+                    <li v-for="sec in secrets" :key="sec.secret_id" class="flex items-center justify-between rounded bg-zinc-50 px-3 py-2">
+                        <span>{{ sec.name }} ({{ sec.provider_type }})</span>
+                        <span class="font-mono text-zinc-500">{{ sec.masked_preview }} · {{ sec.status }}</span>
                     </li>
                 </ul>
             </div>
 
-            <!-- Artifact 内容预览 -->
-            <div v-if="previewArtifact" class="mt-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4">
-                <div class="mb-2 flex items-center justify-between">
-                    <span class="text-xs font-semibold text-zinc-800">{{ previewArtifact.artifact.name }}</span>
-                    <button type="button" class="text-xs text-zinc-500 underline" @click="previewArtifact = null">
-                        关闭预览
+            <div class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-sm font-semibold text-zinc-900">只读完整性巡检（SHA-256 证据链）</h2>
+                        <p class="mt-0.5 text-xs text-zinc-500">限流批处理扫描组织内全部 MissionRun 与磁盘 Artifact 哈希一致性。</p>
+                    </div>
+                    <button
+                        type="button"
+                        :disabled="inspecting"
+                        class="rounded bg-emerald-700 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+                        @click="triggerInspection"
+                    >
+                        {{ inspecting ? '巡检中...' : '立即执行巡检' }}
                     </button>
                 </div>
-                <pre class="max-h-96 overflow-auto whitespace-pre-wrap text-xs leading-relaxed text-zinc-800">{{
-                    previewArtifact.content
-                }}</pre>
+                <ul v-if="integrityRuns.length > 0" class="mt-3 space-y-1.5 text-xs">
+                    <li v-for="chk in integrityRuns" :key="chk.id" class="flex items-center justify-between rounded bg-zinc-50 px-3 py-2 font-mono">
+                        <span>{{ chk.status }} · 已查 {{ chk.checked_runs }} / 通过 {{ chk.verified_runs }} / 篡改 {{ chk.tampered_runs }}</span>
+                        <span class="text-zinc-400">{{ chk.id }}</span>
+                    </li>
+                </ul>
             </div>
         </section>
     </main>

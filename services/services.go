@@ -162,6 +162,7 @@ func New(env *config.Env, app *laravel.App) Services {
 		evidenceRepo,
 		govSvc,
 	)
+	msnSvc.WithApprovals(approvalRepo)
 	orchSvc := orchestrator.NewService(
 		tx,
 		clock,
@@ -182,7 +183,7 @@ func New(env *config.Env, app *laravel.App) Services {
 		evidenceRepo,
 		govSvc,
 	)
-	orchSvc.WithReliabilityRepos(approvalRepo, leaseRepo)
+	orchSvc.WithReliabilityRepos(approvalRepo, leaseRepo, tenancyRepo)
 
 	return Services{
 		Tx:           tx,

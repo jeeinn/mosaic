@@ -71,6 +71,7 @@ type Service struct {
 
 	teams       domtm.TeamRepository
 	wfTemplates domwf.WorkflowRepository
+	tenancy     tenancy.TenancyRepository
 	agents      domagt.AgentRepository
 	providers   domagt.ModelProviderRepository
 	secrets     domgov.SecretRepository

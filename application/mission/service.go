@@ -46,6 +46,7 @@ type RunDetail struct {
 	WorkItems  []dommsn.WorkItem          `json:"work_items"`
 	Executions []dommsn.Execution         `json:"executions"`
 	Artifacts  []dommsn.Artifact          `json:"artifacts"`
+	Approvals  []dommsn.Approval          `json:"approvals,omitempty"`
 }
 
 type Service struct {
@@ -68,7 +69,12 @@ type Service struct {
 	docs      dommsn.DocumentRepository
 	artifacts dommsn.ArtifactRepository
 	evidence  domgov.EvidenceRepository
+	approvals dommsn.ApprovalRepository
 	gov       *appgov.Service
+}
+
+func (s *Service) WithApprovals(approvals dommsn.ApprovalRepository) {
+	s.approvals = approvals
 }
 
 func NewService(
@@ -604,6 +610,10 @@ func (s *Service) GetRunDetail(ctx context.Context, tc tenancy.TenantContext, ru
 	if report, err := s.VerifyRunIntegrity(ctx, tc, runID); err == nil {
 		reportPtr = &report
 	}
+	var aprs []dommsn.Approval
+	if s.approvals != nil {
+		aprs, _ = s.approvals.ListByRun(ctx, tc, runID)
+	}
 	return RunDetail{
 		Mission:    msn,
 		MissionRun: run,
@@ -612,6 +622,7 @@ func (s *Service) GetRunDetail(ctx context.Context, tc tenancy.TenantContext, ru
 		WorkItems:  wis,
 		Executions: exes,
 		Artifacts:  arts,
+		Approvals:  aprs,
 	}, nil
 }
 
