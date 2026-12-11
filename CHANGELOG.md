@@ -44,5 +44,5 @@ Initial public milestone release delivering the complete Mosaic MVP (`V1.0`, M0â
   - Four Provider boundaries (`ModelProvider`, `ToolProvider`, `VCSProvider`, `ExecutionHarness`).
   - Project knowledge documents management & tenant-scoped search, `project.file.read` sandbox tool, and read-only catalog views for members, quotas, audits, Agents, Teams, Workflows, and 4 snapshot hashes.
 
-[Unreleased]: https://github.com/mosaic/mosaic/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/mosaic/mosaic/releases/tag/v0.1.0
+[Unreleased]: https://github.com/jeeinn/mosaic/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/jeeinn/mosaic/releases/tag/v0.1.0
