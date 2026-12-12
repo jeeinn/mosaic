@@ -193,7 +193,8 @@ Organization (org_)
 | `running` | `waiting_approval`, `paused`, `completed`, `failed`, `cancelled` | 正常执行推进 |
 | `waiting_approval` | `running`, **`completed`**, `failed`, `cancelled` | 与 `Mission` 保持一致，显式支持末节点审批直达 `completed` |
 | `paused` | `running`, `cancelled` | 暂停恢复或取消 |
-| `completed` / `failed` / `cancelled` | *（终态，无出边）* | 每次重跑新建一条 `MissionRun`，不复用终态 Run |
+| `failed` | `running` | **人工受控 WorkItem 重试（V1.3-T4）**：仅经显式 API 拉回 `running` 以重试失败节点；整单重开仍应新建 `MissionRun` |
+| `completed` / `cancelled` | *（终态，无出边）* | 禁止任何迁移 |
 
 ### 5.4 `WorkItem` 状态迁移矩阵
 
@@ -203,7 +204,8 @@ Organization (org_)
 | `ready` | `running`, `blocked`, `cancelled` | Orchestrator 签发 Execution Lease 后入 `running` |
 | `running` | `succeeded`, `failed`, `ready`, `cancelled` | 可重试失败且未耗尽配额时经策略回退 `ready` 安排下一次 `Execution`；耗尽则入 `failed` |
 | `blocked` | `ready`, `cancelled` | 上游修复/重试成功后可解除阻塞 |
-| `succeeded` / `failed` / `cancelled` | *（终态，无出边）* | 禁止复用终态节点 |
+| `failed` | `ready` | **人工受控重试（V1.3-T4）**：仅允许经显式 API 回到 `ready` 并创建**新** `Execution`；禁止改写已 seal 的历史 Execution |
+| `succeeded` / `cancelled` | *（终态，无出边）* | 禁止复用终态节点 |
 
 ### 5.5 `Execution` 状态迁移矩阵
 

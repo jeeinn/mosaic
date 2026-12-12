@@ -107,6 +107,10 @@ var runTransitions = map[RunStatus]map[RunStatus]bool{
 		RunRunning:   true,
 		RunCancelled: true,
 	},
+	// Controlled WorkItem retry after run failure (V1.3-T4); whole-mission relaunch still creates a new MissionRun.
+	RunFailed: {
+		RunRunning: true,
+	},
 }
 
 func CanTransitionRun(from, to RunStatus) bool {
@@ -154,6 +158,10 @@ var workItemTransitions = map[WorkItemStatus]map[WorkItemStatus]bool{
 	WorkItemBlocked: {
 		WorkItemReady:     true,
 		WorkItemCancelled: true,
+	},
+	// Controlled human retry after a run has failed (V1.3-T4): new Execution only; never mutate sealed Executions.
+	WorkItemFailed: {
+		WorkItemReady: true,
 	},
 }
 

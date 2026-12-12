@@ -51,8 +51,14 @@ func TestRunWorkItemAndExecutionMatrices(t *testing.T) {
 	if err := mission.ValidateRunTransition(mission.RunCompleted, mission.RunRunning); !errors.Is(err, shared.ErrInvalidStateTransition) {
 		t.Fatalf("expected run completed -> running rejected, got %v", err)
 	}
+	if err := mission.ValidateRunTransition(mission.RunFailed, mission.RunRunning); err != nil {
+		t.Fatalf("expected run failed -> running (controlled retry) allowed: %v", err)
+	}
 	if err := mission.ValidateWorkItemTransition(mission.WorkItemRunning, mission.WorkItemReady); err != nil {
 		t.Fatalf("expected work_item running -> ready (retry) allowed: %v", err)
+	}
+	if err := mission.ValidateWorkItemTransition(mission.WorkItemFailed, mission.WorkItemReady); err != nil {
+		t.Fatalf("expected work_item failed -> ready (controlled retry) allowed: %v", err)
 	}
 	if err := mission.ValidateWorkItemTransition(mission.WorkItemSucceeded, mission.WorkItemFailed); !errors.Is(err, shared.ErrInvalidStateTransition) {
 		t.Fatalf("expected work_item succeeded -> failed rejected, got %v", err)

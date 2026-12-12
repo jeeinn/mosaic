@@ -147,8 +147,10 @@ func New(env *config.Env, app *laravel.App) Services {
 	jobDispatcher := queueadapter.JobDispatcher{}
 	wfEngine := queueadapter.WorkflowEngine{}
 
+	webhookRepo := orm.WebhookRepository{}
 	govSvc := appgov.NewService(tx, clock, cipher, secretRepo, eventRepo, auditRepo)
 	govSvc.WithQuotaAndInspector(quotaRepo, inspectorRepo)
+	govSvc.WithWebhooks(webhookRepo)
 	idSvc := appid.NewService(tx, clock, hasher, userRepo, tenancyRepo, govSvc)
 	tenSvc := appten.NewService(tx, clock, tenancyRepo, userRepo, govSvc)
 	agtSvc := appagt.NewService(tx, clock, providerRepo, agentRepo, secretRepo, usageRepo, govSvc)
@@ -195,6 +197,7 @@ func New(env *config.Env, app *laravel.App) Services {
 		govSvc,
 	)
 	orchSvc.WithReliabilityRepos(approvalRepo, leaseRepo, tenancyRepo)
+	orchSvc.WithSideEffects(sideEffectRepo)
 
 	return Services{
 		Tx:           tx,

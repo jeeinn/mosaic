@@ -2,7 +2,9 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -10,6 +12,8 @@ import (
 	dommsn "mosaic/domain/mission"
 	"mosaic/domain/shared"
 	"mosaic/domain/tenancy"
+	domwf "mosaic/domain/workflow"
+	"mosaic/providers/webhook"
 )
 
 type DecideApprovalInput struct {
@@ -26,6 +30,10 @@ func (s *Service) WithReliabilityRepos(approvals dommsn.ApprovalRepository, leas
 	s.approvals = approvals
 	s.leases = leases
 	s.tenancy = tenancyRepo
+}
+
+func (s *Service) WithSideEffects(repo dommsn.SideEffectRepository) {
+	s.sideEffects = repo
 }
 
 // RequestApproval creates a pending Human Gate Approval bound to RunSnapshot and pauses
@@ -67,6 +75,10 @@ func (s *Service) RequestApproval(ctx context.Context, tc tenancy.TenantContext,
 	if err != nil {
 		return dommsn.Approval{}, err
 	}
+	s.dispatchWebhooks(ctx, tc, "mission_run.waiting_approval", runID, map[string]any{
+		"approval_id": apr.ID,
+		"stage_name":  stageName,
+	})
 	return apr, nil
 }
 
@@ -168,6 +180,14 @@ func (s *Service) DecideApproval(ctx context.Context, tc tenancy.TenantContext, 
 	if apr.WorkflowToken != "" {
 		_, _ = s.workflows.ResumeApproval(ctx, apr.WorkflowToken, string(dec))
 	}
+	switch dec {
+	case dommsn.ApprovalApproved:
+		if apr.IsFinalGate {
+			s.dispatchWebhooks(ctx, tc, "mission_run.completed", apr.MissionRunID, map[string]any{"approval_id": apr.ID})
+		}
+	case dommsn.ApprovalRejected:
+		s.dispatchWebhooks(ctx, tc, "mission_run.failed", apr.MissionRunID, map[string]any{"approval_id": apr.ID, "reason": "rejected"})
+	}
 
 	return apr, nil
 }
@@ -215,6 +235,7 @@ func (s *Service) CancelMissionRun(ctx context.Context, tc tenancy.TenantContext
 	if err != nil {
 		return dommsn.MissionRun{}, err
 	}
+	s.dispatchWebhooks(ctx, tc, "mission_run.cancelled", runID, nil)
 	return s.missions.FindRun(ctx, tc, runID)
 }
 
@@ -301,3 +322,176 @@ func (s *Service) recordMissingArtifactsInLedger(ctx context.Context, tc tenancy
 
 // LeaseTTL is the default worker execution lease window before crash takeover.
 const LeaseTTL = 90 * time.Second
+
+// RetryFailedWorkItem performs a controlled human retry: WorkItem failed→ready (new Execution),
+// MissionRun/Mission failed→running, then re-executes the item and continues remaining pending/ready items (V1.3-T4).
+func (s *Service) RetryFailedWorkItem(ctx context.Context, tc tenancy.TenantContext, workItemID string) (dommsn.WorkItem, error) {
+	if !tc.Role.CanWriteResources() {
+		return dommsn.WorkItem{}, shared.ErrForbidden
+	}
+	wi, err := s.missions.FindWorkItem(ctx, tc, workItemID)
+	if err != nil {
+		return dommsn.WorkItem{}, err
+	}
+	if wi.Status != dommsn.WorkItemFailed {
+		return dommsn.WorkItem{}, fmt.Errorf("%w: only failed work items can be retried", shared.ErrInvalidStateTransition)
+	}
+	run, err := s.missions.FindRun(ctx, tc, wi.MissionRunID)
+	if err != nil {
+		return dommsn.WorkItem{}, err
+	}
+	if run.Status != dommsn.RunFailed {
+		return dommsn.WorkItem{}, fmt.Errorf("%w: mission run must be failed to retry a work item", shared.ErrInvalidStateTransition)
+	}
+	msn, err := s.missions.FindMission(ctx, tc, run.MissionID)
+	if err != nil {
+		return dommsn.WorkItem{}, err
+	}
+	now := s.clock.NowUTC()
+	err = s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		if err := s.missions.TransitionWorkItemStatus(txCtx, tc, wi.ID, dommsn.WorkItemFailed, dommsn.WorkItemReady, now); err != nil {
+			return err
+		}
+		if err := s.missions.TransitionRunStatus(txCtx, tc, run.ID, dommsn.RunFailed, dommsn.RunRunning, "", now); err != nil {
+			return err
+		}
+		if err := s.missions.TransitionMissionStatus(txCtx, tc, msn.ID, dommsn.MissionFailed, dommsn.MissionRunning, now); err != nil {
+			return err
+		}
+		return s.gov.AppendAuditLog(txCtx, tc.OrganizationID, tc.UserID, "work_item.retried", "work_item", wi.ID, "success", tc.RequestID, map[string]any{
+			"mission_run_id": run.ID,
+			"stage_name":     wi.StageName,
+		})
+	})
+	if err != nil {
+		return dommsn.WorkItem{}, err
+	}
+
+	items, err := s.missions.ListWorkItemsByRun(ctx, tc, run.ID)
+	if err != nil {
+		return dommsn.WorkItem{}, err
+	}
+	started := false
+	var stepErr string
+	for _, item := range items {
+		if item.ID == wi.ID {
+			started = true
+		}
+		if !started {
+			continue
+		}
+		cur, err := s.missions.FindWorkItem(ctx, tc, item.ID)
+		if err != nil {
+			return dommsn.WorkItem{}, err
+		}
+		if cur.Status == dommsn.WorkItemSucceeded {
+			continue
+		}
+		if cur.Status == dommsn.WorkItemPending {
+			if err := s.missions.TransitionWorkItemStatus(ctx, tc, cur.ID, dommsn.WorkItemPending, dommsn.WorkItemReady, s.clock.NowUTC()); err != nil {
+				stepErr = err.Error()
+				break
+			}
+		}
+		if err := s.ExecuteWorkItemStep(ctx, tc, run.ID, cur.ID); err != nil {
+			stepErr = err.Error()
+			break
+		}
+	}
+
+	if stepErr != "" {
+		_ = s.FinalizeRun(ctx, tc, run.ID, stepErr)
+	} else {
+		// Prefer final human gate when the workflow template still requires approval.
+		needsApproval := false
+		approvalStage := "human_approval"
+		if run.WorkflowVersionID != "" {
+			if ver, err := s.wfTemplates.FindVersionByID(ctx, tc, run.WorkflowVersionID); err == nil {
+				var stages []domwf.StageSpec
+				_ = json.Unmarshal([]byte(ver.StagesJSON), &stages)
+				for _, st := range stages {
+					if st.RequiresApproval {
+						needsApproval = true
+						approvalStage = st.Name
+						break
+					}
+				}
+			}
+		}
+		if needsApproval {
+			_, _ = s.RequestApproval(ctx, tc, run.ID, approvalStage, "", true)
+		} else {
+			_ = s.FinalizeRun(ctx, tc, run.ID, "")
+		}
+	}
+	return s.missions.FindWorkItem(ctx, tc, workItemID)
+}
+
+func (s *Service) dispatchWebhooks(ctx context.Context, tc tenancy.TenantContext, event, runID string, payload map[string]any) {
+	endpoints, err := s.gov.ListActiveWebhooksForDispatch(ctx, tc)
+	if err != nil || len(endpoints) == 0 {
+		return
+	}
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	payload["event"] = event
+	payload["mission_run_id"] = runID
+	payload["organization_id"] = tc.OrganizationID
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	allowPrivate := os.Getenv("MOSAIC_ALLOW_PRIVATE_WEBHOOK") == "1"
+	for _, ep := range endpoints {
+		var events []string
+		_ = json.Unmarshal([]byte(ep.EventsJSON), &events)
+		subscribed := false
+		for _, e := range events {
+			if e == event || e == "*" {
+				subscribed = true
+				break
+			}
+		}
+		if !subscribed {
+			continue
+		}
+		idemKey := fmt.Sprintf("webhook:%s:%s:%s", ep.ID, event, runID)
+		if s.sideEffects != nil {
+			if _, found, _ := s.sideEffects.Find(ctx, tc.OrganizationID, idemKey); found {
+				continue
+			}
+		}
+		plain, err := s.gov.DecryptSecretPlain(ctx, tc, ep.SecretID)
+		if err != nil {
+			_ = s.gov.AppendAuditLog(ctx, tc.OrganizationID, tc.UserID, "webhook.delivery_failed", "webhook_endpoint", ep.ID, "error", tc.RequestID, map[string]any{
+				"event": event, "reason": "secret_decrypt",
+			})
+			continue
+		}
+		err = webhook.Dispatch(ctx, ep.URL, plain, event, idemKey, body, allowPrivate)
+		if s.sideEffects != nil {
+			status := "confirmed"
+			out := "ok"
+			if err != nil {
+				status = "failed"
+				out = err.Error()
+			}
+			_ = s.sideEffects.Record(ctx, dommsn.SideEffectRecord{
+				OrganizationID: tc.OrganizationID,
+				IdempotencyKey: idemKey,
+				MissionRunID:   runID,
+				ExecutionID:    "",
+				ToolName:       "webhook.dispatch",
+				Status:         status,
+				OutputText:     out,
+				CreatedAt:      s.clock.NowUTC(),
+			})
+		}
+		if err != nil {
+			_ = s.gov.AppendAuditLog(ctx, tc.OrganizationID, tc.UserID, "webhook.delivery_failed", "webhook_endpoint", ep.ID, "error", tc.RequestID, map[string]any{
+				"event": event, "reason": err.Error(),
+			})
+		}
+	}
+}

@@ -209,6 +209,18 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Post("/mission-runs/{run}/cancel", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).CancelMissionRun(r)
 			})
+			scoped.Post("/work-items/{work_item}/retry", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).RetryFailedWorkItem(r)
+			})
+			scoped.Get("/webhooks", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewGovernanceHandlers(services.From(r).Governance).ListWebhooks(r)
+			})
+			scoped.Post("/webhooks", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewGovernanceHandlers(services.From(r).Governance).CreateWebhook(r)
+			})
+			scoped.Delete("/webhooks/{webhook}", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewGovernanceHandlers(services.From(r).Governance).DeleteWebhook(r)
+			})
 			scoped.Post("/recovery/leases", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).RecoverExpiredLeases(r)
 			})

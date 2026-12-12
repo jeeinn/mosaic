@@ -263,6 +263,18 @@ func (h *OrchestratorHandlers) CancelMissionRun(r *web.Request) *web.Response {
 	return OK(r, run)
 }
 
+func (h *OrchestratorHandlers) RetryFailedWorkItem(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	wi, err := h.svc.RetryFailedWorkItem(r, tc, r.PathValue("work_item"))
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, wi)
+}
+
 func (h *OrchestratorHandlers) RecoverExpiredLeases(r *web.Request) *web.Response {
 	tc, err := tenancy.FromContext(r)
 	if err != nil {

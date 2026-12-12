@@ -94,6 +94,7 @@ type Service struct {
 	evidence    domgov.EvidenceRepository
 	approvals   dommsn.ApprovalRepository
 	leases      dommsn.LeaseRepository
+	sideEffects dommsn.SideEffectRepository
 	gov         *appgov.Service
 }
 
@@ -791,6 +792,10 @@ func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantCont
 	if err := s.missions.TransitionWorkItemStatus(ctx, tc, wi.ID, dommsn.WorkItemReady, dommsn.WorkItemRunning, now); err != nil {
 		return err
 	}
+	failRunningWI := func(cause error) error {
+		_ = s.missions.TransitionWorkItemStatus(ctx, tc, wi.ID, dommsn.WorkItemRunning, dommsn.WorkItemFailed, s.clock.NowUTC())
+		return cause
+	}
 
 	promptText := fmt.Sprintf("Mission Goal: %s\nStage: %s\nTask: %s%s", msn.Goal, wi.StageName, wi.Description, upstreamBuf.String())
 	switch strings.ToLower(wi.StageName) {
@@ -802,13 +807,13 @@ func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantCont
 		dest := vcs.CloneDir(tc.WorkspaceID, msn.ProjectID, run.ID)
 		listing, err := vcs.EnsureClone(ctx, msn.Goal, dest)
 		if err != nil {
-			return err
+			return failRunningWI(err)
 		}
 		promptText = "[Development] " + msn.Goal + upstreamBuf.String() + "\n\n### Read-only clone\n" + listing
 	case "test":
 		dest := vcs.CloneDir(tc.WorkspaceID, msn.ProjectID, run.ID)
 		if _, err := vcs.EnsureClone(ctx, msn.Goal, dest); err != nil {
-			return err
+			return failRunningWI(err)
 		}
 		promptText = "[Development Test] " + msn.Goal + upstreamBuf.String() +
 			"\n\n### Sandbox workdir\n" + dest +
@@ -979,12 +984,14 @@ func (s *Service) FinalizeRun(ctx context.Context, tc tenancy.TenantContext, run
 	now := s.clock.NowUTC()
 	runTarget := dommsn.RunCompleted
 	msnTarget := dommsn.MissionCompleted
+	event := "mission_run.completed"
 	if failedErr != "" {
 		runTarget = dommsn.RunFailed
 		msnTarget = dommsn.MissionFailed
+		event = "mission_run.failed"
 	}
 
-	return s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+	err = s.tx.WithinTx(ctx, func(txCtx context.Context) error {
 		arts, err := s.artifacts.ListByRun(txCtx, tc, runID)
 		if err != nil {
 			return err
@@ -1024,6 +1031,11 @@ func (s *Service) FinalizeRun(ctx context.Context, tc tenancy.TenantContext, run
 		}
 		return s.missions.TransitionMissionStatus(txCtx, tc, run.MissionID, dommsn.MissionRunning, msnTarget, now)
 	})
+	if err != nil {
+		return err
+	}
+	s.dispatchWebhooks(ctx, tc, event, runID, map[string]any{"error": failedErr})
+	return nil
 }
 
 func (s *Service) validateCandidatePlan(ctx context.Context, tc tenancy.TenantContext, teamVerID, wfVerID string, plan domwf.MissionPlan) ([]domwf.PlanNode, error) {

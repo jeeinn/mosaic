@@ -2,6 +2,7 @@ package inertiaadapter
 
 import (
 	"net/http"
+	"os"
 	"strconv"
 
 	"go.laravel.com/auth"
@@ -483,4 +484,55 @@ func (h *GovernanceHandlers) ListIntegrityChecks(r *web.Request) *web.Response {
 		return MapDomainError(r, err)
 	}
 	return OK(r, map[string]any{"items": items})
+}
+
+type createWebhookReq struct {
+	URL          string   `json:"url"`
+	SecretID     string   `json:"secret_id"`
+	Events       []string `json:"events"`
+	AllowPrivate bool     `json:"allow_private"`
+}
+
+func (h *GovernanceHandlers) CreateWebhook(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[createWebhookReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	dto, err := h.gov.CreateWebhookEndpoint(r, tc, appgov.CreateWebhookInput{
+		URL:          req.URL,
+		SecretID:     req.SecretID,
+		Events:       req.Events,
+		AllowPrivate: req.AllowPrivate || os.Getenv("MOSAIC_ALLOW_PRIVATE_WEBHOOK") == "1",
+	})
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return Created(r, dto)
+}
+
+func (h *GovernanceHandlers) ListWebhooks(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	items, err := h.gov.ListWebhookEndpoints(r, tc)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"items": items})
+}
+
+func (h *GovernanceHandlers) DeleteWebhook(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	if err := h.gov.DeleteWebhookEndpoint(r, tc, r.PathValue("webhook")); err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"removed": true})
 }

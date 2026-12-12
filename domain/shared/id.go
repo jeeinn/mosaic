@@ -38,6 +38,7 @@ const (
 	PrefixRunSnapshot    = "snp"
 	PrefixEvidence       = "evd"
 	PrefixIntegrityCheck = "chk"
+	PrefixWebhook        = "whk"
 	PrefixRequest        = "req"
 )
 

@@ -2,6 +2,7 @@ package governance
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -9,6 +10,7 @@ import (
 	domgov "mosaic/domain/governance"
 	"mosaic/domain/shared"
 	"mosaic/domain/tenancy"
+	"mosaic/providers/webhook"
 )
 
 type CreateSecretInput struct {
@@ -26,6 +28,7 @@ type Service struct {
 	audits    domgov.AuditLogRepository
 	quotas    domgov.QuotaRepository
 	inspector domgov.IntegrityCheckRepository
+	webhooks  domgov.WebhookRepository
 }
 
 func NewService(
@@ -230,4 +233,163 @@ func (s *Service) ListAuditLogs(ctx context.Context, tc tenancy.TenantContext, c
 		limit = 100
 	}
 	return s.audits.List(ctx, tc, cursor, limit)
+}
+
+func (s *Service) WithWebhooks(repo domgov.WebhookRepository) {
+	s.webhooks = repo
+}
+
+type CreateWebhookInput struct {
+	URL           string
+	SecretID      string
+	Events        []string
+	AllowPrivate  bool // test-only SSRF bypass
+}
+
+func webhookDTO(ep domgov.WebhookEndpoint) (domgov.WebhookEndpointDTO, error) {
+	var events []string
+	if ep.EventsJSON != "" {
+		if err := json.Unmarshal([]byte(ep.EventsJSON), &events); err != nil {
+			return domgov.WebhookEndpointDTO{}, err
+		}
+	}
+	if events == nil {
+		events = []string{}
+	}
+	return domgov.WebhookEndpointDTO{
+		ID:        ep.ID,
+		URL:       ep.URL,
+		SecretID:  ep.SecretID,
+		Events:    events,
+		Status:    ep.Status,
+		CreatedAt: ep.CreatedAt.UTC().Format("2006-01-02T15:04:05.000Z"),
+		UpdatedAt: ep.UpdatedAt.UTC().Format("2006-01-02T15:04:05.000Z"),
+	}, nil
+}
+
+func (s *Service) CreateWebhookEndpoint(ctx context.Context, tc tenancy.TenantContext, in CreateWebhookInput) (domgov.WebhookEndpointDTO, error) {
+	if !tc.Role.CanManageSecrets() {
+		return domgov.WebhookEndpointDTO{}, shared.ErrForbidden
+	}
+	if s.webhooks == nil {
+		return domgov.WebhookEndpointDTO{}, fmt.Errorf("%w: webhook repository not configured", shared.ErrInvalidArgument)
+	}
+	url := strings.TrimSpace(in.URL)
+	secretID := strings.TrimSpace(in.SecretID)
+	if url == "" || secretID == "" || len(in.Events) == 0 {
+		return domgov.WebhookEndpointDTO{}, fmt.Errorf("%w: url, secret_id, and events are required", shared.ErrInvalidArgument)
+	}
+	if err := webhook.ValidatePublicURL(url, in.AllowPrivate); err != nil {
+		return domgov.WebhookEndpointDTO{}, fmt.Errorf("%w: %v", shared.ErrForbidden, err)
+	}
+	sec, err := s.secrets.FindByID(ctx, tc, secretID)
+	if err != nil {
+		return domgov.WebhookEndpointDTO{}, err
+	}
+	if sec.Status != domgov.SecretStatusActive {
+		return domgov.WebhookEndpointDTO{}, fmt.Errorf("%w: webhook secret is not active", shared.ErrInvalidArgument)
+	}
+	events := make([]string, 0, len(in.Events))
+	for _, e := range in.Events {
+		e = strings.TrimSpace(e)
+		if e != "" {
+			events = append(events, e)
+		}
+	}
+	eventsRaw, err := json.Marshal(events)
+	if err != nil {
+		return domgov.WebhookEndpointDTO{}, err
+	}
+	eventsJSON := string(eventsRaw)
+	now := s.clock.NowUTC()
+	ep := domgov.WebhookEndpoint{
+		ID:             shared.NewID(shared.PrefixWebhook),
+		OrganizationID: tc.OrganizationID,
+		URL:            url,
+		SecretID:       secretID,
+		EventsJSON:     eventsJSON,
+		Status:         domgov.WebhookStatusActive,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	err = s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		if err := s.webhooks.Create(txCtx, tc, ep); err != nil {
+			return err
+		}
+		return s.AppendAuditLog(txCtx, tc.OrganizationID, tc.UserID, "webhook.created", "webhook_endpoint", ep.ID, "success", tc.RequestID, map[string]any{
+			"url":   ep.URL,
+			"events": events,
+		})
+	})
+	if err != nil {
+		return domgov.WebhookEndpointDTO{}, err
+	}
+	return webhookDTO(ep)
+}
+
+func (s *Service) ListWebhookEndpoints(ctx context.Context, tc tenancy.TenantContext) ([]domgov.WebhookEndpointDTO, error) {
+	if !tc.Role.CanRead() {
+		return nil, shared.ErrForbidden
+	}
+	if s.webhooks == nil {
+		return []domgov.WebhookEndpointDTO{}, nil
+	}
+	list, err := s.webhooks.List(ctx, tc)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domgov.WebhookEndpointDTO, 0, len(list))
+	for _, ep := range list {
+		dto, err := webhookDTO(ep)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, dto)
+	}
+	return out, nil
+}
+
+func (s *Service) DeleteWebhookEndpoint(ctx context.Context, tc tenancy.TenantContext, id string) error {
+	if !tc.Role.CanManageSecrets() {
+		return shared.ErrForbidden
+	}
+	if s.webhooks == nil {
+		return shared.ErrNotFound
+	}
+	return s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		if err := s.webhooks.Delete(txCtx, tc, id); err != nil {
+			return err
+		}
+		return s.AppendAuditLog(txCtx, tc.OrganizationID, tc.UserID, "webhook.deleted", "webhook_endpoint", id, "success", tc.RequestID, nil)
+	})
+}
+
+// ListActiveWebhooksForDispatch is used by Orchestrator (no RBAC beyond tenant scope).
+func (s *Service) ListActiveWebhooksForDispatch(ctx context.Context, tc tenancy.TenantContext) ([]domgov.WebhookEndpoint, error) {
+	if s.webhooks == nil {
+		return nil, nil
+	}
+	list, err := s.webhooks.List(ctx, tc)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domgov.WebhookEndpoint, 0, len(list))
+	for _, ep := range list {
+		if ep.Status == domgov.WebhookStatusActive {
+			out = append(out, ep)
+		}
+	}
+	return out, nil
+}
+
+// DecryptSecretPlain returns plaintext for server-side signing only; never expose via API.
+func (s *Service) DecryptSecretPlain(ctx context.Context, tc tenancy.TenantContext, secretID string) (string, error) {
+	sec, err := s.secrets.FindByID(ctx, tc, secretID)
+	if err != nil {
+		return "", err
+	}
+	if sec.Status != domgov.SecretStatusActive {
+		return "", fmt.Errorf("%w: secret is not active", shared.ErrInvalidArgument)
+	}
+	return s.cipher.Decrypt(sec.CiphertextB64, sec.NonceB64, sec.KeyVersion)
 }
