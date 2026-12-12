@@ -29,6 +29,7 @@ storage/*.sqlite-shm
 storage/framework/
 storage/artifacts/
 storage/clones/
+**/storage/clones/
 
 # Frontend dependencies & build artifacts
 node_modules/
