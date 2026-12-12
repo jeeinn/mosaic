@@ -286,6 +286,43 @@ async function loadInitial() {
     }
     await loadWorkspaces();
     await loadProjects();
+    await loadCustomMissionOptions();
+}
+
+const customMissionForm = ref({ project_id: '', team_id: '', workflow_template_id: '', goal: '' });
+const customMissionSubmitting = ref(false);
+
+async function loadCustomMissionOptions() {
+    const [tRes, wRes] = await Promise.all([fetch('/api/v1/teams'), fetch('/api/v1/workflows')]);
+    const tJson = (await tRes.json()) as { code: number; data?: { items: TeamRow[] } };
+    const wJson = (await wRes.json()) as { code: number; data?: { items: WorkflowRow[] } };
+    if (tJson.code === 0 && tJson.data) teams.value = tJson.data.items;
+    if (wJson.code === 0 && wJson.data) workflows.value = wJson.data.items;
+    if (!customMissionForm.value.project_id && projects.value.length > 0) customMissionForm.value.project_id = projects.value[0].id;
+    if (!customMissionForm.value.team_id && teams.value.length > 0) customMissionForm.value.team_id = teams.value[0].id;
+    if (!customMissionForm.value.workflow_template_id && workflows.value.length > 0) customMissionForm.value.workflow_template_id = workflows.value[0].id;
+}
+
+async function submitCustomTeamMission() {
+    if (!customMissionForm.value.goal.trim()) return;
+    errorMsg.value = '';
+    customMissionSubmitting.value = true;
+    try {
+        const res = await fetch('/api/v1/team-missions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(customMissionForm.value),
+        });
+        const json = (await res.json()) as { code: number; message?: string; data?: { mission_run: { id: string } } };
+        if (json.code !== 0 || !json.data) {
+            errorMsg.value = json.message || '提交自定义 Team Mission 失败';
+            return;
+        }
+        customMissionForm.value.goal = '';
+        await pollRun(json.data.mission_run.id);
+    } finally {
+        customMissionSubmitting.value = false;
+    }
 }
 
 interface WorkspaceSummary {
@@ -1284,6 +1321,35 @@ onMounted(() => {
             </section>
 
             <!-- Mission 执行详情、DAG 进度、人工审批与 Artifact -->
+            <!-- 自定义 Team Mission（V1.3-T2 L3 编排入口） -->
+            <section v-if="user && teams.length > 0 && workflows.length > 0" class="mt-5 rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
+                <h2 class="text-sm font-medium text-zinc-900">自定义 Team Mission（L3 编排）</h2>
+                <p class="mt-1 text-xs text-zinc-500">直接选择已配置的 Project、Team 与 WorkflowTemplate，由 Planner 自动生成 DAG 并执行。</p>
+                <form class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3" @submit.prevent="submitCustomTeamMission">
+                    <select v-model="customMissionForm.project_id" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                        <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }} ({{ p.kind }})</option>
+                    </select>
+                    <select v-model="customMissionForm.team_id" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                        <option v-for="t in teams" :key="t.id" :value="t.id">{{ t.name }}</option>
+                    </select>
+                    <select v-model="customMissionForm.workflow_template_id" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                        <option v-for="w in workflows" :key="w.id" :value="w.id">{{ w.name }}</option>
+                    </select>
+                    <input
+                        v-model="customMissionForm.goal"
+                        placeholder="输入自定义 Team 任务目标..."
+                        class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs sm:col-span-2"
+                    />
+                    <button
+                        type="submit"
+                        :disabled="customMissionSubmitting || !customMissionForm.goal.trim()"
+                        class="rounded bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+                    >
+                        {{ customMissionSubmitting ? '启动中...' : '启动自定义 Team Mission' }}
+                    </button>
+                </form>
+            </section>
+
             <section v-if="activeRun" class="mt-6 rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <h3 class="text-sm font-semibold text-zinc-900">{{ activeRun.mission.title }}</h3>
