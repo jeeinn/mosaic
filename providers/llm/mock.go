@@ -58,17 +58,41 @@ func (m *MockProvider) Generate(ctx context.Context, req domrt.ModelRequest) (*d
 	}
 
 	hasArtifactTool := false
+	hasSandboxTool := false
 	for _, t := range req.Tools {
-		if t.Name == "artifact.markdown.create" {
+		switch t.Name {
+		case "artifact.markdown.create":
 			hasArtifactTool = true
-			break
+		case "sandbox.test.run":
+			hasSandboxTool = true
 		}
+	}
+
+	trimmed := strings.TrimSpace(userPrompt)
+
+	// V1.3-T3: Development Tester invokes whitelisted sandbox.test.run inside the durable clone.
+	if hasSandboxTool && len(toolOutputs) == 0 && strings.HasPrefix(trimmed, "[Development Test]") {
+		inTok := int64(len(userPrompt)/4 + 48)
+		return &domrt.ModelResponse{
+			Content: "正在隔离目录内执行白名单测试命令（sandbox.test.run）。",
+			ToolCalls: []domrt.ToolCall{{
+				ID:   "mock_tc_sandbox_test",
+				Name: "sandbox.test.run",
+				Arguments: map[string]any{
+					"command": "go",
+					"args":    []any{"test", "./..."},
+				},
+			}},
+			InputTokens:  inTok,
+			OutputTokens: 32,
+			CostMicroUSD: (inTok + 32) * 2,
+			Model:        modelName,
+		}, nil
 	}
 
 	// M2.5 Research vertical slice: automatically invoke artifact.markdown.create on Turn 1
 	// so zero-config users get a real downloadable Markdown report + SHA-256 evidence chain.
 	if hasArtifactTool && len(toolOutputs) == 0 {
-		trimmed := strings.TrimSpace(userPrompt)
 		switch {
 		case strings.HasPrefix(trimmed, "[Research]"):
 			return mockArtifactTurn(modelName, userPrompt, "mock_tc_research_report", "research-report.md", buildMockResearchReport(sceneTopic(trimmed, "[Research]")), "正在生成结构化调研报告并落盘为可验证 Markdown Artifact。"), nil
@@ -80,7 +104,7 @@ func (m *MockProvider) Generate(ctx context.Context, req domrt.ModelRequest) (*d
 	}
 
 	var b strings.Builder
-	if strings.HasPrefix(strings.TrimSpace(userPrompt), "[Research]") {
+	if strings.HasPrefix(trimmed, "[Research]") {
 		topic := sceneTopic(userPrompt, "[Research]")
 		b.WriteString(fmt.Sprintf("## 调研已完成：%s\n\n", topic))
 		b.WriteString("已生成结构化 Markdown 调研报告 Artifact，并写入不可篡改的 SHA-256 证据链。\n\n")
@@ -90,7 +114,7 @@ func (m *MockProvider) Generate(ctx context.Context, req domrt.ModelRequest) (*d
 				b.WriteString(fmt.Sprintf("- `%s`\n", out))
 			}
 		}
-	} else if strings.HasPrefix(strings.TrimSpace(userPrompt), "[Content]") {
+	} else if strings.HasPrefix(trimmed, "[Content]") {
 		topic := sceneTopic(userPrompt, "[Content]")
 		b.WriteString(fmt.Sprintf("## 文章已完成：%s\n\n", topic))
 		b.WriteString("已生成含标题备选、正文与引用的 Markdown Artifact。\n\n")
@@ -100,10 +124,20 @@ func (m *MockProvider) Generate(ctx context.Context, req domrt.ModelRequest) (*d
 				b.WriteString(fmt.Sprintf("- `%s`\n", out))
 			}
 		}
-	} else if strings.HasPrefix(strings.TrimSpace(userPrompt), "[Development]") {
+	} else if strings.HasPrefix(trimmed, "[Development Test]") {
+		topic := sceneTopic(userPrompt, "[Development Test]")
+		b.WriteString(fmt.Sprintf("## 沙箱测试完成：%s\n\n", topic))
+		b.WriteString("已在只读克隆隔离目录执行 sandbox.test.run（白名单命令 + 超时强杀）。未推送远端。\n\n")
+		if len(toolOutputs) > 0 {
+			b.WriteString("### 测试输出回执\n")
+			for _, out := range toolOutputs {
+				b.WriteString(fmt.Sprintf("- `%s`\n", out))
+			}
+		}
+	} else if strings.HasPrefix(trimmed, "[Development]") {
 		topic := sceneTopic(userPrompt, "[Development]")
 		b.WriteString(fmt.Sprintf("## 补丁已生成：%s\n\n", topic))
-		b.WriteString("已生成 change.patch。未执行仓库内测试命令，也未推送远端。\n\n")
+		b.WriteString("已生成 change.patch。未推送远端。\n\n")
 		if len(toolOutputs) > 0 {
 			b.WriteString("### 交付产物回执\n")
 			for _, out := range toolOutputs {

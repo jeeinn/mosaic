@@ -235,7 +235,7 @@
 |---|---|---|---|---|
 | **Week 1** | **V1.3-T1** | **MCP ToolProvider 接入** | 基于 `ToolProvider` 接口实现标准 MCP JSON-RPC 2.0 HTTP 客户端，自动发现 `tools/list` 并代理 `tools/call`，全程受 `PolicyEngine` 白名单、超时与 SSRF 护栏管控。 | 1. 零第三方重型 SDK，不污染 `domain/` 与 `application/`；<br>2. 负面测试：未授权工具被 `PolicyEngine` 拦截、内网 SSRF 地址拒绝、超时中断与错误透传。 |
 | **Week 1–2** | **V1.3-T2** | **自定义 Team Mission 编排闭环** | 支持用户基于 L3 编辑的自定义 Agent + Team + WorkflowTemplate 直接发起 Mission，复用 `POST /api/v1/team-missions` 与 Planner DAG 校验。 | 1. 严禁新增 `Mission.mode`；<br>2. 负面测试：跨租户 Team/Workflow 引用拒绝、非法 DAG 拦截。 |
-| **Week 2–3** | **V1.3-T3** | **Development 场景接入 `sandbox.test.run`** | 将 `sandbox.test.run` 接入 Development 团队 Tester 阶段，在只读克隆隔离目录内运行白名单测试并沉淀结果到 Artifact/证据链。 | 1. 零密钥透传、超时强杀；<br>2. 仍不做远端 `git push` / 自动 PR。 |
+| **Week 2–3** | **V1.3-T3** ✅ | **Development 场景接入 `sandbox.test.run`** | 将 `sandbox.test.run` 接入 Development 团队 Tester 阶段：develop 阶段持久化只读克隆到 `storage/clones/...`，test 阶段在隔离目录内运行白名单测试。 | 1. 零密钥透传、超时强杀；<br>2. 仍不做远端 `git push` / 自动 PR。 |
 | **Week 3–4** | **V1.3-T4** | **Webhook 通知与失败 WorkItem 受控重试** | 支持任务终态/审批态 Webhook 回调（HMAC 签名 + 幂等键防重放）及失败 WorkItem 受控重试。 | 1. 回调密钥走 `Secret` 白名单 DTO；<br>2. 重试遵循状态机 + CAS。 |
 
 ---

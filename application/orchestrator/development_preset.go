@@ -13,8 +13,8 @@ import (
 
 func developmentPreset() scenePreset {
 	return scenePreset{
-		TeamName:        "Mosaic Development Team (4 Agents)",
-		TeamDescription: "Auto-provisioned Development Team (Planner, Developer, Tester, Reviewer). Read-only clone and local patch only.",
+		TeamName:        "Mosaic Development Team (4 Agents + Sandbox)",
+		TeamDescription: "Auto-provisioned Development Team (Planner, Developer, Tester, Reviewer). Read-only clone, local patch, and whitelisted sandbox.test.run.",
 		WorkflowName:    "Development 4-Agent + Human Approval",
 		WorkflowDesc:    "Planning -> Develop -> Test -> Review -> Human Approval",
 		AgentNote:       "Preset Development ",
@@ -34,8 +34,8 @@ func developmentPreset() scenePreset {
 			{
 				Name:           "Development Tester",
 				Responsibility: "test",
-				Instructions:   "Review whether the patch includes a test hunk. Do not execute commands from the cloned repository.",
-				AllowedTools:   []string{"project.read"},
+				Instructions:   "In the durable read-only clone directory, run sandbox.test.run with a whitelisted command (go test ./..., go vet ./..., npm test, or pytest). Summarize exit_code and timed_out. Do not push or open a shell.",
+				AllowedTools:   []string{"project.read", "sandbox.test.run"},
 			},
 			{
 				Name:           "Development Reviewer",

@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -25,9 +26,24 @@ func (GitReadOnly) ReadOnlyListing(ctx context.Context, goal string) (string, er
 
 var _ domrt.VCSProvider = GitReadOnly{}
 
-// ReadOnlyListing clones a public https repository (file:// only when MOSAIC_ALLOW_FILE_GIT=1)
-// and returns a bounded file list. The clone is deleted before return.
+// CloneDir returns the durable per-run read-only clone path used by develop + sandbox.test.run.
+func CloneDir(workspaceID, projectID, missionRunID string) string {
+	return filepath.Join("storage", "clones", workspaceID, projectID, missionRunID)
+}
+
+// ReadOnlyListing clones into a temp directory, lists files, then deletes the clone.
 func ReadOnlyListing(ctx context.Context, goal string) (string, error) {
+	dest, err := os.MkdirTemp("", "mosaic-clone-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dest)
+	return EnsureClone(ctx, goal, dest)
+}
+
+// EnsureClone clones a public https repository (file:// when MOSAIC_ALLOW_FILE_GIT=1)
+// into dest if needed and returns a bounded file listing. The clone is kept for sandbox.test.run.
+func EnsureClone(ctx context.Context, goal, dest string) (string, error) {
 	repo, err := repoURLFromGoal(goal)
 	if err != nil {
 		return "", err
@@ -36,26 +52,28 @@ func ReadOnlyListing(ctx context.Context, goal string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-
-	dest, err := os.MkdirTemp("", "mosaic-clone-")
-	if err != nil {
+	dest = filepath.Clean(dest)
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(dest)
 
 	cloneCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(cloneCtx, "git",
-		"-c", "credential.helper=",
-		"-c", "protocol.file.allow=always",
-		"clone", "--depth", "1", "--quiet", "--no-tags", "--", repo, dest)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		msg := strings.TrimSpace(string(out))
-		if msg == "" {
-			msg = err.Error()
+
+	if _, err := os.Stat(filepath.Join(dest, ".git")); err != nil {
+		_ = os.RemoveAll(dest)
+		cmd := exec.CommandContext(cloneCtx, "git",
+			"-c", "credential.helper=",
+			"-c", "protocol.file.allow=always",
+			"clone", "--depth", "1", "--quiet", "--no-tags", "--", repo, dest)
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			msg := strings.TrimSpace(string(out))
+			if msg == "" {
+				msg = err.Error()
+			}
+			return "", fmt.Errorf("%w: read-only clone failed: %s", shared.ErrInvalidArgument, msg)
 		}
-		return "", fmt.Errorf("%w: read-only clone failed: %s", shared.ErrInvalidArgument, msg)
 	}
 
 	listCmd := exec.CommandContext(cloneCtx, "git", "-C", dest, "ls-tree", "-r", "--name-only", "HEAD")

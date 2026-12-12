@@ -182,7 +182,13 @@ func initLocalGitRepo(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("hello\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	git("add", "README.md")
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/devrepo\n\ngo 1.22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ok_test.go"), []byte("package devrepo\nimport \"testing\"\nfunc TestOK(t *testing.T) {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "README.md", "go.mod", "ok_test.go")
 	git("commit", "-m", "init")
 	p := filepath.ToSlash(dir)
 	if !strings.HasPrefix(p, "/") {

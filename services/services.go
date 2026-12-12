@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
@@ -21,6 +22,7 @@ import (
 	domrt "mosaic/domain/runtime"
 	"mosaic/providers/llm"
 	"mosaic/providers/storage"
+	"mosaic/providers/vcs"
 	"mosaic/runtime/loop"
 	"mosaic/runtime/policy"
 	"mosaic/runtime/tools"
@@ -68,6 +70,10 @@ func (b builtinToolBuilder) BuildForRun(workspaceID, projectID, missionRunID, ex
 		tools.ProjectDocumentsReadTool{Docs: b.docs},
 		tools.ProjectFileReadTool{WorkspaceID: workspaceID, ProjectID: projectID, Storage: b.storage},
 		tools.HTTPGetTool{},
+		tools.SandboxTestRunTool{
+			WorkDir: vcs.CloneDir(workspaceID, projectID, missionRunID),
+			Timeout: 20 * time.Second,
+		},
 		tools.IdempotentToolWrapper{
 			Inner:        mdTool,
 			MissionRunID: missionRunID,

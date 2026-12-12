@@ -799,11 +799,20 @@ func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantCont
 	case "writing":
 		promptText = "[Content] " + msn.Goal + upstreamBuf.String()
 	case "develop":
-		listing, err := vcs.GitReadOnly{}.ReadOnlyListing(ctx, msn.Goal)
+		dest := vcs.CloneDir(tc.WorkspaceID, msn.ProjectID, run.ID)
+		listing, err := vcs.EnsureClone(ctx, msn.Goal, dest)
 		if err != nil {
 			return err
 		}
 		promptText = "[Development] " + msn.Goal + upstreamBuf.String() + "\n\n### Read-only clone\n" + listing
+	case "test":
+		dest := vcs.CloneDir(tc.WorkspaceID, msn.ProjectID, run.ID)
+		if _, err := vcs.EnsureClone(ctx, msn.Goal, dest); err != nil {
+			return err
+		}
+		promptText = "[Development Test] " + msn.Goal + upstreamBuf.String() +
+			"\n\n### Sandbox workdir\n" + dest +
+			"\nUse tool sandbox.test.run with command=go and args=[\"test\",\"./...\"] (or npm test / pytest). Do not push."
 	}
 	_, inputRaw, _ := shared.PayloadHash(map[string]any{"work_item_id": wi.ID, "stage": wi.StageName, "prompt": promptText})
 
