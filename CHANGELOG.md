@@ -5,9 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-> Note: Code release versions (SemVer) and product/design milestone labels (`V1.0` / `V1.1` / `V1.2` in `PRD.md` & `ROADMAP.md`) are versioned independently.
+> Note: Code release versions (SemVer) and product/design milestone labels (`V1.0` / `V1.1` / `V1.2` / `V1.3` in `PRD.md` & `ROADMAP.md`) are versioned independently.
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-13
+
+Product milestone **V1.3**: MCP ToolProvider, custom Team Mission, Development sandbox integration, organization webhooks, and controlled WorkItem retry.
+
+### Added
+
+- **MCP HTTP ToolProvider (V1.3-T1)**:
+  - `providers/mcp` JSON-RPC 2.0 HTTP client implementing `ToolProvider` (`tools/list` discovery + `tools/call` proxy) with PolicyEngine allow-list, timeout, response size cap, and SSRF guards; tools namespaced as `mcp.{server}.{tool}`.
+- **Custom L3 Team Mission Closed Loop (V1.3-T2)**:
+  - Workbench entry reusing `POST /api/v1/team-missions` to start missions from user-edited Agent / Team / WorkflowTemplate versions; cyclic candidate plans rejected with 422; cross-tenant team/workflow references denied.
+- **Development Sandbox Integration (V1.3-T3)**:
+  - Durable read-only clones under `storage/clones/...` and `sandbox.test.run` wired into the Development Tester stage (still no remote `git push` / auto-PR).
+- **Organization Webhooks & Controlled WorkItem Retry (V1.3-T4)**:
+  - `webhook_endpoints` + HMAC-SHA256 signed deliveries (`X-Mosaic-Signature` / timestamp / idempotency key) for `mission_run.completed|failed|waiting_approval|cancelled`; secrets via whitelist DTO.
+  - `POST /api/v1/work-items/{id}/retry` for `failed→ready` with CAS + `work_item.retried` audit; run may resume `failed→running`.
+- **Live HTTP regression script**: `scripts/live-e2e-v13.ps1` for local Web + worker smoke of V1.2/V1.3 paths.
+
+## [0.2.0] - 2026-12-13
+
+Product milestone **V1.2**: controllable L3 version editing, live run stream, org member RBAC, and sandbox test tool.
 
 ### Added
 
@@ -58,5 +79,7 @@ Initial public milestone release delivering the complete Mosaic MVP (`V1.0`, M0�
   - Four Provider boundaries (`ModelProvider`, `ToolProvider`, `VCSProvider`, `ExecutionHarness`).
   - Project knowledge documents management & tenant-scoped search, `project.file.read` sandbox tool, and read-only catalog views for members, quotas, audits, Agents, Teams, Workflows, and 4 snapshot hashes.
 
-[Unreleased]: https://github.com/jeeinn/mosaic/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/jeeinn/mosaic/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/jeeinn/mosaic/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/jeeinn/mosaic/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/jeeinn/mosaic/releases/tag/v0.1.0

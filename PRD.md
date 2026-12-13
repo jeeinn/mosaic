@@ -276,5 +276,5 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 5. **不做多种数据库隔离模式**：仅采用 Shared Database + Shared Schema + `organization_id`（PG RLS 留作云端 SaaS 阶段纵深防御）。
 6. **不做云端商业化与企业级合规运营**：不做自动支付/账单/计费网关、不做云托管多区域运营后台、不做 SSO/SAML 或复杂多级企业审批流。
 7. **不做生态市场与多端覆盖**：不做 Agent 市场、第三方插件分发平台、移动端应用、多语言国际化界面。
-8. **不做外部 Harness 全面接入与自研模型网关**：仅内置 `NativeRuntime` 与轻量 HTTP `ModelProvider`。`ExecutionHarness`、`ToolProvider`、`VCSProvider` 只保留接口；不连接 MCP 进程，不启动外部 Harness。
+8. **不做外部 Harness 全面接入与自研模型网关**：仅内置 `NativeRuntime` 与轻量 HTTP `ModelProvider`。`ExecutionHarness` 仍不启动外部进程。`VCSProvider` 仅只读克隆。**V1.3 起**允许经 `ToolProvider` 接入 **HTTP JSON-RPC MCP**（PolicyEngine + SSRF 护栏）；仍不嵌入进程式 MCP SDK、不做自研模型网关。
 9. **不做完整长期记忆引擎**：仅做 Project 基础文档管理与基础检索。

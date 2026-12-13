@@ -21,7 +21,7 @@
 [x] V1.1          │ Content 场景卡（AC-12b：文章 Markdown + 标题备选 + 引用 + 人工审批）
 [x] V1.1          │ Development 只读 Patch 场景卡（Demo B / AC-12c）
 [x] V1.2 (4w)     │ 可控配置与生产可用性（L3 版本编辑 + 实时执行流 + RBAC 管理 + 沙箱受控测试执行 + 全量回归）
-[ ] V1.3 (3–4w)   │ 真实外部集成与执行引擎增强（MCP ToolProvider + 自定义 Team Mission + 沙箱测试接入 + Webhook/重试）
+[x] V1.3 (3–4w)   │ 真实外部集成与执行引擎增强（MCP ToolProvider + 自定义 Team Mission + 沙箱测试接入 + Webhook/重试）
 ```
 
 > **核心策略**：第 5 周（M2.5）即交付可用产品闭环，避免走到第 10 周仍无端到端产物；双库 CI 后移至 M3 准入门禁，不拖慢 M0–M2 单人起盘节奏。
@@ -204,7 +204,7 @@
 
 ---
 
-## 3.5 V1.2 演进规划：可控配置与生产可用性（4 周）— ✅ 已完成（待手动验收后发布 `v0.2.0`）
+## 3.5 V1.2 演进规划：可控配置与生产可用性（4 周）— ✅ 已完成（SemVer `v0.2.0`）
 
 > **规划目标**：在严守 `AGENTS.md` 十大架构红线（Append-Only 不可变、多租户零信任、无 `Mission.mode`、无重型基础设施）的前提下，将 Mosaic 从“预设场景 + 只读目录”升级为**用户可自定义 Agent / Team / Workflow 版本、具备实时可观测性与租户成员管理的生产可用版本**。  
 > **代码版本对应**：本阶段按 SemVer 规划为 `v0.2.0`（文档里程碑仍标注为 `V1.2`）。
@@ -226,17 +226,23 @@
 
 ---
 
-## 3.6 V1.3 演进规划：真实外部集成与执行引擎增强（3–4 周，进行中）
+## 3.6 V1.3 演进规划：真实外部集成与执行引擎增强（3–4 周）— ✅ 已完成（SemVer `v0.3.0`）
 
 > **规划目标**：在保持 `domain/` 与 `application/` 零框架/零外部协议依赖的前提下，通过 `ToolProvider` 接入标准 MCP 工具、打通自定义 Team Mission 编排闭环、将 `sandbox.test.run` 接入 Development 流程，并补齐组织级 Webhook 通知与失败重试能力。  
 > **代码版本对应**：本阶段按 SemVer 规划为 `v0.3.0`。
 
 | 周期 | 任务编号 | 任务名称 | 核心交付内容 | 验收标准与必补测试 |
 |---|---|---|---|---|
-| **Week 1** | **V1.3-T1** | **MCP ToolProvider 接入** | 基于 `ToolProvider` 接口实现标准 MCP JSON-RPC 2.0 HTTP 客户端，自动发现 `tools/list` 并代理 `tools/call`，全程受 `PolicyEngine` 白名单、超时与 SSRF 护栏管控。 | 1. 零第三方重型 SDK，不污染 `domain/` 与 `application/`；<br>2. 负面测试：未授权工具被 `PolicyEngine` 拦截、内网 SSRF 地址拒绝、超时中断与错误透传。 |
-| **Week 1–2** | **V1.3-T2** | **自定义 Team Mission 编排闭环** | 支持用户基于 L3 编辑的自定义 Agent + Team + WorkflowTemplate 直接发起 Mission，复用 `POST /api/v1/team-missions` 与 Planner DAG 校验。 | 1. 严禁新增 `Mission.mode`；<br>2. 负面测试：跨租户 Team/Workflow 引用拒绝、非法 DAG 拦截。 |
+| **Week 1** | **V1.3-T1** ✅ | **MCP ToolProvider 接入** | 基于 `ToolProvider` 接口实现标准 MCP JSON-RPC 2.0 HTTP 客户端，自动发现 `tools/list` 并代理 `tools/call`，全程受 `PolicyEngine` 白名单、超时与 SSRF 护栏管控。 | 1. 零第三方重型 SDK，不污染 `domain/` 与 `application/`；<br>2. 负面测试：未授权工具被 `PolicyEngine` 拦截、内网 SSRF 地址拒绝、超时中断与错误透传。 |
+| **Week 1–2** | **V1.3-T2** ✅ | **自定义 Team Mission 编排闭环** | 支持用户基于 L3 编辑的自定义 Agent + Team + WorkflowTemplate 直接发起 Mission，复用 `POST /api/v1/team-missions` 与 Planner DAG 校验。 | 1. 严禁新增 `Mission.mode`；<br>2. 负面测试：跨租户 Team/Workflow 引用拒绝、非法 DAG 拦截。 |
 | **Week 2–3** | **V1.3-T3** ✅ | **Development 场景接入 `sandbox.test.run`** | 将 `sandbox.test.run` 接入 Development 团队 Tester 阶段：develop 阶段持久化只读克隆到 `storage/clones/...`，test 阶段在隔离目录内运行白名单测试。 | 1. 零密钥透传、超时强杀；<br>2. 仍不做远端 `git push` / 自动 PR。 |
 | **Week 3–4** | **V1.3-T4** ✅ | **Webhook 通知与失败 WorkItem 受控重试** | 组织级 Webhook（HMAC-SHA256 + 幂等键）在 `completed`/`failed`/`waiting_approval`/`cancelled` 时投递；`POST /api/v1/work-items/{id}/retry` 支持 `failed→ready` 受控重试并续跑后续节点。 | 1. 回调密钥走 `Secret` 白名单 DTO；<br>2. 重试遵循状态机 + CAS；跨租户拒绝。 |
+
+### V1.3 明确边界（继续不做）
+- 仍不做远端 `git push` / 自动 PR / deploy key / 自动 rebase；
+- 仍不做可视化 Workflow 拖拽编辑器；
+- 仍不引入 Redis、Kafka、向量数据库或自动支付计费系统；
+- 不启动外部 Agent Harness 进程；MCP 仅通过 HTTP JSON-RPC `ToolProvider` 适配，不嵌入进程式 MCP SDK。
 
 ---
 
@@ -248,6 +254,7 @@
 | **集成测试** | 数据库迁移、复合外键跨租户拒绝、**存储层 CAS 并发竞争测试**、**Append-Only 触发器拒改测试**、Auto-Provision 并发幂等、ModelProvider(Mock) + Tool Call、Queue/Workflow 恢复、Artifact 租户鉴权下载、限流巡检 Job | M1 起每次 PR 必跑（SQLite） |
 | **双库矩阵测试** | 在 SQLite 与 PostgreSQL 上并行跑通全量 Migration、租户约束、触发器与核心 Repository 集成测试 | **M3 起强制纳入 CI 合并门禁** |
 | **端到端测试（E2E）** | 新用户首登自动置备 → Quick Ask → Research 场景卡（M2.5 单 Agent & M5 多 Agent）→ 人工审批 → Artifact 下载与完整性校验 → Worker 崩溃恢复 | M2.5、M4、M5 里程碑必跑 |
+| **实机 HTTP 回归（可选）** | 对本地 Web + `queue:work` 跑 `scripts/live-e2e-v13.ps1`（V1.2/V1.3：版本编辑、stream、RBAC、自定义 Team Mission、Webhook HMAC、WorkItem retry、Development sandbox） | V1.3 收口与发版前建议跑；需 `MOSAIC_ALLOW_FILE_GIT=1` / `MOSAIC_ALLOW_PRIVATE_WEBHOOK=1`（仅本地） |
 
 ---
 

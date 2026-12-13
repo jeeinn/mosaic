@@ -75,7 +75,7 @@ type ExecutionHarness interface {
 }
 
 // ToolProvider supplies tools for one run (Provider 3 of 4).
-// The built-in registry is the only implementation. An MCP client is not included.
+// Built-in tools are the default; V1.3 adds providers/mcp (HTTP JSON-RPC), not an in-process MCP SDK.
 type ToolProvider interface {
 	Name() string
 	BuildForRun(workspaceID, projectID, missionRunID, executionID string) []Tool

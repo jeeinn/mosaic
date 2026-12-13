@@ -56,6 +56,7 @@
 | Platform & Governance | `Event` | `events` | `evt_` | 系统状态变化与产品行为事件 |
 | Platform & Governance | `AuditLog` | `audit_logs` | `aud_` | 安全与管理操作不可变审计记录 |
 | Platform & Governance | `IntegrityCheckRun` | `integrity_check_runs` | `chk_` | 只读完整性巡检任务记录 |
+| Platform & Governance | `WebhookEndpoint` | `webhook_endpoints` | `whk_` | 组织级出站 Webhook（事件订阅 + Secret 签名） |
 
 ---
 
@@ -68,13 +69,14 @@
 3. **Agent & Capability**：`Agent`、`AgentVersion`、`ModelProvider`、`Tool`（代码注册表 + 权限配置）、`ToolPermission`。
 4. **Team & Workflow**：`Team`、`TeamVersion`、`TeamMember`、`WorkflowTemplate`、`WorkflowVersion`。
 5. **Mission & Execution**：`Mission`、`MissionRun`、`WorkItem`、`Execution`、`Approval`。
-6. **Platform & Governance**：`Secret`、`UsageRecord`、`Quota`、`Event`、`AuditLog`、`IntegrityCheckRun`。
+6. **Platform & Governance**：`Secret`、`UsageRecord`、`Quota`、`Event`、`AuditLog`、`IntegrityCheckRun`、`WebhookEndpoint`。
 
 ### 3.2 核心实体关系拓扑
 
 ```text
 Organization (org_)
   ├── OrganizationMember (mem_) ── User (usr_)
+  ├── WebhookEndpoint (whk_) ── Secret (sec_)
   ├── ModelProvider (mpv_) ── Secret (sec_)
   ├── Agent (agt_) ── AgentVersion (agv_) [Append-Only]
   ├── WorkflowTemplate (wft_) ── WorkflowVersion (wfv_) [Append-Only]

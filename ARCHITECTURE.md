@@ -169,7 +169,7 @@ ExecutionLoop (护栏检查：循环次数/Token/超时/取消)
 |---|---|---|
 | `ModelProvider` | 调用大模型生成文本与 Tool Calls | **实现**：OpenAI 兼容、Anthropic、Mock |
 | `ExecutionHarness` | 外部 Agent 执行环境（OpenCode / Codex / Claude Code） | **接口已落地**；唯一实现是 `NativeRuntime`，不启动外部进程 |
-| `ToolProvider` | 外部工具源（如未来 MCP） | **接口已落地**；唯一实现是内置工具，不连接 MCP 进程 |
+| `ToolProvider` | 外部工具源（含 MCP） | **V1.3 已实现** `providers/mcp` HTTP JSON-RPC 客户端（`tools/list` / `tools/call`）；内置工具仍为默认实现；**不**嵌入进程式 MCP SDK、**不**启动外部 Harness |
 | `VCSProvider` | 代码仓只读访问 | **V1.1 已实现只读克隆**（`providers/vcs`，严禁远端推送/PR） |
 
 ### 4.4 MVP 内置工具集
@@ -179,6 +179,8 @@ ExecutionLoop (护栏检查：循环次数/Token/超时/取消)
 - 项目受控工作区文件读（`project.file.read`，路径限制在当前租户与项目的 `files/` 目录；不做任意写）
 - 受控 HTTP GET 检索（带 SSRF 内网地址阻断与超时限制）
 - Markdown Artifact 创建工具（自动计算内容 SHA-256 并登记）
+- 受控沙箱测试执行（`sandbox.test.run`：白名单命令、隔离目录、超时强杀、密钥环境变量擦除）
+- MCP 发现工具（经 `ToolProvider` 命名空间 `mcp.{server}.{tool}`，仍须写入 Agent `allowed_tools`）
 
 ---
 
