@@ -287,9 +287,9 @@ V1.0 自部署默认使用 SQLite，必须配置：
 
 为支撑“配置+执行双快照 + Append-Only + SHA-256”的核心差异化承诺，同时避免在 SQLite 下阻塞正常业务写入：
 - 提供**按需单 Run 校验 API**（实时重算单个 `MissionRun` 的 `evidence_ledger` 哈希链与关联 `Artifact` 文件 SHA-256，毫秒级返回校验报告）。
-- 提供**后台只读巡检 Job**：
+- 提供**只读巡检**（目标形态为后台 Job；当前 `POST /api/v1/integrity-checks` 仍同步执行，`sleep_ms` 默认 200，批大小 ≤ 50；总时长上限与 Job 化见审计 P1-7 待办）：
   - 使用独立只读连接（SQLite `mode=ro` 或读连接池）；
-  - 强制批次限流（默认每批 ≤ 50 条 `MissionRun`，批间休眠 ≥ 200ms，单次巡检总时长上限可配）；
+  - 强制批次限流（默认每批 ≤ 50 条 `MissionRun`，批间休眠 ≥ 200ms）；
   - 仅在巡检结束时单次写入 `integrity_check_runs` 汇总结果，发现篡改立即写入高优先级 `AuditLog` 与告警事件。
 
 ### 7.3 成本与配额控制

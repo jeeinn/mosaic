@@ -29,6 +29,7 @@ storage/*.sqlite-shm
 storage/framework/
 storage/artifacts/
 storage/clones/
+storage/e2e-artifacts-pg/
 **/storage/clones/
 
 # Frontend dependencies & build artifacts
@@ -41,3 +42,4 @@ bootstrap/ssr/
 .idea/
 .vscode/
 .cursor/
+.workbuddy/

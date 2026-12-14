@@ -30,7 +30,7 @@
 
 > **核心策略**：第 5 周（M2.5）即交付可用产品闭环，避免走到第 10 周仍无端到端产物；双库 CI 后移至 M3 准入门禁，不拖慢 M0–M2 单人起盘节奏。
 
-> **进度注（2026-12-14）**：私仓只读、埋点叙事与 **V1.4 阶段 C**（多仓 / 模型目录 / 发版独立页 / Workspace 模态）已落地。**下一闸门：阶段 B**——须先修订红线 10 与 `PRD.md` §10.1，再做 SSH / 受控 `git push` / `ai/task-*` PR。仍不做 Workflow 拖拽编辑器。
+> **进度注（2026-12-14）**：私仓只读、埋点叙事与 **V1.4 阶段 C** 已落地；阶段 B 闸门已开并推进中。审计止损：`sessions.user_id` TEXT（PG）、push 须 `completed`+`change.patch`、HTTPS clone 去凭据、双库 JSON 断言修复。仍不做自动 PR / Workflow 拖拽编辑器。
 
 ---
 
@@ -267,13 +267,13 @@
 | **Week 1–2** | **V1.4-C3** ✅ | **发版 UX 对齐** | Agent/Team/Workflow 发版从行内展开改为与编排一致的独立页 | 与 ConfirmDialog / 列表+创建模式一致；`vue-tsc` 绿 |
 | **Week 2** | **V1.4-C4** ✅ | **Workspace 表单统一** | 工作区页改为列表 + 添加模态（对齐编排资源页） | 创建/切换/权限负面路径不回归 |
 
-### 阶段 B：SSH 写回闭环 — 🔲 实施中（闸门已开）
+### 阶段 B：SSH 写回闭环 — 🔲 收口中（闸门已开）
 
 | 周期 | 任务编号 | 任务名称 | 核心交付 |
 |---|---|---|---|
-| **Week 1** | **V1.4-B1** | **DeployCredential** | `deploy_credentials` + 私钥密存 `secrets`；project/workspace 作用域；公钥展示 |
-| **Week 1** | **V1.4-B2** | **全链路 SSH** | 新仓仅 SSH URL；探测 `ls-remote`；develop/test 用 SSH clone（受信私网） |
-| **Week 1–2** | **V1.4-B3** | **受控 push** | `ai/task-*` 建分支并 push；禁 force；审计/脱敏；不做自动 PR |
+| **Week 1** | **V1.4-B1** ✅ | **DeployCredential** | `deploy_credentials` + 私钥密存 `secrets`；project/workspace 作用域；公钥展示 |
+| **Week 1** | **V1.4-B2** ✅ | **全链路 SSH** | 新仓仅 SSH URL；探测 `ls-remote`；develop/test 用 SSH clone（受信私网） |
+| **Week 1–2** | **V1.4-B3** 🔧 | **受控 push** | `ai/task-*` + Human Gate（仅 `completed`）+ 应用 `change.patch`；禁 force/覆盖；空提交拒绝；审计/脱敏；不做自动 PR |
 
 ### V1.4 明确边界（继续不做）
 - 仍不做自动 PR / 自动 rebase / force push / 任意分支写入；
