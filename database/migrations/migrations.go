@@ -20,4 +20,5 @@ var All = []db.Migration{
 	{Name: "2026_12_14_000080_add_agent_version_model_provider", Run: addAgentVersionModelProvider},
 	{Name: "2026_12_14_000090_add_project_repo_secret", Run: addProjectRepoSecret},
 	{Name: "2026_12_14_000100_create_deploy_credentials", Run: createDeployCredentials},
+	{Name: "2026_12_14_000110_add_mission_workflow_template", Run: addMissionWorkflowTemplate},
 }

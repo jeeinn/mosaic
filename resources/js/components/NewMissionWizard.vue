@@ -7,17 +7,15 @@ import type { ProjectRepoRow, ProjectSummary, WorkflowRow } from '@/lib/types';
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ close: []; submitted: [missionId: string] }>();
 
-const step = ref(1);
 const goal = ref('');
 const projects = ref<ProjectSummary[]>([]);
 const workflows = ref<WorkflowRow[]>([]);
 const selectedProjectID = ref('');
 const selectedWorkflowID = ref('');
 const projectRepoCount = ref(0);
+const executeNow = ref(false);
 const submitting = ref(false);
 const errorMsg = ref('');
-
-const maxStep = 4;
 
 const selectedProject = computed(() => projects.value.find((p) => p.id === selectedProjectID.value));
 const selectedWorkflow = computed(() => workflows.value.find((w) => w.id === selectedWorkflowID.value));
@@ -28,7 +26,7 @@ const needsRepos = computed(() => {
     return kind === 'development' || wfName.includes('development');
 });
 
-const canStart = computed(() => {
+const canSubmit = computed(() => {
     if (!goal.value.trim() || !selectedProjectID.value || !selectedWorkflowID.value) return false;
     if (needsRepos.value && projectRepoCount.value < 1) return false;
     return true;
@@ -42,7 +40,8 @@ async function loadOptions() {
     if (p.code === 0 && p.data) projects.value = p.data.items;
     if (wf.code === 0 && wf.data) workflows.value = wf.data.items;
     if (!selectedProjectID.value && projects.value.length) {
-        selectedProjectID.value = projects.value[0].id;
+        const preferDev = projects.value.find((x) => x.kind === 'development');
+        selectedProjectID.value = preferDev?.id || projects.value[0].id;
     }
     if (!selectedWorkflowID.value && workflows.value.length) {
         selectedWorkflowID.value = workflows.value[0].id;
@@ -59,41 +58,19 @@ async function refreshRepoCount() {
     if (json.code === 0 && json.data) projectRepoCount.value = json.data.items.length;
 }
 
-function next() {
-    errorMsg.value = '';
-    if (step.value === 1 && !goal.value.trim()) {
-        errorMsg.value = '请填写任务目标';
-        return;
-    }
-    if (step.value === 2 && !selectedProjectID.value) {
-        errorMsg.value = '请选择项目，或先去工作区创建';
-        return;
-    }
-    if (step.value === 3 && !selectedWorkflowID.value) {
-        errorMsg.value = '请选择工作流，或先去编排配置';
-        return;
-    }
-    if (step.value < maxStep) step.value += 1;
-}
-
-function back() {
-    errorMsg.value = '';
-    if (step.value > 1) step.value -= 1;
-}
-
 async function submit() {
     errorMsg.value = '';
-    if (!canStart.value) {
+    if (!canSubmit.value) {
         if (needsRepos.value && projectRepoCount.value < 1) {
             errorMsg.value = '该项目尚未登记仓库，请先到编排 · 仓库登记';
         } else {
-            errorMsg.value = '请完成项目与工作流选择';
+            errorMsg.value = '请填写目标并选择项目、工作流';
         }
         return;
     }
     submitting.value = true;
     try {
-        const json = await apiFetch<{ mission?: { id: string }; mission_run: { id: string } }>(
+        const json = await apiFetch<{ mission?: { id: string }; mission_run?: { id: string } }>(
             '/api/v1/team-missions',
             {
                 method: 'POST',
@@ -103,19 +80,18 @@ async function submit() {
                     goal: goal.value.trim(),
                     entry_source: 'wizard',
                     scene_type: 'custom',
+                    execute_now: executeNow.value,
                 }),
             },
         );
         if (json.code !== 0 || !json.data) throw new Error(json.message || '提交失败');
-        let missionID = json.data.mission?.id || '';
-        const runID = json.data.mission_run.id;
-        if (!missionID && runID) {
-            const detail = await apiFetch<{ mission: { id: string } }>(`/api/v1/mission-runs/${runID}`);
-            missionID = detail.data?.mission.id || '';
-        }
-        emit('submitted', missionID || runID);
+        const missionID = json.data.mission?.id || '';
+        const started = executeNow.value;
+        emit('submitted', missionID);
         emit('close');
-        if (missionID) router.visit(`/missions/${missionID}`);
+        goal.value = '';
+        executeNow.value = false;
+        if (started && missionID) router.visit(`/missions/${missionID}`);
         else router.visit('/missions');
     } catch (e) {
         errorMsg.value = e instanceof Error ? e.message : '提交失败';
@@ -128,8 +104,8 @@ watch(
     () => props.open,
     (v) => {
         if (v) {
-            step.value = 1;
             errorMsg.value = '';
+            executeNow.value = false;
             void loadOptions();
         }
     },
@@ -153,24 +129,24 @@ onMounted(() => {
             <div class="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
                 <div>
                     <h2 class="text-sm font-semibold">新建任务</h2>
-                    <p class="text-[11px] text-zinc-500">步骤 {{ step }} / {{ maxStep }} · 目标 → 项目 → 工作流 → 开始</p>
+                    <p class="text-[11px] text-zinc-500">填写目标并选择项目、工作流后创建</p>
                 </div>
                 <button type="button" class="text-xs text-zinc-500 underline" @click="emit('close')">关闭</button>
             </div>
 
-            <div class="flex-1 overflow-y-auto px-4 py-4">
-                <div v-if="step === 1" class="space-y-3">
-                    <label class="block text-xs font-medium text-zinc-700">任务目标</label>
+            <div class="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+                <div>
+                    <label class="mb-1 block text-xs font-medium text-zinc-700">任务目标</label>
                     <textarea
                         v-model="goal"
-                        rows="4"
+                        rows="3"
                         class="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
                         placeholder="描述你要完成的需求或问题…"
                     />
                 </div>
 
-                <div v-else-if="step === 2" class="space-y-3">
-                    <label class="block text-xs font-medium text-zinc-700">选择项目</label>
+                <div>
+                    <label class="mb-1 block text-xs font-medium text-zinc-700">项目</label>
                     <select
                         v-if="projects.length"
                         v-model="selectedProjectID"
@@ -182,13 +158,13 @@ onMounted(() => {
                         暂无项目。
                         <a href="/workspace" class="underline">去工作区创建项目</a>
                     </p>
-                    <p v-if="selectedProjectID" class="text-[11px] text-zinc-500">
-                        已绑定仓库：{{ projectRepoCount }} 个（只读摘要；在编排 · 仓库管理）
+                    <p v-if="selectedProjectID" class="mt-1 text-[11px] text-zinc-500">
+                        已绑定仓库：{{ projectRepoCount }} 个
                     </p>
                 </div>
 
-                <div v-else-if="step === 3" class="space-y-3">
-                    <label class="block text-xs font-medium text-zinc-700">选择工作流</label>
+                <div>
+                    <label class="mb-1 block text-xs font-medium text-zinc-700">工作流</label>
                     <select
                         v-if="workflows.length"
                         v-model="selectedWorkflowID"
@@ -200,7 +176,7 @@ onMounted(() => {
                         暂无工作流。
                         <a href="/orchestration/workflows" class="underline">去编排配置工作流</a>
                     </p>
-                    <p v-if="needsRepos && projectRepoCount < 1" class="text-xs text-amber-700">
+                    <p v-if="needsRepos && projectRepoCount < 1" class="mt-1 text-xs text-amber-700">
                         该研发流需要至少 1 个已登记仓库。
                         <a
                             :href="`/orchestration/repos?project_id=${encodeURIComponent(selectedProjectID)}`"
@@ -209,42 +185,26 @@ onMounted(() => {
                     </p>
                 </div>
 
-                <div v-else class="space-y-2 text-xs text-zinc-700">
-                    <p><span class="text-zinc-500">目标：</span>{{ goal }}</p>
-                    <p><span class="text-zinc-500">项目：</span>{{ selectedProject?.name }}（{{ selectedProject?.kind }}）</p>
-                    <p><span class="text-zinc-500">工作流：</span>{{ selectedWorkflow?.name }}</p>
-                    <p v-if="needsRepos" class="text-[11px] text-zinc-500">仓库数：{{ projectRepoCount }}</p>
-                    <p class="text-[11px] text-zinc-400">Agent / Team / 仓库请在编排页配置；向导仅发起。</p>
-                </div>
+                <label class="flex items-center gap-2 text-xs text-zinc-700">
+                    <input v-model="executeNow" type="checkbox" class="rounded border-zinc-300" />
+                    创建后立即执行
+                </label>
+                <p class="text-[11px] text-zinc-400">默认不勾选：仅建单，可在任务列表点「执行」。</p>
 
-                <p v-if="errorMsg" class="mt-3 text-xs text-red-600">{{ errorMsg }}</p>
+                <p v-if="errorMsg" class="text-xs text-red-600">{{ errorMsg }}</p>
             </div>
 
-            <div class="flex items-center justify-between gap-2 border-t border-zinc-200 px-4 py-3">
-                <button
-                    type="button"
-                    class="rounded border border-zinc-300 px-3 py-1.5 text-xs disabled:opacity-40"
-                    :disabled="step === 1 || submitting"
-                    @click="back"
-                >
-                    上一步
+            <div class="flex items-center justify-end gap-2 border-t border-zinc-200 px-4 py-3">
+                <button type="button" class="rounded border border-zinc-300 px-3 py-1.5 text-xs" @click="emit('close')">
+                    取消
                 </button>
                 <button
-                    v-if="step < maxStep"
-                    type="button"
-                    class="rounded bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white"
-                    @click="next"
-                >
-                    下一步
-                </button>
-                <button
-                    v-else
                     type="button"
                     class="rounded bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white disabled:opacity-50"
-                    :disabled="submitting || !canStart"
+                    :disabled="submitting || !canSubmit"
                     @click="submit"
                 >
-                    {{ submitting ? '提交中…' : '开始' }}
+                    {{ submitting ? '创建中…' : '创建' }}
                 </button>
             </div>
         </div>

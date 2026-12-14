@@ -386,7 +386,7 @@ func (s *Service) CreateDeployCredential(ctx context.Context, tc domten.TenantCo
 	scopeID = strings.TrimSpace(scopeID)
 	name = strings.TrimSpace(name)
 	if name == "" {
-		name = "deploy-key"
+		return domten.DeployCredentialDTO{}, fmt.Errorf("%w: name (备注) is required", shared.ErrInvalidArgument)
 	}
 	switch st {
 	case domten.DeployScopeProject:
@@ -415,9 +415,9 @@ func (s *Service) CreateDeployCredential(ctx context.Context, tc domten.TenantCo
 	if err != nil {
 		return domten.DeployCredentialDTO{}, err
 	}
-	secName := fmt.Sprintf("ssh-dk-%s-%s", scopeID, shared.NewID("tmp")[4:12])
+	credID := shared.NewID(shared.PrefixDeployCredential)
 	secDTO, err := s.gov.CreateSecret(ctx, tc, appgov.CreateSecretInput{
-		Name:         secName,
+		Name:         "ssh-dk-" + credID,
 		ProviderType: "ssh_deploy_key",
 		Plaintext:    pair.PrivatePEM,
 	})
@@ -426,7 +426,7 @@ func (s *Service) CreateDeployCredential(ctx context.Context, tc domten.TenantCo
 	}
 	now := s.clock.NowUTC()
 	cred := domten.DeployCredential{
-		ID:             shared.NewID(shared.PrefixDeployCredential),
+		ID:             credID,
 		OrganizationID: tc.OrganizationID,
 		ScopeType:      st,
 		ScopeID:        scopeID,

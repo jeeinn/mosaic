@@ -85,6 +85,28 @@ func TestDeployCredentialCreateNoPrivateKeyLeak(t *testing.T) {
 		AssertStatus(http.StatusNotFound)
 }
 
+func TestDeployCredentialNameRequired(t *testing.T) {
+	client := tests.New(t)
+	user := registerUser(t, client, "DKNameUser", "dk-name@mosaic.dev", "password123")
+	devProj := createDevelopmentProject(t, client, user.Bootstrap.DefaultWorkspaceID)
+	client.PostJSON("/api/v1/deploy-credentials", map[string]string{
+		"scope_type": "project",
+		"scope_id":   devProj,
+		"name":       "   ",
+	}).AssertStatus(http.StatusBadRequest)
+	// Unlimited rotation: multiple named keys on same project are allowed.
+	client.PostJSON("/api/v1/deploy-credentials", map[string]string{
+		"scope_type": "project",
+		"scope_id":   devProj,
+		"name":       "gitea-a",
+	}).AssertStatus(http.StatusCreated)
+	client.PostJSON("/api/v1/deploy-credentials", map[string]string{
+		"scope_type": "project",
+		"scope_id":   devProj,
+		"name":       "gitea-b",
+	}).AssertStatus(http.StatusCreated)
+}
+
 func TestRevokeDeployCredential(t *testing.T) {
 	client := tests.New(t)
 	user := registerUser(t, client, "RevokeDKUser", "revoke-dk@mosaic.dev", "password123")

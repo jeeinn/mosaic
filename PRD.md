@@ -92,7 +92,7 @@ Mosaic 将全部配置按使用频率与作用域划分为 **四层（L0–L3）
    - 固定路径：**目标** → **选 Project** → **选 Workflow** → **开始**。
    - VCS 仓挂在 Project 上（`project_repos`）；向导只展示已绑定仓库数量摘要，不内联登记仓。
    - 向导内**不**新建/编辑 Agent、Team、Workflow、仓库；缺配置时只链到对应编排页或工作区。
-   - 提交主路径：`POST /api/v1/team-missions`（`project_id` + `workflow_template_id` + `goal`；`team_id` 可选，由服务端从项目绑定或活跃 Team 解析）。
+   - 提交主路径：`POST /api/v1/team-missions`（`project_id` + `workflow_template_id` + `goal`；`team_id` 可选——有覆盖工作流 Agent 的 Team 则绑定，否则 `team_id=NULL` 走独立 Agent）。
    - 首页 **Quick Ask** 一框保留（零门槛，不经向导）。场景 preset API（research/content/development）可保留兼容/测试；UI 主路径不再依赖向导内模板卡。
 
 ### 4.2 场景能力与编排配置

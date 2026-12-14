@@ -10,18 +10,19 @@ import (
 // Mission represents a user goal.
 // RED LINE (DOMAIN-MODEL.md §4.1): NEVER add a Mode field. Express solo/Quick Ask via TeamID == nil.
 type Mission struct {
-	ID              string        `json:"id"`
-	OrganizationID  string        `json:"organization_id"`
-	ProjectID       string        `json:"project_id"`
-	TeamID          *string       `json:"team_id,omitempty"`
-	DefaultAgentID  *string       `json:"default_agent_id,omitempty"`
-	Title           string        `json:"title"`
-	Goal            string        `json:"goal"`
-	Status          MissionStatus `json:"status"`
-	Version         int           `json:"version"`
-	CreatedByUserID string        `json:"created_by_user_id"`
-	CreatedAt       time.Time     `json:"created_at"`
-	UpdatedAt       time.Time     `json:"updated_at"`
+	ID                  string        `json:"id"`
+	OrganizationID      string        `json:"organization_id"`
+	ProjectID           string        `json:"project_id"`
+	TeamID              *string       `json:"team_id,omitempty"`
+	DefaultAgentID      *string       `json:"default_agent_id,omitempty"`
+	WorkflowTemplateID  string        `json:"workflow_template_id,omitempty"`
+	Title               string        `json:"title"`
+	Goal                string        `json:"goal"`
+	Status              MissionStatus `json:"status"`
+	Version             int           `json:"version"`
+	CreatedByUserID     string        `json:"created_by_user_id"`
+	CreatedAt           time.Time     `json:"created_at"`
+	UpdatedAt           time.Time     `json:"updated_at"`
 }
 
 type MissionRun struct {
@@ -111,13 +112,24 @@ type Artifact struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
+// ListMissionsFilter supports paginated mission tables (title/goal search + status).
+type ListMissionsFilter struct {
+	Query  string
+	Status string
+	Limit  int
+	Offset int
+}
+
 type MissionRepository interface {
 	CreateMissionBundle(ctx context.Context, tc tenancy.TenantContext, m Mission, run MissionRun, wi WorkItem, exe Execution) error
+	CreateMission(ctx context.Context, tc tenancy.TenantContext, m Mission) error
 	CreateTeamMissionAndRun(ctx context.Context, tc tenancy.TenantContext, m Mission, run MissionRun) error
+	CreateRun(ctx context.Context, tc tenancy.TenantContext, run MissionRun) error
 	CreateWorkItems(ctx context.Context, tc tenancy.TenantContext, items []WorkItem) error
 	CreateExecution(ctx context.Context, tc tenancy.TenantContext, exe Execution) error
 	FindMission(ctx context.Context, tc tenancy.TenantContext, missionID string) (Mission, error)
 	ListMissions(ctx context.Context, tc tenancy.TenantContext, limit int) ([]Mission, error)
+	ListMissionsPage(ctx context.Context, tc tenancy.TenantContext, f ListMissionsFilter) ([]Mission, int, error)
 	TransitionMissionStatus(ctx context.Context, tc tenancy.TenantContext, missionID string, from, to MissionStatus, updatedAt time.Time) error
 
 	FindRun(ctx context.Context, tc tenancy.TenantContext, runID string) (MissionRun, error)

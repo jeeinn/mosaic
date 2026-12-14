@@ -150,6 +150,7 @@ func (s *Service) startScenePresetMission(ctx context.Context, tc tenancy.Tenant
 		ModelProviderID:    in.ModelProviderID,
 		EntrySource:        "preset",
 		SceneType:          preset.SceneType,
+		ExecuteNow:         true,
 	})
 }
 

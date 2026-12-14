@@ -367,7 +367,9 @@ Inertia 页面：`/orchestration` → `/orchestration/agents`；另有 `/orchest
 | `POST` | `/api/v1/agents/{agent}/archive` | Agent 归档（`status=archived`） |
 | `POST` | `/api/v1/teams/{team}/archive` | Team 归档 |
 | `POST` | `/api/v1/workflows/{workflow}/archive` | WorkflowTemplate 归档 |
-| `POST` | `/api/v1/team-missions` | 主发起路径：`project_id` + `workflow_template_id` + `goal`（`team_id` 可选） |
+| `GET` | `/api/v1/missions` | 任务分页列表：`page`/`page_size`/`q`（标题·目标）/`status`；含 project/workflow、`can_execute` |
+| `POST` | `/api/v1/missions/{id}/execute` | 对 `ready`/`draft` 且尚 Run 的任务启动首个 MissionRun |
+| `POST` | `/api/v1/team-missions` | 主发起路径：`project_id` + `workflow_template_id` + `goal`；`execute_now` 默认 true |
 | `POST` | `/api/v1/development/team-missions` | Development：`project_id` + `topic`；仓由项目带出；拒绝裸 `repo_url` |
 
 列表接口仅返回 `status=active` 的 Agent / Team / WorkflowTemplate。

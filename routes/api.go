@@ -180,7 +180,10 @@ func API(route *routing.Router, cfg *config.Config) {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).StartDevelopmentTeamMission(r)
 			})
 			scoped.Get("/missions", func(r *web.Request) *web.Response {
-				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).ListMissions(r)
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).ListMissions(r)
+			})
+			scoped.Post("/missions/{mission}/execute", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).ExecuteMission(r)
 			})
 			scoped.Get("/mission-runs/{run}", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).GetRunDetail(r)

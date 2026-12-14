@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -55,13 +56,33 @@ type SubmitTeamMissionInput struct {
 	ModelProviderID    string
 	EntrySource        string // wizard | preset (default wizard)
 	SceneType          string // research|content|development|custom
+	ExecuteNow         bool   // false → ready mission only; true → create run + start workflow
 	CandidatePlan      *domwf.MissionPlan // optional explicit/test plan still strictly validated by Orchestrator!
 }
 
 type SubmitTeamMissionResult struct {
-	Mission    dommsn.Mission    `json:"mission"`
-	MissionRun dommsn.MissionRun `json:"mission_run"`
-	WorkflowID string            `json:"workflow_id"`
+	Mission    dommsn.Mission     `json:"mission"`
+	MissionRun *dommsn.MissionRun `json:"mission_run,omitempty"`
+	WorkflowID string             `json:"workflow_id,omitempty"`
+}
+
+// MissionListItem is the list DTO with project/workflow labels for the UI.
+type MissionListItem struct {
+	ID                 string `json:"id"`
+	ProjectID          string `json:"project_id"`
+	ProjectName        string `json:"project_name,omitempty"`
+	ProjectKind        string `json:"project_kind,omitempty"`
+	WorkflowTemplateID string `json:"workflow_template_id,omitempty"`
+	WorkflowName       string `json:"workflow_name,omitempty"`
+	TeamID             string `json:"team_id,omitempty"`
+	Title              string `json:"title"`
+	Goal               string `json:"goal"`
+	Status             string `json:"status"`
+	CreatedAt          any    `json:"created_at"`
+	UpdatedAt          any    `json:"updated_at"`
+	LatestRunID        string `json:"latest_run_id,omitempty"`
+	LatestRunStatus    string `json:"latest_run_status,omitempty"`
+	CanExecute         bool   `json:"can_execute"`
 }
 
 type PlannedWorkItem struct {
@@ -483,49 +504,64 @@ func (s *Service) SubmitTeamMission(ctx context.Context, tc tenancy.TenantContex
 		return SubmitTeamMissionResult{}, fmt.Errorf("%w: workflow template is archived", shared.ErrInvalidArgument)
 	}
 
-	teamID := strings.TrimSpace(in.TeamID)
-	if teamID == "" {
-		linked, linkErr := s.teams.ListByProject(ctx, tc, projectID)
-		if linkErr != nil {
-			return SubmitTeamMissionResult{}, linkErr
-		}
-		for _, cand := range linked {
-			if cand.Status != domtm.StatusArchived {
-				teamID = cand.ID
-				break
-			}
-		}
-		if teamID == "" {
-			all, listErr := s.teams.List(ctx, tc)
-			if listErr != nil {
-				return SubmitTeamMissionResult{}, listErr
-			}
-			for _, cand := range all {
-				if cand.Status != domtm.StatusArchived {
-					teamID = cand.ID
-					break
-				}
-			}
-		}
-		if teamID == "" {
-			return SubmitTeamMissionResult{}, fmt.Errorf("%w: team_id is required (link a team to the project or create one under orchestration)", shared.ErrInvalidArgument)
-		}
-	}
-
-	tm, err := s.teams.FindByID(ctx, tc, teamID)
-	if err != nil {
-		return SubmitTeamMissionResult{}, err
-	}
-	if tm.Status == domtm.StatusArchived {
-		return SubmitTeamMissionResult{}, fmt.Errorf("%w: team is archived", shared.ErrInvalidArgument)
-	}
-	in.TeamID = teamID
 	in.ProjectID = projectID
 	in.WorkflowTemplateID = workflowID
 
-	// If an explicit candidate plan was provided, pre-validate DAG before accepting (AC-04)
-	if in.CandidatePlan != nil {
-		if _, err := s.validateCandidatePlan(ctx, tc, tm.CurrentVersionID, tpl.CurrentVersionID, *in.CandidatePlan); err != nil {
+	teamID := strings.TrimSpace(in.TeamID)
+	if teamID == "" {
+		resolved, resolveErr := s.resolveCoveringTeam(ctx, tc, projectID, tpl.CurrentVersionID)
+		if resolveErr != nil {
+			return SubmitTeamMissionResult{}, resolveErr
+		}
+		teamID = resolved
+	}
+
+	var (
+		tm             *domtm.Team
+		defaultAgentID *string
+		teamVersionID  string
+		agentVersionID string
+	)
+	if teamID != "" {
+		found, findErr := s.teams.FindByID(ctx, tc, teamID)
+		if findErr != nil {
+			return SubmitTeamMissionResult{}, findErr
+		}
+		if found.Status == domtm.StatusArchived {
+			return SubmitTeamMissionResult{}, fmt.Errorf("%w: team is archived", shared.ErrInvalidArgument)
+		}
+		tm = &found
+		teamVersionID = found.CurrentVersionID
+		in.TeamID = found.ID
+		plan := in.CandidatePlan
+		if plan == nil {
+			auto, buildErr := s.buildPlanForVersions(ctx, tc, found.CurrentVersionID, tpl.CurrentVersionID, goal)
+			if buildErr != nil {
+				return SubmitTeamMissionResult{}, buildErr
+			}
+			plan = &auto
+		}
+		if _, err := s.validateCandidatePlan(ctx, tc, found.CurrentVersionID, tpl.CurrentVersionID, *plan); err != nil {
+			return SubmitTeamMissionResult{}, fmt.Errorf("workflow agents must belong to selected team (team=%s workflow=%s): %w", found.ID, tpl.ID, err)
+		}
+	} else {
+		// DOMAIN-MODEL §4.1: team_id may be NULL — independent Agent, no Team required.
+		members, primaryAgentID, soloErr := s.resolveSoloMembers(ctx, tc, tpl.CurrentVersionID)
+		if soloErr != nil {
+			return SubmitTeamMissionResult{}, soloErr
+		}
+		defaultAgentID = &primaryAgentID
+		agentVersionID = members[0].AgentVersionID
+		in.TeamID = ""
+		plan := in.CandidatePlan
+		if plan == nil {
+			auto, buildErr := s.buildPlanForMembers(ctx, tc, members, tpl.CurrentVersionID, goal)
+			if buildErr != nil {
+				return SubmitTeamMissionResult{}, buildErr
+			}
+			plan = &auto
+		}
+		if _, err := s.validatePlanWithMembers(ctx, tc, members, tpl.CurrentVersionID, *plan); err != nil {
 			return SubmitTeamMissionResult{}, err
 		}
 	}
@@ -546,32 +582,26 @@ func (s *Service) SubmitTeamMission(ctx context.Context, tc tenancy.TenantContex
 
 	msnID := shared.NewID(shared.PrefixMission)
 	runID := shared.NewID(shared.PrefixMissionRun)
-	teamID = tm.ID
 
-	msn := dommsn.Mission{
-		ID:              msnID,
-		OrganizationID:  tc.OrganizationID,
-		ProjectID:       strings.TrimSpace(in.ProjectID),
-		TeamID:          &teamID,
-		Title:           title,
-		Goal:            goal,
-		Status:          dommsn.MissionReady,
-		Version:         1,
-		CreatedByUserID: tc.UserID,
-		CreatedAt:       now,
-		UpdatedAt:       now,
+	var teamIDPtr *string
+	if tm != nil {
+		id := tm.ID
+		teamIDPtr = &id
 	}
-	run := dommsn.MissionRun{
-		ID:                runID,
-		OrganizationID:    tc.OrganizationID,
-		MissionID:         msnID,
-		Status:            dommsn.RunQueued,
-		Version:           1,
-		TeamVersionID:     tm.CurrentVersionID,
-		WorkflowVersionID: tpl.CurrentVersionID,
-		ModelProviderID:   providerIDPtr,
-		CreatedAt:         now,
-		UpdatedAt:         now,
+	msn := dommsn.Mission{
+		ID:                 msnID,
+		OrganizationID:     tc.OrganizationID,
+		ProjectID:          projectID,
+		TeamID:             teamIDPtr,
+		DefaultAgentID:     defaultAgentID,
+		WorkflowTemplateID: workflowID,
+		Title:              title,
+		Goal:               goal,
+		Status:             dommsn.MissionReady,
+		Version:            1,
+		CreatedByUserID:    tc.UserID,
+		CreatedAt:          now,
+		UpdatedAt:          now,
 	}
 
 	entrySource := strings.TrimSpace(in.EntrySource)
@@ -583,11 +613,46 @@ func (s *Service) SubmitTeamMission(ctx context.Context, tc tenancy.TenantContex
 	}
 	sceneType := strings.TrimSpace(in.SceneType)
 	if sceneType == "" {
-		if entrySource == "preset" {
-			sceneType = "custom"
-		} else {
-			sceneType = "custom"
+		sceneType = "custom"
+	}
+	hasTeam := tm != nil
+
+	if !in.ExecuteNow {
+		err = s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+			if err := s.missions.CreateMission(txCtx, tc, msn); err != nil {
+				return err
+			}
+			if _, err := s.gov.RecordEvent(txCtx, tc, "mission_intent", map[string]any{
+				"scene_type": sceneType,
+			}); err != nil {
+				return err
+			}
+			_, err := s.gov.RecordEvent(txCtx, tc, "mission_submit", map[string]any{
+				"entry_source": entrySource,
+				"mission_id":   msn.ID,
+				"has_team":     hasTeam,
+				"execute_now":  false,
+			})
+			return err
+		})
+		if err != nil {
+			return SubmitTeamMissionResult{}, err
 		}
+		return SubmitTeamMissionResult{Mission: msn}, nil
+	}
+
+	run := dommsn.MissionRun{
+		ID:                runID,
+		OrganizationID:    tc.OrganizationID,
+		MissionID:         msnID,
+		Status:            dommsn.RunQueued,
+		Version:           1,
+		AgentVersionID:    agentVersionID,
+		TeamVersionID:     teamVersionID,
+		WorkflowVersionID: tpl.CurrentVersionID,
+		ModelProviderID:   providerIDPtr,
+		CreatedAt:         now,
+		UpdatedAt:         now,
 	}
 
 	err = s.tx.WithinTx(ctx, func(txCtx context.Context) error {
@@ -602,7 +667,8 @@ func (s *Service) SubmitTeamMission(ctx context.Context, tc tenancy.TenantContex
 		_, err := s.gov.RecordEvent(txCtx, tc, "mission_submit", map[string]any{
 			"entry_source": entrySource,
 			"mission_id":   msn.ID,
-			"has_team":     true,
+			"has_team":     hasTeam,
+			"execute_now":  true,
 		})
 		return err
 	})
@@ -617,9 +683,155 @@ func (s *Service) SubmitTeamMission(ctx context.Context, tc tenancy.TenantContex
 
 	return SubmitTeamMissionResult{
 		Mission:    msn,
-		MissionRun: run,
+		MissionRun: &run,
 		WorkflowID: wfID,
 	}, nil
+}
+
+// ExecuteMission starts the first MissionRun for a ready mission created with execute_now=false.
+func (s *Service) ExecuteMission(ctx context.Context, tc tenancy.TenantContext, missionID string) (SubmitTeamMissionResult, error) {
+	if !tc.Role.CanWriteResources() {
+		return SubmitTeamMissionResult{}, shared.ErrForbidden
+	}
+	msn, err := s.missions.FindMission(ctx, tc, missionID)
+	if err != nil {
+		return SubmitTeamMissionResult{}, err
+	}
+	if msn.Status != dommsn.MissionReady && msn.Status != dommsn.MissionDraft {
+		return SubmitTeamMissionResult{}, fmt.Errorf("%w: mission status %s cannot execute", shared.ErrInvalidArgument, msn.Status)
+	}
+	if _, err := s.missions.FindLatestRunByMission(ctx, tc, msn.ID); err == nil {
+		return SubmitTeamMissionResult{}, fmt.Errorf("%w: mission already has a run", shared.ErrInvalidArgument)
+	} else if !errors.Is(err, shared.ErrNotFound) {
+		return SubmitTeamMissionResult{}, err
+	}
+	wfID := strings.TrimSpace(msn.WorkflowTemplateID)
+	if wfID == "" {
+		return SubmitTeamMissionResult{}, fmt.Errorf("%w: mission missing workflow_template_id", shared.ErrInvalidArgument)
+	}
+	tpl, err := s.wfTemplates.FindByID(ctx, tc, wfID)
+	if err != nil {
+		return SubmitTeamMissionResult{}, err
+	}
+	if tpl.Status == domwf.StatusArchived {
+		return SubmitTeamMissionResult{}, fmt.Errorf("%w: workflow template is archived", shared.ErrInvalidArgument)
+	}
+	var teamVersionID, agentVersionID string
+	if msn.TeamID != nil && strings.TrimSpace(*msn.TeamID) != "" {
+		tm, findErr := s.teams.FindByID(ctx, tc, *msn.TeamID)
+		if findErr != nil {
+			return SubmitTeamMissionResult{}, findErr
+		}
+		teamVersionID = tm.CurrentVersionID
+	} else {
+		members, _, soloErr := s.resolveSoloMembers(ctx, tc, tpl.CurrentVersionID)
+		if soloErr != nil {
+			return SubmitTeamMissionResult{}, soloErr
+		}
+		agentVersionID = members[0].AgentVersionID
+		if msn.DefaultAgentID == nil {
+			id := members[0].AgentID
+			msn.DefaultAgentID = &id
+		}
+	}
+	if msn.Status == dommsn.MissionDraft {
+		if err := s.missions.TransitionMissionStatus(ctx, tc, msn.ID, dommsn.MissionDraft, dommsn.MissionReady, s.clock.NowUTC()); err != nil {
+			return SubmitTeamMissionResult{}, err
+		}
+		msn.Status = dommsn.MissionReady
+	}
+	now := s.clock.NowUTC()
+	run := dommsn.MissionRun{
+		ID:                shared.NewID(shared.PrefixMissionRun),
+		OrganizationID:    tc.OrganizationID,
+		MissionID:         msn.ID,
+		Status:            dommsn.RunQueued,
+		Version:           1,
+		AgentVersionID:    agentVersionID,
+		TeamVersionID:     teamVersionID,
+		WorkflowVersionID: tpl.CurrentVersionID,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+	if err := s.missions.CreateRun(ctx, tc, run); err != nil {
+		return SubmitTeamMissionResult{}, err
+	}
+	started, err := s.workflows.Start(ctx, s.wfFactory.NewTeamMissionWorkflow(tc, run.ID))
+	if err != nil {
+		return SubmitTeamMissionResult{}, fmt.Errorf("start durable team workflow: %w", err)
+	}
+	return SubmitTeamMissionResult{Mission: msn, MissionRun: &run, WorkflowID: started}, nil
+}
+
+type MissionListPage struct {
+	Items    []MissionListItem `json:"items"`
+	Total    int               `json:"total"`
+	Page     int               `json:"page"`
+	PageSize int               `json:"page_size"`
+}
+
+func (s *Service) ListMissions(ctx context.Context, tc tenancy.TenantContext, page, pageSize int, statusFilter, query string) (MissionListPage, error) {
+	if !tc.Role.CanRead() {
+		return MissionListPage{}, shared.ErrForbidden
+	}
+	if pageSize <= 0 || pageSize > 100 {
+		pageSize = 20
+	}
+	if page <= 0 {
+		page = 1
+	}
+	items, total, err := s.missions.ListMissionsPage(ctx, tc, dommsn.ListMissionsFilter{
+		Query:  query,
+		Status: statusFilter,
+		Limit:  pageSize,
+		Offset: (page - 1) * pageSize,
+	})
+	if err != nil {
+		return MissionListPage{}, err
+	}
+	out := make([]MissionListItem, 0, len(items))
+	for _, m := range items {
+		row := MissionListItem{
+			ID:                 m.ID,
+			ProjectID:          m.ProjectID,
+			WorkflowTemplateID: m.WorkflowTemplateID,
+			Title:              m.Title,
+			Goal:               m.Goal,
+			Status:             string(m.Status),
+			CreatedAt:          m.CreatedAt,
+			UpdatedAt:          m.UpdatedAt,
+			CanExecute:         m.Status == dommsn.MissionReady || m.Status == dommsn.MissionDraft,
+		}
+		if m.TeamID != nil {
+			row.TeamID = *m.TeamID
+		}
+		if s.tenancy != nil && m.ProjectID != "" {
+			if p, err := s.tenancy.FindProject(ctx, tc, m.ProjectID); err == nil {
+				row.ProjectName = p.Name
+				row.ProjectKind = string(p.Kind)
+			}
+		}
+		if m.WorkflowTemplateID != "" {
+			if tpl, err := s.wfTemplates.FindByID(ctx, tc, m.WorkflowTemplateID); err == nil {
+				row.WorkflowName = tpl.Name
+			}
+		}
+		if run, err := s.missions.FindLatestRunByMission(ctx, tc, m.ID); err == nil {
+			row.LatestRunID = run.ID
+			row.LatestRunStatus = string(run.Status)
+			row.CanExecute = false
+			if row.WorkflowName == "" && run.WorkflowVersionID != "" {
+				if ver, err := s.wfTemplates.FindVersionByID(ctx, tc, run.WorkflowVersionID); err == nil {
+					row.WorkflowTemplateID = ver.WorkflowTemplateID
+					if tpl, err := s.wfTemplates.FindByID(ctx, tc, ver.WorkflowTemplateID); err == nil {
+						row.WorkflowName = tpl.Name
+					}
+				}
+			}
+		}
+		out = append(out, row)
+	}
+	return MissionListPage{Items: out, Total: total, Page: page, PageSize: pageSize}, nil
 }
 
 // PlanAndFreeze is Durable Workflow Step 1: generates/validates the DAG MissionPlan,
@@ -630,10 +842,6 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 		return PlanFreezeResult{}, err
 	}
 	msn, err := s.missions.FindMission(ctx, tc, run.MissionID)
-	if err != nil {
-		return PlanFreezeResult{}, err
-	}
-	teamVer, err := s.teams.FindVersionByID(ctx, tc, run.TeamVersionID)
 	if err != nil {
 		return PlanFreezeResult{}, err
 	}
@@ -650,9 +858,28 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 		return PlanFreezeResult{}, err
 	}
 
-	var members []domtm.MemberSpec
-	if err := json.Unmarshal([]byte(teamVer.MembersJSON), &members); err != nil {
-		return PlanFreezeResult{}, err
+	var (
+		members     []domtm.MemberSpec
+		teamVerID   string
+		teamHash    string
+	)
+	if strings.TrimSpace(run.TeamVersionID) != "" {
+		teamVer, tvErr := s.teams.FindVersionByID(ctx, tc, run.TeamVersionID)
+		if tvErr != nil {
+			return PlanFreezeResult{}, tvErr
+		}
+		if err := json.Unmarshal([]byte(teamVer.MembersJSON), &members); err != nil {
+			return PlanFreezeResult{}, err
+		}
+		teamVerID = teamVer.ID
+		teamHash = teamVer.PayloadHash
+	} else {
+		// Solo: team_version_id NULL — members from workflow-pinned / default agents.
+		solo, _, soloErr := s.resolveSoloMembers(ctx, tc, wfVer.ID)
+		if soloErr != nil {
+			return PlanFreezeResult{}, soloErr
+		}
+		members = solo
 	}
 	var stages []domwf.StageSpec
 	if err := json.Unmarshal([]byte(wfVer.StagesJSON), &stages); err != nil {
@@ -671,7 +898,7 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 
 	plan := buildDefaultDAGPlan(msn.Goal, members, stages)
 
-	orderedNodes, err := s.validateCandidatePlan(ctx, tc, teamVer.ID, wfVer.ID, plan)
+	orderedNodes, err := s.validatePlanWithMembers(ctx, tc, members, wfVer.ID, plan)
 	if err != nil {
 		_ = s.missions.TransitionRunStatus(ctx, tc, run.ID, dommsn.RunPlanning, dommsn.RunFailed, err.Error(), s.clock.NowUTC())
 		_ = s.missions.TransitionMissionStatus(ctx, tc, msn.ID, dommsn.MissionRunning, dommsn.MissionFailed, s.clock.NowUTC())
@@ -730,8 +957,8 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 	configSnapPayload := map[string]any{
 		"workflow_version_id": wfVer.ID,
 		"workflow_hash":       wfVer.PayloadHash,
-		"team_version_id":     teamVer.ID,
-		"team_hash":           teamVer.PayloadHash,
+		"team_version_id":     teamVerID,
+		"team_hash":           teamHash,
 		"agent_version_ids":   agentVerIDs,
 		"plan_snapshot":       orderedNodes,
 	}
@@ -745,7 +972,7 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 		OrganizationID:      tc.OrganizationID,
 		MissionRunID:        run.ID,
 		WorkflowVersionID:   wfVer.ID,
-		TeamVersionID:       teamVer.ID,
+		TeamVersionID:       teamVerID,
 		AgentVersionIDsJSON: string(agentIDsJSON),
 		PlanSnapshotJSON:    string(planJSON),
 		ConfigSnapshotHash:  configHash,
@@ -1128,6 +1355,194 @@ func (s *Service) FinalizeRun(ctx context.Context, tc tenancy.TenantContext, run
 	}
 	s.dispatchWebhooks(ctx, tc, event, runID, map[string]any{"error": failedErr})
 	return nil
+}
+
+// resolveCoveringTeam returns a project-linked or org team whose members cover
+// workflow-pinned agent_ids. Empty string means fall back to solo Agent (team_id NULL).
+func (s *Service) resolveCoveringTeam(ctx context.Context, tc tenancy.TenantContext, projectID, wfVerID string) (string, error) {
+	needed, err := s.workflowPinnedAgents(ctx, tc, wfVerID)
+	if err != nil {
+		return "", err
+	}
+	if len(needed) == 0 {
+		return "", nil
+	}
+	tryPick := func(cands []domtm.Team) (string, error) {
+		for _, cand := range cands {
+			if cand.Status == domtm.StatusArchived {
+				continue
+			}
+			ok, coverErr := s.teamCoversAgents(ctx, tc, cand.CurrentVersionID, needed)
+			if coverErr != nil {
+				return "", coverErr
+			}
+			if ok {
+				return cand.ID, nil
+			}
+		}
+		return "", nil
+	}
+
+	linked, err := s.teams.ListByProject(ctx, tc, projectID)
+	if err != nil {
+		return "", err
+	}
+	if id, err := tryPick(linked); err != nil || id != "" {
+		return id, err
+	}
+	all, err := s.teams.List(ctx, tc)
+	if err != nil {
+		return "", err
+	}
+	return tryPick(all)
+}
+
+// resolveSoloMembers builds synthetic team members from workflow-pinned agents
+// (or org default agent) for team_id=NULL missions.
+func (s *Service) resolveSoloMembers(ctx context.Context, tc tenancy.TenantContext, wfVerID string) ([]domtm.MemberSpec, string, error) {
+	ids, err := s.workflowPinnedAgents(ctx, tc, wfVerID)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(ids) == 0 {
+		agents, listErr := s.agents.List(ctx, tc)
+		if listErr != nil {
+			return nil, "", listErr
+		}
+		for _, a := range agents {
+			if a.Status == domagt.StatusArchived || a.CurrentVersionID == "" {
+				continue
+			}
+			ids = append(ids, a.ID)
+			break
+		}
+	}
+	if len(ids) == 0 {
+		return nil, "", fmt.Errorf("%w: no agent available for solo mission", shared.ErrNotFound)
+	}
+	members := make([]domtm.MemberSpec, 0, len(ids))
+	for i, id := range ids {
+		agt, findErr := s.agents.FindByID(ctx, tc, id)
+		if findErr != nil {
+			return nil, "", findErr
+		}
+		if agt.Status == domagt.StatusArchived || agt.CurrentVersionID == "" {
+			return nil, "", fmt.Errorf("%w: agent %s is not usable", shared.ErrInvalidArgument, id)
+		}
+		members = append(members, domtm.MemberSpec{
+			AgentID:        agt.ID,
+			AgentVersionID: agt.CurrentVersionID,
+			Responsibility: fmt.Sprintf("solo_%02d", i+1),
+			Enabled:        true,
+		})
+	}
+	return members, members[0].AgentID, nil
+}
+
+func (s *Service) buildPlanForMembers(ctx context.Context, tc tenancy.TenantContext, members []domtm.MemberSpec, wfVerID, goal string) (domwf.MissionPlan, error) {
+	wfVer, err := s.wfTemplates.FindVersionByID(ctx, tc, wfVerID)
+	if err != nil {
+		return domwf.MissionPlan{}, err
+	}
+	var stages []domwf.StageSpec
+	if err := json.Unmarshal([]byte(wfVer.StagesJSON), &stages); err != nil {
+		return domwf.MissionPlan{}, err
+	}
+	return buildDefaultDAGPlan(goal, members, stages), nil
+}
+
+func (s *Service) validatePlanWithMembers(ctx context.Context, tc tenancy.TenantContext, members []domtm.MemberSpec, wfVerID string, plan domwf.MissionPlan) ([]domwf.PlanNode, error) {
+	wfVer, err := s.wfTemplates.FindVersionByID(ctx, tc, wfVerID)
+	if err != nil {
+		return nil, err
+	}
+	var stages []domwf.StageSpec
+	if err := json.Unmarshal([]byte(wfVer.StagesJSON), &stages); err != nil {
+		return nil, err
+	}
+	var agentStages []domwf.StageSpec
+	for _, st := range stages {
+		low := strings.ToLower(strings.TrimSpace(st.Name))
+		if low == "human_approval" || low == "approval" {
+			continue
+		}
+		agentStages = append(agentStages, st)
+	}
+	allowed := make(map[string]bool, len(members))
+	for _, m := range members {
+		if memberActive(m) {
+			allowed[m.AgentID] = true
+		}
+	}
+	return domwf.ValidatePlan(plan, agentStages, allowed, 32)
+}
+
+func (s *Service) workflowPinnedAgents(ctx context.Context, tc tenancy.TenantContext, wfVerID string) ([]string, error) {
+	wfVer, err := s.wfTemplates.FindVersionByID(ctx, tc, wfVerID)
+	if err != nil {
+		return nil, err
+	}
+	var stages []domwf.StageSpec
+	if err := json.Unmarshal([]byte(wfVer.StagesJSON), &stages); err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, st := range stages {
+		id := strings.TrimSpace(st.AgentID)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+func (s *Service) teamCoversAgents(ctx context.Context, tc tenancy.TenantContext, teamVerID string, agentIDs []string) (bool, error) {
+	if len(agentIDs) == 0 {
+		return true, nil
+	}
+	teamVer, err := s.teams.FindVersionByID(ctx, tc, teamVerID)
+	if err != nil {
+		return false, err
+	}
+	var members []domtm.MemberSpec
+	if err := json.Unmarshal([]byte(teamVer.MembersJSON), &members); err != nil {
+		return false, err
+	}
+	have := map[string]bool{}
+	for _, m := range members {
+		if memberActive(m) {
+			have[m.AgentID] = true
+		}
+	}
+	for _, id := range agentIDs {
+		if !have[id] {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func (s *Service) buildPlanForVersions(ctx context.Context, tc tenancy.TenantContext, teamVerID, wfVerID, goal string) (domwf.MissionPlan, error) {
+	teamVer, err := s.teams.FindVersionByID(ctx, tc, teamVerID)
+	if err != nil {
+		return domwf.MissionPlan{}, err
+	}
+	wfVer, err := s.wfTemplates.FindVersionByID(ctx, tc, wfVerID)
+	if err != nil {
+		return domwf.MissionPlan{}, err
+	}
+	var members []domtm.MemberSpec
+	if err := json.Unmarshal([]byte(teamVer.MembersJSON), &members); err != nil {
+		return domwf.MissionPlan{}, err
+	}
+	var stages []domwf.StageSpec
+	if err := json.Unmarshal([]byte(wfVer.StagesJSON), &stages); err != nil {
+		return domwf.MissionPlan{}, err
+	}
+	return buildDefaultDAGPlan(goal, members, stages), nil
 }
 
 func (s *Service) validateCandidatePlan(ctx context.Context, tc tenancy.TenantContext, teamVerID, wfVerID string, plan domwf.MissionPlan) ([]domwf.PlanNode, error) {

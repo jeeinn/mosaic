@@ -208,3 +208,99 @@ func TestM3MultiAgentTeamCollaborationDAGAndCAS(t *testing.T) {
 		t.Fatalf("expected append_only_violation on DELETE workflow_versions, got: %v", err)
 	}
 }
+
+// TestSubmitRejectsWorkflowAgentOutsideTeam ensures AC-04 mismatch fails at submit
+// (not mid plan-and-freeze), matching the frozen-team integrity failure seen in UI.
+func TestSubmitRejectsWorkflowAgentOutsideTeam(t *testing.T) {
+	client := tests.New(t)
+	user := registerUser(t, client, "TeamMismatch", "team-mismatch@mosaic.dev", "password123")
+
+	mkAgent := func(name string) string {
+		res := client.PostJSON("/api/v1/agents", map[string]any{
+			"name":         name,
+			"instructions": "test",
+			"model_name":   "mock-mosaic-1",
+			"capabilities": []string{"test"},
+			"policies": map[string]any{
+				"allowed_tools":    []string{"project.read"},
+				"max_iterations":   3,
+				"max_tokens":       4000,
+				"max_duration_sec": 20,
+				"max_tool_calls":   3,
+			},
+		}).AssertStatus(http.StatusCreated)
+		var out struct {
+			Agent struct {
+				ID string `json:"id"`
+			} `json:"agent"`
+		}
+		_ = json.Unmarshal(decodeEnv(t, res.Body).Data, &out)
+		return out.Agent.ID
+	}
+	inTeam := mkAgent("InTeamDev")
+	outside := mkAgent("OutsideDev")
+
+	teamRes := client.PostJSON("/api/v1/teams", map[string]any{
+		"workspace_id": user.Bootstrap.DefaultWorkspaceID,
+		"name":         "Research Only",
+		"members": []map[string]any{
+			{"agent_id": inTeam, "responsibility": "research", "enabled": true},
+		},
+	}).AssertStatus(http.StatusCreated)
+	var teamData struct {
+		Team struct {
+			ID string `json:"id"`
+		} `json:"team"`
+	}
+	_ = json.Unmarshal(decodeEnv(t, teamRes.Body).Data, &teamData)
+
+	wfRes := client.PostJSON("/api/v1/workflows", map[string]any{
+		"name": "Pinned Outside Agent",
+		"stages": []map[string]any{
+			{"name": "execution", "required": true, "agent_id": outside},
+		},
+	}).AssertStatus(http.StatusCreated)
+	var wfData struct {
+		Template struct {
+			ID string `json:"id"`
+		} `json:"template"`
+	}
+	_ = json.Unmarshal(decodeEnv(t, wfRes.Body).Data, &wfData)
+
+	bad := client.PostJSON("/api/v1/team-missions", map[string]any{
+		"project_id":           user.Bootstrap.DefaultProjectID,
+		"team_id":              teamData.Team.ID,
+		"workflow_template_id": wfData.Template.ID,
+		"goal":                 "should reject at submit",
+		"execute_now":          false,
+	}).AssertStatus(http.StatusUnprocessableEntity)
+	env := decodeEnv(t, bad.Body)
+	if env.Code != inertiaadapter.CodeDAGInvalid {
+		t.Fatalf("expected CodeDAGInvalid, got %d (%s)", env.Code, bad.Body)
+	}
+	if !strings.Contains(bad.Body, "outside frozen team") && !strings.Contains(bad.Body, "must belong to selected team") {
+		t.Fatalf("expected frozen-team message, got: %s", bad.Body)
+	}
+
+	// No team_id: solo Agent path (team_id NULL) — design allows independent Agent.
+	okSolo := client.PostJSON("/api/v1/team-missions", map[string]any{
+		"project_id":           user.Bootstrap.DefaultProjectID,
+		"workflow_template_id": wfData.Template.ID,
+		"goal":                 "solo without team",
+		"execute_now":          false,
+	}).AssertStatus(http.StatusCreated)
+	var solo struct {
+		Mission struct {
+			ID             string  `json:"id"`
+			TeamID         *string `json:"team_id"`
+			DefaultAgentID *string `json:"default_agent_id"`
+		} `json:"mission"`
+	}
+	_ = json.Unmarshal(decodeEnv(t, okSolo.Body).Data, &solo)
+	if solo.Mission.TeamID != nil {
+		t.Fatalf("expected team_id NULL for solo, got %v", *solo.Mission.TeamID)
+	}
+	if solo.Mission.DefaultAgentID == nil || *solo.Mission.DefaultAgentID != outside {
+		t.Fatalf("expected default_agent_id=%s, got %v", outside, solo.Mission.DefaultAgentID)
+	}
+}

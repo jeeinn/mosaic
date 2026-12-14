@@ -25,9 +25,9 @@ func (MissionRepository) CreateMissionBundle(ctx context.Context, tc tenancy.Ten
 		return shared.ErrCrossTenantAccess
 	}
 	if _, err := db.Exec(ctx,
-		`INSERT INTO missions (id, organization_id, project_id, team_id, default_agent_id, title, goal, status, version, created_by_user_id, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.ID, tc.OrganizationID, m.ProjectID, m.TeamID, m.DefaultAgentID, m.Title, m.Goal, string(m.Status), m.Version, m.CreatedByUserID, m.CreatedAt.UTC(), m.UpdatedAt.UTC()); err != nil {
+		`INSERT INTO missions (id, organization_id, project_id, team_id, default_agent_id, workflow_template_id, title, goal, status, version, created_by_user_id, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.ID, tc.OrganizationID, m.ProjectID, m.TeamID, m.DefaultAgentID, m.WorkflowTemplateID, m.Title, m.Goal, string(m.Status), m.Version, m.CreatedByUserID, m.CreatedAt.UTC(), m.UpdatedAt.UTC()); err != nil {
 		if db.FailureOf(err) == db.ForeignKeyViolation {
 			return shared.ErrCrossTenantAccess
 		}
@@ -52,24 +52,42 @@ func (MissionRepository) CreateMissionBundle(ctx context.Context, tc tenancy.Ten
 	return err
 }
 
-func (MissionRepository) CreateTeamMissionAndRun(ctx context.Context, tc tenancy.TenantContext, m mission.Mission, run mission.MissionRun) error {
-	if m.OrganizationID != tc.OrganizationID || run.OrganizationID != tc.OrganizationID {
+func (MissionRepository) CreateMission(ctx context.Context, tc tenancy.TenantContext, m mission.Mission) error {
+	if m.OrganizationID != tc.OrganizationID {
 		return shared.ErrCrossTenantAccess
 	}
-	if _, err := db.Exec(ctx,
-		`INSERT INTO missions (id, organization_id, project_id, team_id, default_agent_id, title, goal, status, version, created_by_user_id, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.ID, tc.OrganizationID, m.ProjectID, m.TeamID, m.DefaultAgentID, m.Title, m.Goal, string(m.Status), m.Version, m.CreatedByUserID, m.CreatedAt.UTC(), m.UpdatedAt.UTC()); err != nil {
+	_, err := db.Exec(ctx,
+		`INSERT INTO missions (id, organization_id, project_id, team_id, default_agent_id, workflow_template_id, title, goal, status, version, created_by_user_id, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.ID, tc.OrganizationID, m.ProjectID, m.TeamID, m.DefaultAgentID, m.WorkflowTemplateID, m.Title, m.Goal, string(m.Status), m.Version, m.CreatedByUserID, m.CreatedAt.UTC(), m.UpdatedAt.UTC())
+	if err != nil {
 		if db.FailureOf(err) == db.ForeignKeyViolation {
 			return shared.ErrCrossTenantAccess
 		}
 		return err
+	}
+	return nil
+}
+
+func (MissionRepository) CreateRun(ctx context.Context, tc tenancy.TenantContext, run mission.MissionRun) error {
+	if run.OrganizationID != tc.OrganizationID {
+		return shared.ErrCrossTenantAccess
 	}
 	_, err := db.Exec(ctx,
 		`INSERT INTO mission_runs (id, organization_id, mission_id, status, version, agent_version_id, team_version_id, workflow_version_id, model_provider_id, error_message, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		run.ID, tc.OrganizationID, run.MissionID, string(run.Status), run.Version, run.AgentVersionID, run.TeamVersionID, run.WorkflowVersionID, run.ModelProviderID, run.ErrorMessage, run.CreatedAt.UTC(), run.UpdatedAt.UTC())
 	return err
+}
+
+func (MissionRepository) CreateTeamMissionAndRun(ctx context.Context, tc tenancy.TenantContext, m mission.Mission, run mission.MissionRun) error {
+	if m.OrganizationID != tc.OrganizationID || run.OrganizationID != tc.OrganizationID {
+		return shared.ErrCrossTenantAccess
+	}
+	if err := (MissionRepository{}).CreateMission(ctx, tc, m); err != nil {
+		return err
+	}
+	return (MissionRepository{}).CreateRun(ctx, tc, run)
 }
 
 func (MissionRepository) CreateWorkItems(ctx context.Context, tc tenancy.TenantContext, items []mission.WorkItem) error {
@@ -99,40 +117,42 @@ func (MissionRepository) CreateExecution(ctx context.Context, tc tenancy.TenantC
 }
 
 type missionRow struct {
-	ID              string    `db:"id"`
-	OrganizationID  string    `db:"organization_id"`
-	ProjectID       string    `db:"project_id"`
-	TeamID          *string   `db:"team_id"`
-	DefaultAgentID  *string   `db:"default_agent_id"`
-	Title           string    `db:"title"`
-	Goal            string    `db:"goal"`
-	Status          string    `db:"status"`
-	Version         int64     `db:"version"`
-	CreatedByUserID string    `db:"created_by_user_id"`
-	CreatedAt       time.Time `db:"created_at"`
-	UpdatedAt       time.Time `db:"updated_at"`
+	ID                 string    `db:"id"`
+	OrganizationID     string    `db:"organization_id"`
+	ProjectID          string    `db:"project_id"`
+	TeamID             *string   `db:"team_id"`
+	DefaultAgentID     *string   `db:"default_agent_id"`
+	WorkflowTemplateID string    `db:"workflow_template_id"`
+	Title              string    `db:"title"`
+	Goal               string    `db:"goal"`
+	Status             string    `db:"status"`
+	Version            int64     `db:"version"`
+	CreatedByUserID    string    `db:"created_by_user_id"`
+	CreatedAt          time.Time `db:"created_at"`
+	UpdatedAt          time.Time `db:"updated_at"`
 }
 
 func (r missionRow) toDomain() mission.Mission {
 	return mission.Mission{
-		ID:              r.ID,
-		OrganizationID:  r.OrganizationID,
-		ProjectID:       r.ProjectID,
-		TeamID:          r.TeamID,
-		DefaultAgentID:  r.DefaultAgentID,
-		Title:           r.Title,
-		Goal:            r.Goal,
-		Status:          mission.MissionStatus(r.Status),
-		Version:         int(r.Version),
-		CreatedByUserID: r.CreatedByUserID,
-		CreatedAt:       r.CreatedAt.UTC(),
-		UpdatedAt:       r.UpdatedAt.UTC(),
+		ID:                 r.ID,
+		OrganizationID:     r.OrganizationID,
+		ProjectID:          r.ProjectID,
+		TeamID:             r.TeamID,
+		DefaultAgentID:     r.DefaultAgentID,
+		WorkflowTemplateID: r.WorkflowTemplateID,
+		Title:              r.Title,
+		Goal:               r.Goal,
+		Status:             mission.MissionStatus(r.Status),
+		Version:            int(r.Version),
+		CreatedByUserID:    r.CreatedByUserID,
+		CreatedAt:          r.CreatedAt.UTC(),
+		UpdatedAt:          r.UpdatedAt.UTC(),
 	}
 }
 
 func (MissionRepository) FindMission(ctx context.Context, tc tenancy.TenantContext, missionID string) (mission.Mission, error) {
 	row, err := db.SelectOne[missionRow](ctx,
-		`SELECT id, organization_id, project_id, team_id, default_agent_id, title, goal, status, version, created_by_user_id, created_at, updated_at
+		`SELECT id, organization_id, project_id, team_id, default_agent_id, workflow_template_id, title, goal, status, version, created_by_user_id, created_at, updated_at
 		 FROM missions WHERE organization_id = ? AND id = ?`, tc.OrganizationID, missionID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
@@ -144,17 +164,51 @@ func (MissionRepository) FindMission(ctx context.Context, tc tenancy.TenantConte
 }
 
 func (MissionRepository) ListMissions(ctx context.Context, tc tenancy.TenantContext, limit int) ([]mission.Mission, error) {
-	rows, err := db.Select[missionRow](ctx,
-		`SELECT id, organization_id, project_id, team_id, default_agent_id, title, goal, status, version, created_by_user_id, created_at, updated_at
-		 FROM missions WHERE organization_id = ? ORDER BY id DESC LIMIT ?`, tc.OrganizationID, limit)
+	items, _, err := (MissionRepository{}).ListMissionsPage(ctx, tc, mission.ListMissionsFilter{Limit: limit})
+	return items, err
+}
+
+func (MissionRepository) ListMissionsPage(ctx context.Context, tc tenancy.TenantContext, f mission.ListMissionsFilter) ([]mission.Mission, int, error) {
+	limit := f.Limit
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	q := strings.TrimSpace(f.Query)
+	status := strings.TrimSpace(f.Status)
+
+	where := `organization_id = ?`
+	args := []any{tc.OrganizationID}
+	if status != "" {
+		where += ` AND status = ?`
+		args = append(args, status)
+	}
+	if q != "" {
+		where += ` AND (title LIKE ? OR goal LIKE ?)`
+		pat := "%" + q + "%"
+		args = append(args, pat, pat)
+	}
+
+	total, err := db.SelectOne[int64](ctx, `SELECT COUNT(*) FROM missions WHERE `+where, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+
+	listArgs := append(append([]any{}, args...), limit, offset)
+	rows, err := db.Select[missionRow](ctx,
+		`SELECT id, organization_id, project_id, team_id, default_agent_id, workflow_template_id, title, goal, status, version, created_by_user_id, created_at, updated_at
+		 FROM missions WHERE `+where+` ORDER BY id DESC LIMIT ? OFFSET ?`, listArgs...)
+	if err != nil {
+		return nil, 0, err
 	}
 	out := make([]mission.Mission, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, r.toDomain())
 	}
-	return out, nil
+	return out, int(total), nil
 }
 
 func (MissionRepository) TransitionMissionStatus(ctx context.Context, tc tenancy.TenantContext, missionID string, from, to mission.MissionStatus, updatedAt time.Time) error {

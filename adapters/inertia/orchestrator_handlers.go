@@ -2,6 +2,8 @@ package inertiaadapter
 
 import (
 	"net/http"
+	"strconv"
+	"strings"
 
 	"go.laravel.com/web"
 
@@ -205,6 +207,7 @@ type submitTeamMissionReq struct {
 	ModelProviderID    string             `json:"model_provider_id"`
 	EntrySource        string             `json:"entry_source"`
 	SceneType          string             `json:"scene_type"`
+	ExecuteNow         *bool              `json:"execute_now"`
 	CandidatePlan      *domwf.MissionPlan `json:"candidate_plan,omitempty"`
 }
 
@@ -217,6 +220,10 @@ func (h *OrchestratorHandlers) SubmitTeamMission(r *web.Request) *web.Response {
 	if err != nil {
 		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
 	}
+	executeNow := true
+	if req.ExecuteNow != nil {
+		executeNow = *req.ExecuteNow
+	}
 	res, err := h.svc.SubmitTeamMission(r, tc, orchestrator.SubmitTeamMissionInput{
 		ProjectID:          req.ProjectID,
 		TeamID:             req.TeamID,
@@ -225,12 +232,57 @@ func (h *OrchestratorHandlers) SubmitTeamMission(r *web.Request) *web.Response {
 		ModelProviderID:    req.ModelProviderID,
 		EntrySource:        req.EntrySource,
 		SceneType:          req.SceneType,
+		ExecuteNow:         executeNow,
 		CandidatePlan:      req.CandidatePlan,
 	})
 	if err != nil {
 		if domwf.IsDAGError(err) {
 			return Fail(r, http.StatusUnprocessableEntity, CodeDAGInvalid, err.Error(), nil)
 		}
+		return MapDomainError(r, err)
+	}
+	status := http.StatusAccepted
+	msg := "accepted"
+	if !executeNow {
+		status = http.StatusCreated
+		msg = "created"
+	}
+	return jsonWithStatus(status, Envelope{
+		Code:      CodeOK,
+		Message:   msg,
+		Data:      res,
+		RequestID: tenancy.RequestIDFromContext(r),
+	})
+}
+
+func (h *OrchestratorHandlers) ListMissions(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	pageSize, _ := strconv.Atoi(r.URL.Query().Get("page_size"))
+	if pageSize <= 0 {
+		if lim, _ := strconv.Atoi(r.URL.Query().Get("limit")); lim > 0 {
+			pageSize = lim
+		}
+	}
+	statusFilter := strings.TrimSpace(r.URL.Query().Get("status"))
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	pageData, err := h.svc.ListMissions(r, tc, page, pageSize, statusFilter, query)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, pageData)
+}
+
+func (h *OrchestratorHandlers) ExecuteMission(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	res, err := h.svc.ExecuteMission(r, tc, r.PathValue("mission"))
+	if err != nil {
 		return MapDomainError(r, err)
 	}
 	return jsonWithStatus(http.StatusAccepted, Envelope{

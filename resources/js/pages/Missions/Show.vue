@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { Link } from '@inertiajs/vue3';
+import { Link, router } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import MissionRunDetail from '@/components/MissionRunDetail.vue';
 import { apiFetch } from '@/lib/api';
@@ -9,33 +9,57 @@ import type { AppPageProps, MissionListItem } from '@/lib/types';
 const props = defineProps<AppPageProps & { mission_id: string }>();
 
 const runId = ref('');
-const missionTitle = ref('');
+const mission = ref<MissionListItem | null>(null);
 const errorMsg = ref('');
+const executing = ref(false);
 
-const title = computed(() => missionTitle.value || '任务详情');
+const title = computed(() => mission.value?.title || '任务详情');
 
 async function resolveRun() {
     errorMsg.value = '';
     runId.value = '';
-    // Prefer list enrichment for latest run
+    mission.value = null;
     const list = await apiFetch<{ items: MissionListItem[] }>('/api/v1/missions?limit=100');
     const hit = list.data?.items.find((m) => m.id === props.mission_id);
     if (hit) {
-        missionTitle.value = hit.title;
+        mission.value = hit;
         if (hit.latest_run_id) {
             runId.value = hit.latest_run_id;
             return;
         }
+        return;
     }
-    // Fallback: treat path param as run id (deep links from older flows)
     const asRun = await apiFetch(`/api/v1/mission-runs/${props.mission_id}`);
     if (asRun.code === 0 && asRun.data) {
         const data = asRun.data as { mission?: { id: string; title: string }; mission_run?: { id: string } };
-        missionTitle.value = data.mission?.title || '';
+        mission.value = {
+            id: data.mission?.id || props.mission_id,
+            project_id: '',
+            title: data.mission?.title || '',
+            goal: '',
+            status: '',
+        };
         runId.value = data.mission_run?.id || props.mission_id;
         return;
     }
     errorMsg.value = '未找到该任务或其执行记录';
+}
+
+async function executeMission() {
+    if (!mission.value?.can_execute || executing.value) return;
+    executing.value = true;
+    errorMsg.value = '';
+    try {
+        const json = await apiFetch(`/api/v1/missions/${mission.value.id}/execute`, { method: 'POST' });
+        if (json.code !== 0) {
+            errorMsg.value = json.message || '执行失败';
+            return;
+        }
+        await resolveRun();
+        if (runId.value) router.visit(`/missions/${mission.value.id}`);
+    } finally {
+        executing.value = false;
+    }
 }
 </script>
 
@@ -44,7 +68,32 @@ async function resolveRun() {
         <div class="mb-4">
             <Link href="/missions" class="text-xs text-zinc-500 underline">← 返回任务列表</Link>
         </div>
+
+        <div v-if="mission" class="mb-4 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs text-zinc-700">
+            <p><span class="text-zinc-500">目标：</span>{{ mission.goal || mission.title }}</p>
+            <p v-if="mission.project_name" class="mt-1">
+                <span class="text-zinc-500">项目：</span>{{ mission.project_name }}
+                <span v-if="mission.project_kind" class="text-zinc-400">（{{ mission.project_kind }}）</span>
+            </p>
+            <p v-if="mission.workflow_name" class="mt-1">
+                <span class="text-zinc-500">工作流：</span>{{ mission.workflow_name }}
+            </p>
+            <p class="mt-1 font-mono text-[11px] text-zinc-500">
+                状态：{{ mission.latest_run_status || mission.status }}
+            </p>
+            <button
+                v-if="mission.can_execute"
+                type="button"
+                class="mt-3 rounded bg-zinc-900 px-3 py-1.5 text-xs text-white disabled:opacity-50"
+                :disabled="executing"
+                @click="executeMission"
+            >
+                {{ executing ? '启动中…' : '执行' }}
+            </button>
+        </div>
+
         <p v-if="errorMsg" class="text-xs text-red-600">{{ errorMsg }}</p>
         <MissionRunDetail v-if="runId" :run-id="runId" />
+        <p v-else-if="mission && !mission.can_execute" class="text-xs text-zinc-400">暂无执行记录</p>
     </AppShell>
 </template>

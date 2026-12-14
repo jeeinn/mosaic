@@ -123,7 +123,7 @@ Organization (org_)
 - **`project_repos`**：归属 Project；经 `GET/POST/DELETE /api/v1/project-repos` 管理。**V1.4-B 新登记**须为 SSH URL（`git@host:path` / `ssh://git@host[:port]/path`），可绑定 `deploy_credential_id`；允许已登记仓的私网主机。历史 `secret_id` HTTPS 只读可暂存。快照/Event 至多记录 id，禁止密文。不做 Agent↔Repo ACL。
 - **多仓执行语义（Development）**：列表按 `id ASC` 稳定排序。执行时按序克隆**全部**已登记仓到 `storage/clones/{workspace}/{project}/{run}/{repo_id}/`；**第一项 = primary**（`sandbox.test.run` 默认 cwd）；每仓解析 DeployCredential（SSH）或回退历史 HTTPS `secret_id`；任一仓克隆失败则该 WorkItem 失败。受控 push 仅 `ai/task-*` 分支。不做并行分仓、跨仓统一 diff、Agent↔Repo ACL、自动 PR。
 - **归档**：Agent / Team / WorkflowTemplate 的产品「删除」= `status=archived`；列表与向导下拉仅显 `active`；版本表仍 Append-Only（禁止物理删 version 行）。
-- **结构化发起**：`POST /api/v1/team-missions` 以 `project_id` + `workflow_template_id` + `goal` 为主；`team_id` 可空，服务端优先 `project_teams` 再回退任意 `active` Team。Development preset 入参为 `project_id`（+ topic），拒绝裸 `repo_url` 成功路径；`<1` 仓则明确错误。
+- **结构化发起**：`POST /api/v1/team-missions` 以 `project_id` + `workflow_template_id` + `goal` 为主；可选 `execute_now`（默认 `true`）。`false` 时仅建 `ready` Mission（持久化 `workflow_template_id`），不建 Run；`POST /api/v1/missions/{id}/execute` 再建 Run 并启动。`team_id` 可空：有覆盖工作流钉死 Agent 的 Team 则绑定；否则 **`team_id=NULL` 独立 Agent**（`default_agent_id` + 工作流 `agent_id` / 组织可用 Agent，`team_version_id` 可空）。显式传入的 `team_id` 仍须覆盖计划内 Agent。Development preset 入参为 `project_id`（+ topic），拒绝裸 `repo_url` 成功路径；`<1` 仓则明确错误。
 - **StageSpec**：可选 `agent_id` / `responsibility`；Planner 优先显式 `agent_id`，否则回退职责匹配。
 
 ### 4.2 `Event` 与 `AuditLog` 严格边界

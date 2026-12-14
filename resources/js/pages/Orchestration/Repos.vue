@@ -58,6 +58,13 @@ function deployLabel(id?: string): string {
     return c ? `${c.scope_type}:${c.name}（${c.fingerprint}）` : id;
 }
 
+function formatCreatedAt(iso?: string): string {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleString('zh-CN', { hour12: false });
+}
+
 async function loadProjects() {
     loading.value = true;
     try {
@@ -166,8 +173,13 @@ async function addRepo() {
 async function createDeployKey() {
     const wsID = currentWorkspaceID();
     const scopeID = keyScope.value === 'workspace' ? wsID : selectedProjectID.value;
+    const note = keyName.value.trim();
     if (!scopeID) {
         msg.value = keyScope.value === 'workspace' ? '请先选择工作区' : '请先选择项目';
+        return;
+    }
+    if (!note) {
+        msg.value = '请填写密钥备注（用途）';
         return;
     }
     creatingKey.value = true;
@@ -178,7 +190,7 @@ async function createDeployKey() {
             body: JSON.stringify({
                 scope_type: keyScope.value,
                 scope_id: scopeID,
-                name: keyName.value.trim() || 'deploy-key',
+                name: note,
             }),
         });
         if (json.code !== 0 || !json.data) {
@@ -278,10 +290,21 @@ watch(selectedProjectID, () => {
                     <option value="project">项目钥</option>
                     <option value="workspace">工作区钥</option>
                 </select>
+                <input
+                    v-model="keyName"
+                    type="text"
+                    maxlength="80"
+                    placeholder="密钥备注（必填，如 gitea-write）"
+                    class="w-44 rounded border border-zinc-300 px-2 py-1 text-xs"
+                />
                 <button
                     type="button"
                     class="rounded border border-zinc-300 bg-white px-3 py-1.5 text-xs disabled:opacity-40"
-                    :disabled="creatingKey || (keyScope === 'project' ? !selectedProjectID : !currentWorkspaceID())"
+                    :disabled="
+                        creatingKey ||
+                        !keyName.trim() ||
+                        (keyScope === 'project' ? !selectedProjectID : !currentWorkspaceID())
+                    "
                     @click="createDeployKey"
                 >
                     {{ creatingKey ? '生成中…' : '生成 Deploy Key' }}
@@ -306,8 +329,8 @@ watch(selectedProjectID, () => {
                 <div>
                     <span class="rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] text-zinc-700">{{ c.scope_type }}</span>
                     <span class="ml-1 font-medium text-zinc-800">{{ c.name }}</span>
-                    · {{ c.fingerprint }}
-                    <span class="ml-1 font-mono text-zinc-400">{{ c.id }}</span>
+                    <span class="ml-1 text-zinc-500">{{ formatCreatedAt(c.created_at) }}</span>
+                    <span class="ml-1 text-zinc-400">· {{ c.fingerprint }}</span>
                 </div>
                 <button type="button" class="text-red-600 underline" @click="requestRevoke(c.id)">吊销</button>
             </li>
@@ -411,6 +434,10 @@ watch(selectedProjectID, () => {
             @close="showKeyModal = false"
         >
             <div v-if="createdKey" class="space-y-2">
+                <p class="text-[11px] text-zinc-600">
+                    <span class="font-medium">{{ createdKey.name }}</span>
+                    · {{ formatCreatedAt(createdKey.created_at) }}
+                </p>
                 <p class="text-[11px] text-zinc-500">{{ createdKey.fingerprint }}</p>
                 <textarea
                     readonly

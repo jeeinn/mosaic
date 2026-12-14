@@ -102,6 +102,11 @@ export interface RunDetail {
 export interface MissionListItem {
     id: string;
     project_id: string;
+    project_name?: string;
+    project_kind?: string;
+    workflow_template_id?: string;
+    workflow_name?: string;
+    team_id?: string;
     title: string;
     goal: string;
     status: string;
@@ -109,6 +114,7 @@ export interface MissionListItem {
     updated_at?: string;
     latest_run_id?: string;
     latest_run_status?: string;
+    can_execute?: boolean;
 }
 
 export interface SecretSummary {
