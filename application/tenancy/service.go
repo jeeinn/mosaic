@@ -317,7 +317,7 @@ func (s *Service) ListProjectRepos(ctx context.Context, tc domten.TenantContext,
 	return s.repo.ListProjectRepos(ctx, tc, projectID)
 }
 
-func (s *Service) CreateProjectRepo(ctx context.Context, tc domten.TenantContext, projectID, cloneURL string) (domten.ProjectRepo, error) {
+func (s *Service) CreateProjectRepo(ctx context.Context, tc domten.TenantContext, projectID, cloneURL, secretID string) (domten.ProjectRepo, error) {
 	if !tc.Role.CanWriteResources() {
 		return domten.ProjectRepo{}, shared.ErrForbidden
 	}
@@ -328,13 +328,29 @@ func (s *Service) CreateProjectRepo(ctx context.Context, tc domten.TenantContext
 	if err != nil {
 		return domten.ProjectRepo{}, err
 	}
-	return s.repo.EnsureProjectRepo(ctx, tc, domten.ProjectRepo{
+	secretID = strings.TrimSpace(secretID)
+	if secretID != "" {
+		if err := s.gov.RequireActiveSecret(ctx, tc, secretID); err != nil {
+			return domten.ProjectRepo{}, err
+		}
+	}
+	out, err := s.repo.EnsureProjectRepo(ctx, tc, domten.ProjectRepo{
 		ID:             shared.NewID(shared.PrefixProjectRepo),
 		OrganizationID: tc.OrganizationID,
 		ProjectID:      projectID,
 		CloneURL:       repo,
+		SecretID:       secretID,
 		CreatedAt:      s.clock.NowUTC(),
 	})
+	if err != nil {
+		return domten.ProjectRepo{}, err
+	}
+	if secretID != "" {
+		_ = s.gov.AppendAuditLog(ctx, tc.OrganizationID, tc.UserID, "project_repo.secret_bound", "project_repo", out.ID, "success", tc.RequestID, map[string]any{
+			"secret_id": secretID,
+		})
+	}
+	return out, nil
 }
 
 func (s *Service) DeleteProjectRepo(ctx context.Context, tc domten.TenantContext, repoID string) error {

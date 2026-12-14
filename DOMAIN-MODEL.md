@@ -35,7 +35,7 @@
 | Identity & Tenancy | `Workspace` | `workspaces` | `ws_` | 组织内的项目与团队容器 |
 | Project & Knowledge | `Project` | `projects` | `prj_` | 工作上下文、资料与成果容器（含 `kind`） |
 | Project & Knowledge | `Document` | `documents` | `doc_` | 项目参考资料与文本上下文 |
-| Project & Knowledge | `ProjectRepo` | `project_repos` | `rep_` | 项目关联的只读代码仓（V1.1 Development 用） |
+| Project & Knowledge | `ProjectRepo` | `project_repos` | `rep_` | 项目关联的只读代码仓；可选 `secret_id` 绑定组织只读 Git Token |
 | Project & Knowledge | `Artifact` | `artifacts` | `art_` | 独立可追溯的交付成果对象 |
 | Agent & Capability | `ModelProvider` | `model_providers` | `mpv_` | 组织级模型提供商配置 |
 | Agent & Capability | `Agent` | `agents` | `agt_` | 智能体逻辑标识（`status`: `active` / `archived`） |
@@ -118,7 +118,7 @@ Organization (org_)
 
 ### 4.1a 编排配置与发起路径
 
-- **`project_repos`**：归属 Project；经 `GET/POST/DELETE /api/v1/project-repos` 管理。不做 Agent↔Repo ACL。
+- **`project_repos`**：归属 Project；经 `GET/POST/DELETE /api/v1/project-repos` 管理。可选 `secret_id`（组织内 `secrets`，仅用于只读 clone）；快照/Event 至多记录 `secret_id`，禁止密文。不做 Agent↔Repo ACL。
 - **归档**：Agent / Team / WorkflowTemplate 的产品「删除」= `status=archived`；列表与向导下拉仅显 `active`；版本表仍 Append-Only（禁止物理删 version 行）。
 - **结构化发起**：`POST /api/v1/team-missions` 以 `project_id` + `workflow_template_id` + `goal` 为主；`team_id` 可空，服务端优先 `project_teams` 再回退任意 `active` Team。Development preset 入参为 `project_id`（+ topic），拒绝裸 `repo_url` 成功路径；`<1` 仓则明确错误。
 - **StageSpec**：可选 `agent_id` / `responsibility`；Planner 优先显式 `agent_id`，否则回退职责匹配。

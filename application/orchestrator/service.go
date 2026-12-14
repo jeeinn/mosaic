@@ -870,14 +870,22 @@ func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantCont
 		promptText = "[Content] " + msn.Goal + upstreamBuf.String()
 	case "develop":
 		dest := vcs.CloneDir(tc.WorkspaceID, msn.ProjectID, run.ID)
-		listing, err := vcs.EnsureClone(ctx, msn.Goal, dest)
+		token, err := s.resolveRepoReadToken(ctx, tc, msn.ProjectID, msn.Goal)
+		if err != nil {
+			return failRunningWI(err)
+		}
+		listing, err := vcs.EnsureClone(ctx, msn.Goal, dest, token)
 		if err != nil {
 			return failRunningWI(err)
 		}
 		promptText = "[Development] " + msn.Goal + upstreamBuf.String() + "\n\n### Read-only clone\n" + listing
 	case "test":
 		dest := vcs.CloneDir(tc.WorkspaceID, msn.ProjectID, run.ID)
-		if _, err := vcs.EnsureClone(ctx, msn.Goal, dest); err != nil {
+		token, err := s.resolveRepoReadToken(ctx, tc, msn.ProjectID, msn.Goal)
+		if err != nil {
+			return failRunningWI(err)
+		}
+		if _, err := vcs.EnsureClone(ctx, msn.Goal, dest, token); err != nil {
 			return failRunningWI(err)
 		}
 		promptText = "[Development Test] " + msn.Goal + upstreamBuf.String() +
@@ -1133,6 +1141,44 @@ func (s *Service) validateCandidatePlan(ctx context.Context, tc tenancy.TenantCo
 		}
 	}
 	return domwf.ValidatePlan(plan, agentStages, allowedAgents, 32)
+}
+
+// resolveRepoReadToken loads an optional read-only Git token for the repo URL embedded in the goal.
+// Plaintext never enters snapshots; only SecretID is stored on project_repos.
+func (s *Service) resolveRepoReadToken(ctx context.Context, tc tenancy.TenantContext, projectID, goal string) (string, error) {
+	if s.tenancy == nil || strings.TrimSpace(projectID) == "" {
+		return "", nil
+	}
+	repoURL, err := vcs.RepoURLFromGoal(goal)
+	if err != nil {
+		return "", nil
+	}
+	repos, err := s.tenancy.ListProjectRepos(ctx, tc, projectID)
+	if err != nil {
+		return "", err
+	}
+	var secretID string
+	for _, r := range repos {
+		if r.CloneURL == repoURL {
+			secretID = strings.TrimSpace(r.SecretID)
+			break
+		}
+	}
+	if secretID == "" {
+		return "", nil
+	}
+	sec, err := s.secrets.FindByID(ctx, tc, secretID)
+	if err != nil {
+		return "", err
+	}
+	if sec.Status != domgov.SecretStatusActive {
+		return "", fmt.Errorf("%w: repository secret is not active", shared.ErrInvalidArgument)
+	}
+	plain, err := s.cipher.Decrypt(sec.CiphertextB64, sec.NonceB64, sec.KeyVersion)
+	if err != nil {
+		return "", err
+	}
+	return plain, nil
 }
 
 func (s *Service) resolveProvider(ctx context.Context, tc tenancy.TenantContext, runProviderIDPtr *string, agentProviderID, agentModel string) (domrt.ModelProvider, string, error) {

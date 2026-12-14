@@ -87,12 +87,14 @@ type Project struct {
 	UpdatedAt      time.Time   `json:"updated_at"`
 }
 
-// ProjectRepo is a read-only repository linked to a project (DOMAIN-MODEL.md §4.1).
+// ProjectRepo is a read-only repository linked to a project (DOMAIN-MODEL.md §4.1a).
+// SecretID optionally binds an org Secret used only for read-only HTTPS clone (never plaintext in snapshots).
 type ProjectRepo struct {
 	ID             string    `json:"id"`
 	OrganizationID string    `json:"organization_id"`
 	ProjectID      string    `json:"project_id"`
 	CloneURL       string    `json:"clone_url"`
+	SecretID       string    `json:"secret_id,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 }
 

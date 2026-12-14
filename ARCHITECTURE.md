@@ -170,7 +170,7 @@ ExecutionLoop (护栏检查：循环次数/Token/超时/取消)
 | `ModelProvider` | 调用大模型生成文本与 Tool Calls | **实现**：OpenAI 兼容、Anthropic、Mock |
 | `ExecutionHarness` | 外部 Agent 执行环境（OpenCode / Codex / Claude Code） | **接口已落地**；唯一实现是 `NativeRuntime`，不启动外部进程 |
 | `ToolProvider` | 外部工具源（含 MCP） | **V1.3 已实现** `providers/mcp` HTTP JSON-RPC 客户端（`tools/list` / `tools/call`）；内置工具仍为默认实现；**不**嵌入进程式 MCP SDK、**不**启动外部 Harness |
-| `VCSProvider` | 代码仓只读访问 | **V1.1 已实现只读克隆**（`providers/vcs`，严禁远端推送/PR） |
+| `VCSProvider` | 代码仓只读访问 | **V1.1+ 只读克隆**（`providers/vcs`；可带 ephemeral HTTPS Token；严禁远端推送/PR） |
 
 ### 4.4 MVP 内置工具集
 
@@ -357,7 +357,7 @@ Inertia 页面：`/orchestration` → `/orchestration/agents`；另有 `/orchest
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| `GET` / `POST` | `/api/v1/project-repos` | 按 `project_id` 列表 / 登记 HTTPS `clone_url` |
+| `GET` / `POST` | `/api/v1/project-repos` | 按 `project_id` 列表 / 登记 HTTPS `clone_url`（可选 `secret_id` 只读 Token） |
 | `DELETE` | `/api/v1/project-repos/{repo}` | 删除仓库登记 |
 | `GET` | `/api/v1/tools` | 内建工具只读目录（Agent `allowed_tools` 勾选；不含用户自建 Tool） |
 | `POST` | `/api/v1/agents/{agent}/archive` | Agent 归档（`status=archived`） |

@@ -102,7 +102,7 @@ Mosaic 将全部配置按使用频率与作用域划分为 **四层（L0–L3）
 | **Quick Ask（快速提问）** | V1.0（首页默认输入态） | P0 | 复用单 Agent Runtime，零配置即问即答 |
 | **Research（研究与调研）** | **V1.0** | **P0** | M2.5 先行单 Agent 垂直切片；M5 交付完整多 Agent Research Team 协作闭环 |
 | **Content（内容生产）** | **V1.1 已开放** | P1 | 复用通用多 Agent 内核：Planner / Researcher / Writer / Editor / Reviewer，产物为文章 Markdown（标题备选、正文、引用） |
-| **Development（软件研发）** | **V1.1 已开放** | P2 | 项目须 `kind=development` 且已登记 `>=1` 仓库 → 只读克隆 → 本地 `change.patch` → 人工审批。不接受向导内裸 `repo_url`；不做远端 PR / deploy key / rebase |
+| **Development（软件研发）** | **V1.1 已开放** | P2 | 项目须 `kind=development` 且已登记 `>=1` 仓库 → 只读克隆（公开 HTTPS 或绑定只读 Secret）→ 本地 `change.patch` → 人工审批。不接受向导内裸 `repo_url`；不做远端 PR / 写入类 deploy key / rebase |
 
 > **一致性声明**：上述版本边界与第 8 节 Demo 验收、第 9 节 AC-12 拆分完全对齐。配置一律在编排页完成；首页不做多场景卡铺开。
 
@@ -131,7 +131,7 @@ Mosaic
 8. **编排中心**：Agent / Team / Workflow 创建与发版、阶段列表表单（含执行者与人工审批）、仓库按 Project 登记；内建配置「删除」= 归档（`status=archived`）。列表页只展示存量；「添加」与列表分离（Agent / Team / 仓库用弹层，Workflow 用 `/orchestration/workflows/new` 独立页）。
 9. Organization 设置（Model Providers、Secrets 掩码管理、成员 RBAC、配额与只读审计日志）。
 
-> **UI 进度（2026-12-14）**：主导航含顶层「编排」二级导航；工作区仅 Workspace / Project / 资料。新建任务向导收成 目标→项目→工作流→开始。编排四页统一「列表 + 添加」：轻量表单弹层、Workflow 独立新建页。Agents 页 Tools 只读目录 + `allowed_tools` 勾选；Workflow 阶段名预设 + 上下箭头排序。**仍不做可视化 Workflow 拖拽编辑器**。私仓凭证与远端分支 push 列为后续专项（须先改 §10.1 / 红线）。
+> **UI 进度（2026-12-14）**：主导航含顶层「编排」二级导航；工作区仅 Workspace / Project / 资料。新建任务向导收成 目标→项目→工作流→开始。编排四页统一「列表 + 添加」：轻量表单弹层、Workflow 独立新建页。Agents 页 Tools 只读目录 + `allowed_tools` 勾选；Workflow 阶段名预设 + 上下箭头排序。**仍不做可视化 Workflow 拖拽编辑器**。**私仓只读 Token**（`project_repos.secret_id`）已允许；**远端 push / PR** 仍为下一专项（须再改 §10.1 / 红线）。
 ### 4.4 Mission 执行详情页核心展示
 
 MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状态时间线 + 阶段/任务列表**呈现：
@@ -165,12 +165,12 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 
 - **典型用户目标**：“分析指定仓库模块，为当前项目生成增加某功能的补丁与测试代码。”
 - **严格范围边界**：
-  1. 仅支持**只读克隆**目标 Git 仓库（HTTPS 公开库或用户提供的只读令牌，不托管写入凭证）；
+  1. 仅支持**只读克隆**目标 Git 仓库（HTTPS 公开库，或经编排 · 仓库绑定的组织级只读 `Secret`；不托管写入凭证 / SSH 私钥）；
   2. Planner 拆解 → Developer / Tester / Reviewer 在隔离本地工作区生成代码变更与测试结果；
   3. 输出标准 **Code Patch（`.diff` / `.patch`）Artifact** 与变更说明；
   4. 进入 **Human Approval** 人工审查，审批通过后由**用户自行下载 Patch 并本地应用/推送**。
-- **明确排除**：不提供远端 Git 推送、不自动创建 PR、不管理任务级 deploy key、不做分支 base 漂移自动 rebase 与 PR head 复用。
-- **交付路径**：首页 Development 卡提交公开仓库地址与变更目标 → `POST /api/v1/development/team-missions` → Worker 只读克隆 → Developer 落盘 `change.patch` → Human Approval → 用户下载后本地应用。只读令牌暂不接收，避免凭证进入任务快照。
+- **明确排除**：不提供远端 Git 推送、不自动创建 PR、不管理任务级写入 deploy key、不做分支 base 漂移自动 rebase 与 PR head 复用。
+- **交付路径**：项目登记仓库（可选 `secret_id`）→ `POST /api/v1/development/team-missions`（`project_id` + topic）→ Worker 只读克隆（运行时解密 Token，**不**写入任务快照/Event）→ Developer 落盘 `change.patch` → Human Approval → 用户下载后本地应用。
 
 ---
 
@@ -231,7 +231,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 
 ### Demo B：Development 只读 Patch 场景（V1.1 P2，非 V1.0 阻塞项）— ✅ 已完成
 
-- [x] 1. 关联只读 Git 仓库地址 → 只读克隆代码到本地隔离工作区；
+- [x] 1. 关联只读 Git 仓库地址（可选绑定只读 Secret）→ 只读克隆代码到本地隔离工作区；
 - [x] 2. Planner 拆解任务 → Developer 生成代码变更、Tester 审查补丁中的测试片段、Reviewer 审查；
 - [x] 3. 生成本地 `.patch` Code Patch Artifact 与变更说明；
 - [x] 4. 进入 Human Approval 人工审批 → 审批通过后由用户自行下载并在本地应用推送。
@@ -262,7 +262,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 | **AC-11** | Artifact 可查看、鉴权下载、追溯来源并校验内容 SHA-256 | V1.0 | P0 | ✅ 已完成 | 含租户路径隔离 |
 | **AC-12a** | Research 场景通过验证（M2.5 零配置 ≤3 步首报告 + M5 多 Agent Demo A） | V1.0 | **P0** | ✅ 已完成 | V1.0 核心业务闭环 |
 | **AC-12b** | Content 场景通过验证（首页开放 Content 卡） | V1.1 | P1 | ✅ 已完成 | 5-Agent 内容团队 + `article.md`（标题备选 / 正文 / 引用）+ 人工审批 |
-| **AC-12c** | Development 只读克隆 → 本地 Patch Artifact 场景通过验证（Demo B） | V1.1 | P2 | ✅ 已完成 | 公开 HTTPS 只读克隆 + `change.patch`；不含远端 PR。不执行仓库内测试命令 |
+| **AC-12c** | Development 只读克隆 → 本地 Patch Artifact 场景通过验证（Demo B） | V1.1 | P2 | ✅ 已完成 | 公开 HTTPS 或绑定只读 Secret 的私仓只读克隆 + `change.patch`；不含远端 PR / push |
 | **AC-13** | SQLite 与 PostgreSQL 双数据库迁移及核心集成测试全部通过 | V1.0（M3 起） | P0 | ✅ 已完成 | 保障混合部署与 PG 演进 |
 | **AC-14** | 凭据接口严禁明文回显，仅返回白名单 DTO 字段 | V1.0 | **P0（不可妥协）** | ✅ 已完成 | 防范凭据泄露风险 |
 
@@ -272,7 +272,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 
 为了保证单人 + Coding Agent 在 8–12 周内稳定交付，V1.0 明确**不做**以下内容（非永久禁止，而是当前阶段不承担其复杂度）：
 
-1. **不做远端 Git 写入与 PR 自动化**：不做远端 `git push`、自动创建/更新 PR、任务级 deploy key 管理、base 漂移检测与自动 rebase。
+1. **不做远端 Git 写入与 PR 自动化**：不做远端 `git push`、自动创建/更新 PR、任务级写入 deploy key、base 漂移检测与自动 rebase。**已允许**：私仓 HTTPS **只读** Token（组织 `Secret` + `project_repos.secret_id`）；明文不得进入快照/日志。SSH 私钥托管与远端 push/PR 列为下一专项。
 2. **不做多场景首页铺开**：首页仅 Quick Ask + 新建任务入口；场景能力经编排配置的 Workflow / Project 发起，禁止再堆未就绪的首页入口卡。
 3. **不做复杂可视化 Workflow 拖拽编辑器**：编排页仅提供阶段列表表单与列表/时间线视图；解除拖拽禁令须单独立里程碑改 SSOT。
 4. **不做重型基础设施**：不引入 Kubernetes、Kafka、NATS、向量数据库；无真实压测证据前不引入 Redis。

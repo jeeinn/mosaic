@@ -175,6 +175,7 @@ export interface ProjectRepoRow {
     id: string;
     project_id: string;
     clone_url: string;
+    secret_id?: string;
     created_at?: string;
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,8 +15,8 @@ import (
 	"mosaic/domain/shared"
 )
 
-// GitReadOnly is the only VCSProvider. It clones and lists files, then deletes the clone.
-// shortcut: no credentials, no submodules, no push; read-only tokens stay out of mission snapshots.
+// GitReadOnly is the only VCSProvider. It clones and lists files.
+// Credentials (if any) are ephemeral process args only — never mission snapshots.
 type GitReadOnly struct{}
 
 func (GitReadOnly) Name() string { return "git" }
@@ -38,19 +39,27 @@ func ReadOnlyListing(ctx context.Context, goal string) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(dest)
-	return EnsureClone(ctx, goal, dest)
+	return EnsureClone(ctx, goal, dest, "")
 }
 
-// EnsureClone clones a public https repository (file:// when MOSAIC_ALLOW_FILE_GIT=1)
-// into dest if needed and returns a bounded file listing. The clone is kept for sandbox.test.run.
-func EnsureClone(ctx context.Context, goal, dest string) (string, error) {
-	repo, err := repoURLFromGoal(goal)
+// EnsureClone clones an https repository (file:// when MOSAIC_ALLOW_FILE_GIT=1)
+// into dest if needed and returns a bounded file listing.
+// readToken is an optional HTTPS personal/deploy read-only token; it must never be logged.
+func EnsureClone(ctx context.Context, goal, dest, readToken string) (string, error) {
+	repo, err := RepoURLFromGoal(goal)
 	if err != nil {
 		return "", err
 	}
 	repo, err = ValidatePublicRepoURL(repo)
 	if err != nil {
 		return "", err
+	}
+	cloneURL := repo
+	if token := strings.TrimSpace(readToken); token != "" {
+		cloneURL, err = AuthenticatedHTTPSURL(repo, token)
+		if err != nil {
+			return "", err
+		}
 	}
 	dest = filepath.Clean(dest)
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
@@ -65,21 +74,21 @@ func EnsureClone(ctx context.Context, goal, dest string) (string, error) {
 		cmd := exec.CommandContext(cloneCtx, "git",
 			"-c", "credential.helper=",
 			"-c", "protocol.file.allow=always",
-			"clone", "--depth", "1", "--quiet", "--no-tags", "--", repo, dest)
+			"clone", "--depth", "1", "--quiet", "--no-tags", "--", cloneURL, dest)
 		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			msg := strings.TrimSpace(string(out))
 			if msg == "" {
 				msg = err.Error()
 			}
-			return "", fmt.Errorf("%w: read-only clone failed: %s", shared.ErrInvalidArgument, msg)
+			return "", fmt.Errorf("%w: read-only clone failed: %s", shared.ErrInvalidArgument, RedactSecrets(msg, readToken))
 		}
 	}
 
 	listCmd := exec.CommandContext(cloneCtx, "git", "-C", dest, "ls-tree", "-r", "--name-only", "HEAD")
 	out, err := listCmd.CombinedOutput()
 	if err != nil {
-		return "", fmt.Errorf("%w: read-only clone has no tree: %s", shared.ErrInvalidArgument, strings.TrimSpace(string(out)))
+		return "", fmt.Errorf("%w: read-only clone has no tree: %s", shared.ErrInvalidArgument, RedactSecrets(strings.TrimSpace(string(out)), readToken))
 	}
 	var lines []string
 	for _, line := range strings.Split(string(out), "\n") {
@@ -98,7 +107,8 @@ func EnsureClone(ctx context.Context, goal, dest string) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-func repoURLFromGoal(goal string) (string, error) {
+// RepoURLFromGoal extracts the `repo: ` line from a mission goal.
+func RepoURLFromGoal(goal string) (string, error) {
 	for _, line := range strings.Split(goal, "\n") {
 		line = strings.TrimSpace(line)
 		if rest, ok := strings.CutPrefix(line, "repo: "); ok && strings.TrimSpace(rest) != "" {
@@ -106,6 +116,41 @@ func repoURLFromGoal(goal string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("%w: development mission missing repository URL", shared.ErrInvalidArgument)
+}
+
+// AuthenticatedHTTPSURL injects a read-only token into an https URL for ephemeral git clone.
+// Stored clone_url must remain credential-free (ValidatePublicRepoURL).
+func AuthenticatedHTTPSURL(raw, token string) (string, error) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return raw, nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", fmt.Errorf("%w: invalid repository URL for authenticated clone", shared.ErrInvalidArgument)
+	}
+	if strings.ToLower(u.Scheme) != "https" {
+		return "", fmt.Errorf("%w: authenticated clone requires https", shared.ErrInvalidArgument)
+	}
+	u.User = url.UserPassword("x-access-token", token)
+	return u.String(), nil
+}
+
+// RedactSecrets strips known token material from error strings.
+func RedactSecrets(msg, token string) string {
+	msg = strings.TrimSpace(msg)
+	if token = strings.TrimSpace(token); token != "" {
+		msg = strings.ReplaceAll(msg, token, "***")
+		msg = strings.ReplaceAll(msg, url.QueryEscape(token), "***")
+	}
+	// Strip userinfo if git echoed an authenticated URL.
+	if i := strings.Index(msg, "://"); i >= 0 {
+		rest := msg[i+3:]
+		if at := strings.Index(rest, "@"); at > 0 && !strings.Contains(rest[:at], " ") {
+			msg = msg[:i+3] + "***@" + rest[at+1:]
+		}
+	}
+	return msg
 }
 
 func ValidatePublicRepoURL(raw string) (string, error) {

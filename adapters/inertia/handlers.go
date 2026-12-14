@@ -481,6 +481,7 @@ func (h *TenancyHandlers) ListProjectRepos(r *web.Request) *web.Response {
 type createProjectRepoReq struct {
 	ProjectID string `json:"project_id"`
 	CloneURL  string `json:"clone_url"`
+	SecretID  string `json:"secret_id"`
 }
 
 func (h *TenancyHandlers) CreateProjectRepo(r *web.Request) *web.Response {
@@ -492,7 +493,7 @@ func (h *TenancyHandlers) CreateProjectRepo(r *web.Request) *web.Response {
 	if err != nil {
 		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
 	}
-	repo, err := h.ten.CreateProjectRepo(r, tc, req.ProjectID, req.CloneURL)
+	repo, err := h.ten.CreateProjectRepo(r, tc, req.ProjectID, req.CloneURL, req.SecretID)
 	if err != nil {
 		return MapDomainError(r, err)
 	}

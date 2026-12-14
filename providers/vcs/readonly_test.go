@@ -25,6 +25,41 @@ func TestRejectNonPublicRepoURL(t *testing.T) {
 	}
 }
 
+func TestAuthenticatedHTTPSURLInjectsToken(t *testing.T) {
+	got, err := AuthenticatedHTTPSURL("https://github.com/acme/repo.git", "ghp_secret_token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.User == nil || u.User.Username() != "x-access-token" {
+		t.Fatalf("user %v", u.User)
+	}
+	pass, ok := u.User.Password()
+	if !ok || pass != "ghp_secret_token" {
+		t.Fatalf("password %q ok=%v", pass, ok)
+	}
+	if strings.Contains(got, "ghp_secret_token") && !strings.Contains(got, "@github.com") {
+		t.Fatalf("unexpected url %q", got)
+	}
+	// Stored clone_url must stay credential-free.
+	if _, err := ValidatePublicRepoURL(got); err == nil {
+		t.Fatal("authenticated url must not pass ValidatePublicRepoURL")
+	}
+}
+
+func TestRedactSecretsStripsTokenAndUserinfo(t *testing.T) {
+	msg := RedactSecrets("fatal: https://x-access-token:ghp_secret_token@github.com/acme/repo.git failed ghp_secret_token", "ghp_secret_token")
+	if strings.Contains(msg, "ghp_secret_token") {
+		t.Fatalf("token leaked: %q", msg)
+	}
+	if !strings.Contains(msg, "***") {
+		t.Fatalf("expected redaction: %q", msg)
+	}
+}
+
 func TestTestingAllowsFileRepoURL(t *testing.T) {
 	t.Setenv("MOSAIC_ALLOW_FILE_GIT", "1")
 	got, err := ValidatePublicRepoURL("file:///tmp/repo")

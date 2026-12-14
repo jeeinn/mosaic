@@ -1,36 +1,50 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import AppShell from '@/layouts/AppShell.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
 import { apiFetch } from '@/lib/api';
-import type { AppPageProps, ProjectRepoRow, ProjectSummary } from '@/lib/types';
+import type { AppPageProps, ProjectRepoRow, ProjectSummary, SecretSummary } from '@/lib/types';
 
 const props = defineProps<AppPageProps>();
 
 const projects = ref<ProjectSummary[]>([]);
 const repos = ref<ProjectRepoRow[]>([]);
+const secrets = ref<SecretSummary[]>([]);
 const selectedProjectID = ref('');
 const createProjectID = ref('');
 const cloneURL = ref('');
+const secretID = ref('');
 const msg = ref('');
 const createError = ref('');
 const showCreate = ref(false);
 const deleteTargetID = ref('');
 
+const activeSecrets = computed(() => secrets.value.filter((s) => s.status === 'active'));
+
+function secretLabel(id?: string): string {
+    if (!id) return '';
+    const s = secrets.value.find((x) => x.secret_id === id);
+    return s ? `${s.name}（${s.masked_preview}）` : '已绑定只读凭据';
+}
+
 async function loadProjects() {
-    const json = await apiFetch<{ items: ProjectSummary[] }>('/api/v1/projects');
-    if (json.code === 0 && json.data) {
-        projects.value = json.data.items;
+    const [p, sec] = await Promise.all([
+        apiFetch<{ items: ProjectSummary[] }>('/api/v1/projects'),
+        apiFetch<{ items: SecretSummary[] }>('/api/v1/secrets'),
+    ]);
+    if (p.code === 0 && p.data) {
+        projects.value = p.data.items;
         const params = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
         const fromQuery = params.get('project_id') || '';
-        if (fromQuery && projects.value.some((p) => p.id === fromQuery)) {
+        if (fromQuery && projects.value.some((x) => x.id === fromQuery)) {
             selectedProjectID.value = fromQuery;
         } else if (!selectedProjectID.value && projects.value.length) {
             selectedProjectID.value = projects.value[0].id;
         }
         await loadRepos();
     }
+    if (sec.code === 0 && sec.data) secrets.value = sec.data.items;
 }
 
 async function loadRepos() {
@@ -45,6 +59,7 @@ async function loadRepos() {
 function openCreate() {
     createProjectID.value = selectedProjectID.value || projects.value[0]?.id || '';
     cloneURL.value = '';
+    secretID.value = '';
     createError.value = '';
     showCreate.value = true;
 }
@@ -60,11 +75,13 @@ async function addRepo() {
         body: JSON.stringify({
             project_id: createProjectID.value,
             clone_url: cloneURL.value.trim(),
+            secret_id: secretID.value || undefined,
         }),
     });
     if (json.code === 0) {
         showCreate.value = false;
         cloneURL.value = '';
+        secretID.value = '';
         msg.value = '仓库已登记';
         if (createProjectID.value !== selectedProjectID.value) {
             selectedProjectID.value = createProjectID.value;
@@ -98,7 +115,7 @@ watch(selectedProjectID, () => {
 <template>
     <AppShell v-bind="props" title="编排 · 仓库" @ready="loadProjects" @context-changed="loadProjects">
         <p class="mb-4 text-xs text-zinc-500">
-            仓库归属 Project（HTTPS clone URL）。Development 任务从项目已登记仓库取 clone 目标，不做 Agent↔Repo ACL。
+            仓库归属 Project（HTTPS clone URL）。私仓可绑定组织只读 Secret；不做远端 push/PR，不做 Agent↔Repo ACL。
         </p>
         <p v-if="msg" class="mb-3 text-xs text-emerald-700">{{ msg }}</p>
         <p v-if="projects.length === 0" class="mb-3 text-xs text-amber-700">
@@ -134,7 +151,10 @@ watch(selectedProjectID, () => {
                 :key="repo.id"
                 class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs"
             >
-                <span class="break-all font-mono">{{ repo.clone_url }}</span>
+                <div class="min-w-0">
+                    <span class="break-all font-mono">{{ repo.clone_url }}</span>
+                    <p v-if="repo.secret_id" class="mt-0.5 text-[11px] text-zinc-500">只读凭据：{{ secretLabel(repo.secret_id) }}</p>
+                </div>
                 <button type="button" class="text-zinc-500 underline" @click="requestDelete(repo.id)">删除</button>
             </li>
         </ul>
@@ -153,7 +173,7 @@ watch(selectedProjectID, () => {
         <ResourceCreateModal
             :open="showCreate"
             title="登记仓库"
-            subtitle="HTTPS clone URL，归属所选 Project"
+            subtitle="HTTPS clone URL；私仓请绑定只读 Token Secret"
             @close="showCreate = false"
         >
             <form class="space-y-2" @submit.prevent="addRepo">
@@ -167,6 +187,20 @@ watch(selectedProjectID, () => {
                     placeholder="https://github.com/org/repo.git"
                     class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
                 />
+                <div>
+                    <p class="mb-1 text-xs font-medium text-zinc-700">只读凭据（可选）</p>
+                    <select v-model="secretID" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                        <option value="">公开仓 / 不绑定</option>
+                        <option v-for="s in activeSecrets" :key="s.secret_id" :value="s.secret_id">
+                            {{ s.name }} · {{ s.masked_preview }}
+                        </option>
+                    </select>
+                    <p v-if="!activeSecrets.length" class="mt-1 text-[11px] text-amber-700">
+                        无私仓 Token 时请先到
+                        <a href="/settings" class="underline">设置</a>
+                        添加 Secret。
+                    </p>
+                </div>
                 <p v-if="createError" class="text-xs text-red-600">{{ createError }}</p>
                 <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">登记</button>
             </form>

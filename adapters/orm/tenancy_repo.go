@@ -486,6 +486,7 @@ type projectRepoRow struct {
 	OrganizationID string    `db:"organization_id"`
 	ProjectID      string    `db:"project_id"`
 	CloneURL       string    `db:"clone_url"`
+	SecretID       string    `db:"secret_id"`
 	CreatedAt      time.Time `db:"created_at"`
 }
 
@@ -495,30 +496,32 @@ func (TenancyRepository) EnsureProjectRepo(ctx context.Context, tc tenancy.Tenan
 	}
 	load := func() (tenancy.ProjectRepo, error) {
 		row, err := db.SelectOne[projectRepoRow](ctx,
-			`SELECT id, organization_id, project_id, clone_url, created_at
+			`SELECT id, organization_id, project_id, clone_url, secret_id, created_at
 			 FROM project_repos WHERE organization_id = ? AND project_id = ? AND clone_url = ?`,
 			tc.OrganizationID, repo.ProjectID, repo.CloneURL)
 		if err != nil {
 			return tenancy.ProjectRepo{}, err
 		}
-		return tenancy.ProjectRepo{
-			ID:             row.ID,
-			OrganizationID: row.OrganizationID,
-			ProjectID:      row.ProjectID,
-			CloneURL:       row.CloneURL,
-			CreatedAt:      row.CreatedAt.UTC(),
-		}, nil
+		return projectRepoFromRow(row), nil
 	}
 	existing, err := load()
 	if err == nil {
+		if repo.SecretID != existing.SecretID {
+			if _, err := db.Exec(ctx,
+				`UPDATE project_repos SET secret_id = ? WHERE organization_id = ? AND id = ?`,
+				repo.SecretID, tc.OrganizationID, existing.ID); err != nil {
+				return tenancy.ProjectRepo{}, err
+			}
+			existing.SecretID = repo.SecretID
+		}
 		return existing, nil
 	}
 	if !isNotFound(err) && !errors.Is(err, sql.ErrNoRows) {
 		return tenancy.ProjectRepo{}, err
 	}
 	_, err = db.Exec(ctx,
-		`INSERT INTO project_repos (id, organization_id, project_id, clone_url, created_at) VALUES (?, ?, ?, ?, ?)`,
-		repo.ID, tc.OrganizationID, repo.ProjectID, repo.CloneURL, repo.CreatedAt.UTC())
+		`INSERT INTO project_repos (id, organization_id, project_id, clone_url, secret_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		repo.ID, tc.OrganizationID, repo.ProjectID, repo.CloneURL, repo.SecretID, repo.CreatedAt.UTC())
 	if err != nil {
 		if db.IsUniqueViolation(err) {
 			return load()
@@ -538,13 +541,14 @@ func projectRepoFromRow(row projectRepoRow) tenancy.ProjectRepo {
 		OrganizationID: row.OrganizationID,
 		ProjectID:      row.ProjectID,
 		CloneURL:       row.CloneURL,
+		SecretID:       row.SecretID,
 		CreatedAt:      row.CreatedAt.UTC(),
 	}
 }
 
 func (TenancyRepository) ListProjectRepos(ctx context.Context, tc tenancy.TenantContext, projectID string) ([]tenancy.ProjectRepo, error) {
 	rows, err := db.Select[projectRepoRow](ctx,
-		`SELECT id, organization_id, project_id, clone_url, created_at
+		`SELECT id, organization_id, project_id, clone_url, secret_id, created_at
 		 FROM project_repos WHERE organization_id = ? AND project_id = ? ORDER BY id ASC`,
 		tc.OrganizationID, projectID)
 	if err != nil {
@@ -559,7 +563,7 @@ func (TenancyRepository) ListProjectRepos(ctx context.Context, tc tenancy.Tenant
 
 func (TenancyRepository) FindProjectRepo(ctx context.Context, tc tenancy.TenantContext, repoID string) (tenancy.ProjectRepo, error) {
 	row, err := db.SelectOne[projectRepoRow](ctx,
-		`SELECT id, organization_id, project_id, clone_url, created_at
+		`SELECT id, organization_id, project_id, clone_url, secret_id, created_at
 		 FROM project_repos WHERE organization_id = ? AND id = ?`, tc.OrganizationID, repoID)
 	if err != nil {
 		if isNotFound(err) || errors.Is(err, sql.ErrNoRows) {

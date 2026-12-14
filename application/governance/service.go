@@ -112,6 +112,22 @@ func (s *Service) ListSecrets(ctx context.Context, tc tenancy.TenantContext) ([]
 	return out, nil
 }
 
+// RequireActiveSecret validates tenant-scoped active secret for bindings (e.g. project_repos.secret_id).
+func (s *Service) RequireActiveSecret(ctx context.Context, tc tenancy.TenantContext, secretID string) error {
+	id := strings.TrimSpace(secretID)
+	if id == "" {
+		return fmt.Errorf("%w: secret_id is required", shared.ErrInvalidArgument)
+	}
+	sec, err := s.secrets.FindByID(ctx, tc, id)
+	if err != nil {
+		return err
+	}
+	if sec.Status != domgov.SecretStatusActive {
+		return fmt.Errorf("%w: secret is not active", shared.ErrInvalidArgument)
+	}
+	return nil
+}
+
 func (s *Service) RevokeSecret(ctx context.Context, tc tenancy.TenantContext, secretID string) (domgov.SecretSummaryDTO, error) {
 	if !tc.Role.CanManageSecrets() {
 		return domgov.SecretSummaryDTO{}, shared.ErrForbidden
