@@ -24,7 +24,7 @@ jobs:
 
       - name: gofmt (fail on unformatted files)
         run: |
-          unformatted="$(gofmt -l . | grep -v '^vendor/' || true)"
+          unformatted="$(gofmt -l $(git ls-files '*.go') || true)"
           if [ -n "$unformatted" ]; then
             echo "unformatted files:"; echo "$unformatted"; exit 1
           fi
