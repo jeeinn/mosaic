@@ -112,9 +112,13 @@ Laravel Go 当前处于 Beta（v0.3.x），minor 版本存在 Breaking Changes�
 
 ### 3.2 依赖方向与 CI 静态门禁
 
-- **依赖方向**：`adapters/` → `application/` → `domain/`；`runtime/` → `domain/` + `providers/`（通过接口）。
-- **硬性禁令**：`domain/**` 与 `application/**` 的任何 `.go` 文件中，**禁止 import 任何 Laravel Go 框架包、HTTP 框架包或具体 SQL 驱动包**。
-- **CI 门禁**：M0 阶段即在 CI 中加入 `go list -f '{{.Imports}}' ./domain/... ./application/...` 校验脚本，发现违规 import 立即阻断合并。
+- **依赖方向**：`adapters/` → `application/` → `domain/`；`providers/` → `domain/`（通过 Port 接口）；`runtime/` → `domain/` + `providers/`（通过接口）。
+- **硬性禁令**：
+  - `domain/**` 与 `application/**` 的任何 `.go` 文件中，**禁止 import 任何 Laravel Go 框架包、HTTP 框架包或具体 SQL 驱动包**。
+  - `application/**` **禁止 import `mosaic/providers/**`**：外部系统（VCS / Webhook / 模型目录）一律经 §3.4 的 Port 注入，不得直调具体实现。
+  - `application/**` **禁止 import `os/exec` 与 `path/filepath`**：进程执行与文件系统布局属基础设施关注点，只允许出现在 `adapters/` 或 `providers/`；`os` 仅允许用于读取环境配置。
+  - `domain/**` 额外**禁止 import `mosaic/application/**`**（不得反向依赖）。
+- **CI 门禁**：`go run ./scripts/archcheck` 校验上述全部禁令，配合 `gofmt -l` 洁净检查；任一违规立即阻断合并。
 
 ### 3.3 写死退路架构（Fallback Plan）
 
@@ -127,6 +131,24 @@ Laravel Go 当前处于 Beta（v0.3.x），minor 版本存在 Breaking Changes�
 - **前端**：Vue 3 + TypeScript + Vite SPA 直接消费 `/api/v1` JSON 接口（不再依赖 Inertia 协议）。
 
 ---
+
+### 3.4 外部系统 Port（`application/` 禁止直引 `providers/`）
+
+§3.3 退路的前提是「触发退路时 `application/` 零改动」。若 `application/` 直接调用 `providers/*` 的具体函数，则（a）替换外部系统必须改应用层，（b）应用服务无法脱离真实文件系统与网络做单测。因此以下能力一律经 `domain/` 中的最小 Port 注入，实现在 `providers/*`，由 `services/services.go` 组合根装配：
+
+| Port（接口所在包） | 最小方法集 | 实现 |
+|---|---|---|
+| `domain/vcs.RepoProvider` | `IsSSHURL` / `NormalizeSSHURL` / `NormalizeHTTPSURL` / `HostPort` / `GenerateDeployKey` / `Probe` / `CloneSSH` / `CloneHTTPS` / `IsCloned` / `Push` / `RunDir` / `RepoDir` / `MarkPrimary` | `providers/vcs` |
+| `domain/agent.ModelCatalog` | `ListModels(ctx, cfg, apiKey)` | `providers/llm` |
+| `domain/governance.WebhookSender` | `ValidatePublicURL(url, allowPrivate)` / `Dispatch(ctx, endpoint, payload, event, idempotencyKey, signature)` | `providers/webhook` |
+
+约束细则：
+
+- Port 接口及其参数/返回值类型（`vcs.DeployKey`、`vcs.PushOptions`、`governance.WebhookEndpointSpec` 等）**只能**定义在 `domain/`：`providers/` 的依赖方向只允许指向 `domain/`，不得反向 import `application/`。
+- 环境开关（`MOSAIC_ALLOW_FILE_GIT`、`MOSAIC_ALLOW_PRIVATE_WEBHOOK`）保留在 `providers/*` 内部读取；`application/` 只传业务标志位（如 `allowPrivate`），不感知 env。
+- 克隆目录布局（`storage/clones/<workspace>/<project>/<run>/<repo>`）属 VCS 关注点，由 `RepoProvider.RunDir/RepoDir/MarkPrimary` 提供；`application/` 不得用 `path/filepath` 自行拼接。
+- 过渡约定：`providers/vcs` 保留包级函数（供 provider 自身测试），同时提供满足 Port 的 `Provider` 实现；禁止在 `application/` 重新引入包级调用。
+
 
 ## 4. Agent Runtime 与四类 Provider 边界
 
@@ -170,7 +192,7 @@ ExecutionLoop (护栏检查：循环次数/Token/超时/取消)
 | `ModelProvider` | 调用大模型生成文本与 Tool Calls | **实现**：OpenAI 兼容、Anthropic、Mock |
 | `ExecutionHarness` | 外部 Agent 执行环境（OpenCode / Codex / Claude Code） | **接口已落地**；唯一实现是 `NativeRuntime`，不启动外部进程 |
 | `ToolProvider` | 外部工具源（含 MCP） | **V1.3 已实现** `providers/mcp` HTTP JSON-RPC 客户端（`tools/list` / `tools/call`）；内置工具仍为默认实现；**不**嵌入进程式 MCP SDK、**不**启动外部 Harness |
-| `VCSProvider` | 代码仓访问 | **V1.1+ 克隆**；**V1.4-B** 以 SSH Deploy Key 为主路径（可受信私网），受控 `push` 仅约定分支；仍禁自动 PR / force push |
+| `VCSProvider` | 代码仓访问 | **V1.1+ 克隆**；**V1.4-B** 以 SSH Deploy Key 为主路径（可受信私网），受控 `push` 仅约定分支；仍禁自动 PR / force push。**Port**：`domain/vcs.RepoProvider`（V1.5-S1 起，见 §3.4） |
 
 ### 4.4 MVP 内置工具集
 
@@ -410,6 +432,7 @@ Inertia 页面：`/orchestration` → `/orchestration/agents`；另有 `/orchest
 | **ADR-009** | Web 框架与隔离 | 首选 Laravel Go（固定版本），但必须通过 **ORM/Migration/Queue/Inertia 四层 Port+Adapter** 隔离且 `domain/`/`application/` 零框架依赖，并受 ADR-010 退路触发器约束 | **已修订（v0.2）** |
 | **ADR-010** | Laravel Go Pre-M0 Spike 裁决 | **【已签字通过 · 2026-12-11】** 基于 `go1.27.4` + `go.laravel.com v0.3.0` 实测 **SP-1 ~ SP-6 全部通过**，准予进入 M0（详见下方 ADR-010 签字记录）；仍保留 **v0.4 Breaking 修复 >3 人日立即触发 §3.3 退路架构** 的硬性止损条款 | **已通过（签字生效）** |
 | **ADR-011** | 可验证双快照与完整性链 | 采用四版本配置快照 + 按 `mission_run_id` 分片的 SHA-256 证据链 + 数据库层 Append-Only 触发器 + 限流只读巡检 Job，构成 Mosaic 核心差异化壁垒 | **新增（v0.2）** |
+| **ADR-012** | 外部系统 Port 化与依赖门禁 | VCS / Webhook / 模型目录必须经 `domain/` 内 Port（`vcs.RepoProvider`、`governance.WebhookSender`、`agent.ModelCatalog`）注入，实现留在 `providers/*`；`application/` 禁止 import `mosaic/providers`、`os/exec`、`path/filepath`，由 `scripts/archcheck` 阻断合并。理由：§3.3 退路以「application 零改动」为前提，直引 providers 使该前提失效，并使应用层无法脱离真实文件系统/网络单测 | **新增（v0.5）** |
 
 ### ADR-010 签字记录（Pre-M0 Spike 实测结论 · 2026-12-11）
 

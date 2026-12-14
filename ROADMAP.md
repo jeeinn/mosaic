@@ -283,6 +283,27 @@
 
 ---
 
+## 3.8 V1.5 演进规划：结构收敛（Port 化 → 后台巡检）— 🔲 进行中
+
+> **规划目标**：修复审计发现的「声明已隔离、实现仍穿透」问题，让 `application/` 真正零基础设施依赖，从而可脱离真实文件系统/网络做单测；并把同步巡检移出请求链路。  
+> **约束**：不改任何业务语义、不改 API 契约、不改红线 10；每个任务必须带回归测试并保持双库矩阵绿。
+
+### 阶段 S1：外部系统 Port 化 — 🔲 进行中（ADR-012）
+
+| 周期 | 任务编号 | 任务名称 | 核心交付 | 验收标准与必补测试 |
+|---|---|---|---|---|
+| **Week 1** | **V1.5-S1** | **VCS / Webhook / 模型目录 Port 化** | `domain/vcs.RepoProvider`、`domain/governance.WebhookSender`、`domain/agent.ModelCatalog` 接口落地；`providers/*` 提供实现；`services/services.go` 组合根注入；`application/` 全部改为接口调用（含克隆目录布局 `RunDir/RepoDir/MarkPrimary` 与 `IsCloned`） | 1) `application/**` 零 `mosaic/providers` 引用；2) 现有 SQLite + PG 双库 `tests/feature` 全绿；3) 新增应用层单测：用 fake `RepoProvider` 覆盖「无仓库 / SSH 缺密钥 / 克隆失败 / push 前置校验」四条分支 |
+| **Week 1** | **V1.5-S2** | **archcheck 扩展** | `scripts/archcheck` 新增 `application` 禁止 `mosaic/providers`、`os/exec`、`path/filepath`；保留既有框架/SQL 驱动禁令 | `go run ./scripts/archcheck` 在这些违规出现时非零退出；CI 调用不变 |
+| **Week 2** | **V1.5-S3** | **巡检 Job 化**（P1-7 完整版） | `POST /integrity-checks` 只投递 Job 并返回 `check_id`；Worker 后台执行；补 `max_duration` 上限与 `sleep_ms` 默认 200 | 请求不再同步扫描；超时后 `status=aborted` 且已检查数落库；`GET /integrity-checks/{id}` 可轮询 |
+| **Week 2** | **V1.5-S4** | **克隆目录回收** | `storage/clones` TTL 清理 Job（保留最近 N 次运行 + 按 `created_at` 过期），配合 P1-4 凭据不落盘 | 过期目录被删除；运行中的克隆不被误删；有审计记录 |
+
+### V1.5 明确边界（继续不做）
+- 不做 `providers/` 内部架构重写（仅抽 Port，不改协议实现）；
+- 不为 `adapters/` 增加新框架能力；
+- 不引入依赖注入框架（保持组合根手工装配）。
+
+---
+
 ## 4. 测试策略与质量门禁
 
 | 测试层级 | 覆盖重点 | 强制要求 |
