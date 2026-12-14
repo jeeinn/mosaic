@@ -176,7 +176,21 @@ export interface ProjectRepoRow {
     project_id: string;
     clone_url: string;
     secret_id?: string;
+    deploy_credential_id?: string;
     created_at?: string;
+}
+
+export interface DeployCredentialRow {
+    id: string;
+    scope_type: string;
+    scope_id: string;
+    name: string;
+    public_key: string;
+    fingerprint: string;
+    host_fingerprint?: string;
+    status: string;
+    created_at?: string;
+    updated_at?: string;
 }
 
 export interface ToolCatalogItem {

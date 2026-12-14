@@ -65,7 +65,7 @@
    禁止在 HTTP / Inertia Handler 中同步运行 Agent Loop 或长耗时工具；Web 请求仅负责校验、建单与投递异步执行。
 
 10. **红线 10 — 严守 MVP 不做清单**  
-    未经明确批准，禁止顺手实现或引入：远端 `git push` / 自动 PR / **写入类** deploy key / 自动 rebase、Redis、Kafka、向量数据库、可视化 Workflow 拖拽编辑器、支付计费系统。**允许**经组织 `Secret` 绑定的私仓 HTTPS **只读** Token（`project_repos.secret_id`）；禁止把凭据明文写入快照、Event、日志或错误栈。SSH 私钥托管与 push/PR 须另立专项改 SSOT。V1.1 Content/Development 能力已交付，不在此禁令内。
+    未经明确批准，禁止顺手实现或引入：自动 PR / 自动 rebase、Redis、Kafka、向量数据库、可视化 Workflow 拖拽编辑器、支付计费系统。**V1.4-B 允许**：产品生成仓级/工作区级 **SSH Deploy Key**（`deploy_credentials`，私钥仅密存于 `secrets`）；`project_repos` 以 SSH URL 登记；受控 `git push` **仅**约定分支前缀（如 `ai/task-*`），禁止 `--force`。仍禁止任意分支写入与自动开 PR。禁止把私钥/Token 明文写入快照、Event、日志或错误栈。历史 HTTPS 只读 Token（`project_repos.secret_id`）可暂存兼容。V1.1 Content/Development 能力已交付，不在此禁令内。
 
 ---
 

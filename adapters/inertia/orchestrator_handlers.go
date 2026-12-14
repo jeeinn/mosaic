@@ -291,6 +291,18 @@ func (h *OrchestratorHandlers) CancelMissionRun(r *web.Request) *web.Response {
 	return OK(r, run)
 }
 
+func (h *OrchestratorHandlers) PushMissionBranch(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	branch, err := h.svc.PushMissionBranch(r, tc, r.PathValue("run"))
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"branch": branch})
+}
+
 func (h *OrchestratorHandlers) RetryFailedWorkItem(r *web.Request) *web.Response {
 	tc, err := tenancy.FromContext(r)
 	if err != nil {

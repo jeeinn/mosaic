@@ -10,6 +10,8 @@ const errorMsg = ref('');
 const approvalNote = ref('');
 const decidingApproval = ref(false);
 const retryingWorkItemID = ref('');
+const pushingBranch = ref(false);
+const pushMsg = ref('');
 const previewArtifact = ref<{ artifact: { id: string; name: string }; content: string } | null>(null);
 let pollToken = 0;
 
@@ -68,6 +70,26 @@ async function cancelActiveRun() {
         return;
     }
     await loadFullRun(runID);
+}
+
+async function pushMissionBranch() {
+    if (!activeRun.value) return;
+    errorMsg.value = '';
+    pushMsg.value = '';
+    pushingBranch.value = true;
+    try {
+        const runID = activeRun.value.mission_run.id;
+        const json = await apiFetch<{ branch: string }>(`/api/v1/mission-runs/${runID}/vcs-push`, {
+            method: 'POST',
+        });
+        if (json.code !== 0) {
+            errorMsg.value = json.message || '推送失败';
+            return;
+        }
+        pushMsg.value = json.data?.branch ? `已推送 ${json.data.branch}` : '已推送';
+    } finally {
+        pushingBranch.value = false;
+    }
 }
 
 async function decideApproval(approvalID: string, decision: 'approved' | 'rejected') {
@@ -163,9 +185,19 @@ defineExpose({ pollRun, loadFullRun });
                 >
                     取消执行
                 </button>
+                <button
+                    v-if="['waiting_approval', 'completed', 'failed', 'cancelled'].includes(activeRun.mission_run.status)"
+                    type="button"
+                    class="rounded border border-zinc-300 bg-white px-2 py-0.5 text-xs text-zinc-700 disabled:opacity-50"
+                    :disabled="pushingBranch"
+                    @click="pushMissionBranch"
+                >
+                    {{ pushingBranch ? '推送中…' : '推送 ai/task 分支' }}
+                </button>
             </div>
         </div>
 
+        <p v-if="pushMsg" class="mt-2 text-xs text-emerald-700">{{ pushMsg }}</p>
         <p v-if="errorMsg" class="mt-2 text-xs text-red-600">{{ errorMsg }}</p>
         <p
             v-if="activeRun.mission_run.error_message"

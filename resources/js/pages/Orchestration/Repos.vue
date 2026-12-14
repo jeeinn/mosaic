@@ -3,24 +3,48 @@ import { computed, ref, watch } from 'vue';
 import AppShell from '@/layouts/AppShell.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
-import { apiFetch } from '@/lib/api';
-import type { AppPageProps, ProjectRepoRow, ProjectSummary, SecretSummary } from '@/lib/types';
+import { apiFetch, currentWorkspaceID } from '@/lib/api';
+import type {
+    AppPageProps,
+    DeployCredentialRow,
+    ProjectRepoRow,
+    ProjectSummary,
+    SecretSummary,
+} from '@/lib/types';
 
 const props = defineProps<AppPageProps>();
 
 const projects = ref<ProjectSummary[]>([]);
 const repos = ref<ProjectRepoRow[]>([]);
 const secrets = ref<SecretSummary[]>([]);
+const projectCreds = ref<DeployCredentialRow[]>([]);
+const workspaceCreds = ref<DeployCredentialRow[]>([]);
 const selectedProjectID = ref('');
 const createProjectID = ref('');
 const cloneURL = ref('');
 const secretID = ref('');
+const deployCredentialID = ref('');
+const keyScope = ref<'project' | 'workspace'>('project');
 const msg = ref('');
 const createError = ref('');
 const showCreate = ref(false);
 const deleteTargetID = ref('');
+const revokeTargetID = ref('');
+const showKeyModal = ref(false);
+const createdKey = ref<DeployCredentialRow | null>(null);
+const keyName = ref('');
+const creatingKey = ref(false);
+const probingID = ref('');
+const loading = ref(true);
 
 const activeSecrets = computed(() => secrets.value.filter((s) => s.status === 'active'));
+const activeDeployCreds = computed(() =>
+    [...projectCreds.value, ...workspaceCreds.value].filter((c) => c.status === 'active'),
+);
+const isSSHURL = computed(() => {
+    const u = cloneURL.value.trim();
+    return u.startsWith('git@') || u.toLowerCase().startsWith('ssh://');
+});
 
 function secretLabel(id?: string): string {
     if (!id) return '';
@@ -28,23 +52,36 @@ function secretLabel(id?: string): string {
     return s ? `${s.name}（${s.masked_preview}）` : '已绑定只读凭据';
 }
 
+function deployLabel(id?: string): string {
+    if (!id) return '';
+    const c = activeDeployCreds.value.find((x) => x.id === id);
+    return c ? `${c.scope_type}:${c.name}（${c.fingerprint}）` : id;
+}
+
 async function loadProjects() {
-    const [p, sec] = await Promise.all([
-        apiFetch<{ items: ProjectSummary[] }>('/api/v1/projects'),
-        apiFetch<{ items: SecretSummary[] }>('/api/v1/secrets'),
-    ]);
-    if (p.code === 0 && p.data) {
-        projects.value = p.data.items;
-        const params = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
-        const fromQuery = params.get('project_id') || '';
-        if (fromQuery && projects.value.some((x) => x.id === fromQuery)) {
-            selectedProjectID.value = fromQuery;
-        } else if (!selectedProjectID.value && projects.value.length) {
-            selectedProjectID.value = projects.value[0].id;
+    loading.value = true;
+    try {
+        const [p, sec] = await Promise.all([
+            apiFetch<{ items: ProjectSummary[] }>('/api/v1/projects'),
+            apiFetch<{ items: SecretSummary[] }>('/api/v1/secrets'),
+        ]);
+        if (p.code === 0 && p.data) {
+            projects.value = p.data.items;
+            const params = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
+            const fromQuery = params.get('project_id') || '';
+            if (fromQuery && projects.value.some((x) => x.id === fromQuery)) {
+                selectedProjectID.value = fromQuery;
+            } else if (!selectedProjectID.value && projects.value.length) {
+                const preferDev = projects.value.find((x) => x.kind === 'development');
+                selectedProjectID.value = preferDev?.id || projects.value[0].id;
+            }
+            await loadRepos();
+            await loadDeployCreds();
         }
-        await loadRepos();
+        if (sec.code === 0 && sec.data) secrets.value = sec.data.items;
+    } finally {
+        loading.value = false;
     }
-    if (sec.code === 0 && sec.data) secrets.value = sec.data.items;
 }
 
 async function loadRepos() {
@@ -56,10 +93,37 @@ async function loadRepos() {
     if (json.code === 0 && json.data) repos.value = json.data.items;
 }
 
+async function loadDeployCreds() {
+    projectCreds.value = [];
+    workspaceCreds.value = [];
+    const wsID = currentWorkspaceID();
+    const jobs: Promise<void>[] = [];
+    if (selectedProjectID.value) {
+        jobs.push(
+            apiFetch<{ items: DeployCredentialRow[] }>(
+                `/api/v1/deploy-credentials?scope_type=project&scope_id=${encodeURIComponent(selectedProjectID.value)}`,
+            ).then((json) => {
+                if (json.code === 0 && json.data) projectCreds.value = json.data.items;
+            }),
+        );
+    }
+    if (wsID) {
+        jobs.push(
+            apiFetch<{ items: DeployCredentialRow[] }>(
+                `/api/v1/deploy-credentials?scope_type=workspace&scope_id=${encodeURIComponent(wsID)}`,
+            ).then((json) => {
+                if (json.code === 0 && json.data) workspaceCreds.value = json.data.items;
+            }),
+        );
+    }
+    await Promise.all(jobs);
+}
+
 function openCreate() {
     createProjectID.value = selectedProjectID.value || projects.value[0]?.id || '';
     cloneURL.value = '';
     secretID.value = '';
+    deployCredentialID.value = '';
     createError.value = '';
     showCreate.value = true;
 }
@@ -70,18 +134,24 @@ async function addRepo() {
         createError.value = '请选择项目并填写 clone URL';
         return;
     }
+    const body: Record<string, string> = {
+        project_id: createProjectID.value,
+        clone_url: cloneURL.value.trim(),
+    };
+    if (isSSHURL.value) {
+        if (deployCredentialID.value) body.deploy_credential_id = deployCredentialID.value;
+    } else if (secretID.value) {
+        body.secret_id = secretID.value;
+    }
     const json = await apiFetch('/api/v1/project-repos', {
         method: 'POST',
-        body: JSON.stringify({
-            project_id: createProjectID.value,
-            clone_url: cloneURL.value.trim(),
-            secret_id: secretID.value || undefined,
-        }),
+        body: JSON.stringify(body),
     });
     if (json.code === 0) {
         showCreate.value = false;
         cloneURL.value = '';
         secretID.value = '';
+        deployCredentialID.value = '';
         msg.value = '仓库已登记';
         if (createProjectID.value !== selectedProjectID.value) {
             selectedProjectID.value = createProjectID.value;
@@ -91,6 +161,72 @@ async function addRepo() {
         return;
     }
     createError.value = json.message || '登记失败';
+}
+
+async function createDeployKey() {
+    const wsID = currentWorkspaceID();
+    const scopeID = keyScope.value === 'workspace' ? wsID : selectedProjectID.value;
+    if (!scopeID) {
+        msg.value = keyScope.value === 'workspace' ? '请先选择工作区' : '请先选择项目';
+        return;
+    }
+    creatingKey.value = true;
+    msg.value = '';
+    try {
+        const json = await apiFetch<DeployCredentialRow>('/api/v1/deploy-credentials', {
+            method: 'POST',
+            body: JSON.stringify({
+                scope_type: keyScope.value,
+                scope_id: scopeID,
+                name: keyName.value.trim() || 'deploy-key',
+            }),
+        });
+        if (json.code !== 0 || !json.data) {
+            msg.value = json.message || '生成失败';
+            return;
+        }
+        createdKey.value = json.data;
+        showKeyModal.value = true;
+        keyName.value = '';
+        await loadDeployCreds();
+    } finally {
+        creatingKey.value = false;
+    }
+}
+
+function requestRevoke(id: string) {
+    revokeTargetID.value = id;
+}
+
+async function confirmRevoke() {
+    const id = revokeTargetID.value;
+    revokeTargetID.value = '';
+    if (!id) return;
+    msg.value = '';
+    const json = await apiFetch(`/api/v1/deploy-credentials/${id}/revoke`, { method: 'POST' });
+    msg.value = json.code === 0 ? 'Deploy Key 已吊销' : json.message || '吊销失败';
+    if (json.code === 0) await loadDeployCreds();
+}
+
+async function copyPublicKey() {
+    if (!createdKey.value?.public_key) return;
+    try {
+        await navigator.clipboard.writeText(createdKey.value.public_key);
+        msg.value = '公钥已复制';
+    } catch {
+        msg.value = '复制失败，请手动选中公钥';
+    }
+}
+
+async function probeRepo(repoID: string) {
+    probingID.value = repoID;
+    msg.value = '';
+    try {
+        const json = await apiFetch(`/api/v1/project-repos/${repoID}/probe`, { method: 'POST' });
+        msg.value = json.code === 0 ? 'SSH 探测成功' : json.message || '探测失败';
+    } finally {
+        probingID.value = '';
+    }
 }
 
 function requestDelete(repoID: string) {
@@ -109,16 +245,18 @@ async function confirmDelete() {
 
 watch(selectedProjectID, () => {
     void loadRepos();
+    void loadDeployCreds();
 });
 </script>
 
 <template>
     <AppShell v-bind="props" title="编排 · 仓库" @ready="loadProjects" @context-changed="loadProjects">
         <p class="mb-4 text-xs text-zinc-500">
-            仓库归属 Project（HTTPS clone URL）。私仓可绑定组织只读 Secret；不做远端 push/PR，不做 Agent↔Repo ACL。
+            推荐 SSH（git@host:path）+ Deploy Key 写回；HTTPS 只读 Token 仍可用于公网仓。私钥不回传前端。
         </p>
         <p v-if="msg" class="mb-3 text-xs text-emerald-700">{{ msg }}</p>
-        <p v-if="projects.length === 0" class="mb-3 text-xs text-amber-700">
+        <p v-if="loading" class="mb-3 text-xs text-zinc-500">加载中…</p>
+        <p v-else-if="projects.length === 0" class="mb-3 text-xs text-amber-700">
             暂无项目，请先到
             <a href="/workspace" class="underline">工作区</a>
             创建。
@@ -135,15 +273,45 @@ watch(selectedProjectID, () => {
                     <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}（{{ p.kind }}）</option>
                 </select>
             </div>
-            <button
-                type="button"
-                class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
-                :disabled="projects.length === 0"
-                @click="openCreate"
-            >
-                添加
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+                <select v-model="keyScope" class="rounded border border-zinc-300 px-2 py-1 text-xs">
+                    <option value="project">项目钥</option>
+                    <option value="workspace">工作区钥</option>
+                </select>
+                <button
+                    type="button"
+                    class="rounded border border-zinc-300 bg-white px-3 py-1.5 text-xs disabled:opacity-40"
+                    :disabled="creatingKey || (keyScope === 'project' ? !selectedProjectID : !currentWorkspaceID())"
+                    @click="createDeployKey"
+                >
+                    {{ creatingKey ? '生成中…' : '生成 Deploy Key' }}
+                </button>
+                <button
+                    type="button"
+                    class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
+                    :disabled="projects.length === 0"
+                    @click="openCreate"
+                >
+                    添加
+                </button>
+            </div>
         </div>
+
+        <ul v-if="activeDeployCreds.length" class="mb-4 space-y-1">
+            <li
+                v-for="c in activeDeployCreds"
+                :key="c.id"
+                class="flex flex-wrap items-center justify-between gap-2 rounded border border-zinc-200 bg-zinc-50 px-3 py-2 text-[11px] text-zinc-600"
+            >
+                <div>
+                    <span class="rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] text-zinc-700">{{ c.scope_type }}</span>
+                    <span class="ml-1 font-medium text-zinc-800">{{ c.name }}</span>
+                    · {{ c.fingerprint }}
+                    <span class="ml-1 font-mono text-zinc-400">{{ c.id }}</span>
+                </div>
+                <button type="button" class="text-red-600 underline" @click="requestRevoke(c.id)">吊销</button>
+            </li>
+        </ul>
 
         <ul class="space-y-2">
             <li
@@ -153,9 +321,25 @@ watch(selectedProjectID, () => {
             >
                 <div class="min-w-0">
                     <span class="break-all font-mono">{{ repo.clone_url }}</span>
-                    <p v-if="repo.secret_id" class="mt-0.5 text-[11px] text-zinc-500">只读凭据：{{ secretLabel(repo.secret_id) }}</p>
+                    <p v-if="repo.deploy_credential_id" class="mt-0.5 text-[11px] text-zinc-500">
+                        Deploy Key：{{ deployLabel(repo.deploy_credential_id) }}
+                    </p>
+                    <p v-else-if="repo.secret_id" class="mt-0.5 text-[11px] text-zinc-500">
+                        只读凭据：{{ secretLabel(repo.secret_id) }}
+                    </p>
                 </div>
-                <button type="button" class="text-zinc-500 underline" @click="requestDelete(repo.id)">删除</button>
+                <div class="flex gap-2">
+                    <button
+                        v-if="repo.clone_url.startsWith('git@') || repo.clone_url.toLowerCase().startsWith('ssh://')"
+                        type="button"
+                        class="text-zinc-500 underline disabled:opacity-40"
+                        :disabled="probingID === repo.id"
+                        @click="probeRepo(repo.id)"
+                    >
+                        {{ probingID === repo.id ? '探测中…' : '探测' }}
+                    </button>
+                    <button type="button" class="text-zinc-500 underline" @click="requestDelete(repo.id)">删除</button>
+                </div>
             </li>
         </ul>
         <p v-if="selectedProjectID && repos.length === 0" class="text-xs text-zinc-500">该项目尚未登记仓库。点击「添加」登记。</p>
@@ -170,10 +354,20 @@ watch(selectedProjectID, () => {
             @confirm="confirmDelete"
         />
 
+        <ConfirmDialog
+            :open="!!revokeTargetID"
+            title="吊销 Deploy Key"
+            message="确认吊销？私钥 Secret 一并吊销，已绑定仓库需重新生成密钥。"
+            confirm-label="吊销"
+            danger
+            @cancel="revokeTargetID = ''"
+            @confirm="confirmRevoke"
+        />
+
         <ResourceCreateModal
             :open="showCreate"
             title="登记仓库"
-            subtitle="HTTPS clone URL；私仓请绑定只读 Token Secret"
+            subtitle="SSH：git@host:path；或 HTTPS 公网/只读 Token"
             @close="showCreate = false"
         >
             <form class="space-y-2" @submit.prevent="addRepo">
@@ -182,12 +376,21 @@ watch(selectedProjectID, () => {
                 </select>
                 <input
                     v-model="cloneURL"
-                    type="url"
+                    type="text"
                     required
-                    placeholder="https://github.com/org/repo.git"
+                    placeholder="git@140.10.3.6:owner/repo.git"
                     class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
                 />
-                <div>
+                <div v-if="isSSHURL">
+                    <p class="mb-1 text-xs font-medium text-zinc-700">Deploy Key（可选，未选则用项目默认）</p>
+                    <select v-model="deployCredentialID" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                        <option value="">项目/工作区默认 / 稍后绑定</option>
+                        <option v-for="c in activeDeployCreds" :key="c.id" :value="c.id">
+                            [{{ c.scope_type }}] {{ c.name }} · {{ c.fingerprint }}
+                        </option>
+                    </select>
+                </div>
+                <div v-else>
                     <p class="mb-1 text-xs font-medium text-zinc-700">只读凭据（可选）</p>
                     <select v-model="secretID" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
                         <option value="">公开仓 / 不绑定</option>
@@ -195,15 +398,30 @@ watch(selectedProjectID, () => {
                             {{ s.name }} · {{ s.masked_preview }}
                         </option>
                     </select>
-                    <p v-if="!activeSecrets.length" class="mt-1 text-[11px] text-amber-700">
-                        无私仓 Token 时请先到
-                        <a href="/settings" class="underline">设置</a>
-                        添加 Secret。
-                    </p>
                 </div>
                 <p v-if="createError" class="text-xs text-red-600">{{ createError }}</p>
                 <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">登记</button>
             </form>
+        </ResourceCreateModal>
+
+        <ResourceCreateModal
+            :open="showKeyModal"
+            title="Deploy Key 已生成"
+            subtitle="请把公钥贴到远端仓库 Deploy Keys（勾选写权限），私钥已加密存档且不会再次展示。"
+            @close="showKeyModal = false"
+        >
+            <div v-if="createdKey" class="space-y-2">
+                <p class="text-[11px] text-zinc-500">{{ createdKey.fingerprint }}</p>
+                <textarea
+                    readonly
+                    rows="4"
+                    class="w-full rounded border border-zinc-300 bg-zinc-50 px-2.5 py-1.5 font-mono text-[11px]"
+                    :value="createdKey.public_key"
+                />
+                <button type="button" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white" @click="copyPublicKey">
+                    复制公钥
+                </button>
+            </div>
         </ResourceCreateModal>
     </AppShell>
 </template>

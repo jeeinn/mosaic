@@ -272,7 +272,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 
 为了保证单人 + Coding Agent 在 8–12 周内稳定交付，V1.0 明确**不做**以下内容（非永久禁止，而是当前阶段不承担其复杂度）：
 
-1. **不做远端 Git 写入与 PR 自动化**：不做远端 `git push`、自动创建/更新 PR、任务级写入 deploy key、base 漂移检测与自动 rebase。**已允许**：私仓 HTTPS **只读** Token（组织 `Secret` + `project_repos.secret_id`）；明文不得进入快照/日志。SSH 私钥托管与远端 push/PR 列为下一专项。
+1. **远端 Git 写入边界（V1.4-B）**：**允许**产品生成 SSH Deploy Key（公钥展示、私钥密存）、SSH 登记仓库、探测可用性、clone，以及向约定分支（`ai/task-*`）受控 `push`（禁 force）。**仍不做**：自动创建/更新 PR、自动 rebase、任意分支写入。历史 HTTPS 只读 Token 可暂存兼容；新仓主路径为 SSH。明文私钥/Token 不得进入快照/日志。
 2. **不做多场景首页铺开**：首页仅 Quick Ask + 新建任务入口；场景能力经编排配置的 Workflow / Project（向导或 preset API）发起，禁止再堆首页场景入口卡。
 3. **不做复杂可视化 Workflow 拖拽编辑器**：编排页仅提供阶段列表表单与列表/时间线视图；解除拖拽禁令须单独立里程碑改 SSOT。
 4. **不做重型基础设施**：不引入 Kubernetes、Kafka、NATS、向量数据库；无真实压测证据前不引入 Redis。

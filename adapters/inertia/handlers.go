@@ -506,9 +506,10 @@ func (h *TenancyHandlers) ListProjectRepos(r *web.Request) *web.Response {
 }
 
 type createProjectRepoReq struct {
-	ProjectID string `json:"project_id"`
-	CloneURL  string `json:"clone_url"`
-	SecretID  string `json:"secret_id"`
+	ProjectID          string `json:"project_id"`
+	CloneURL           string `json:"clone_url"`
+	SecretID           string `json:"secret_id"`
+	DeployCredentialID string `json:"deploy_credential_id"`
 }
 
 func (h *TenancyHandlers) CreateProjectRepo(r *web.Request) *web.Response {
@@ -520,7 +521,7 @@ func (h *TenancyHandlers) CreateProjectRepo(r *web.Request) *web.Response {
 	if err != nil {
 		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
 	}
-	repo, err := h.ten.CreateProjectRepo(r, tc, req.ProjectID, req.CloneURL, req.SecretID)
+	repo, err := h.ten.CreateProjectRepo(r, tc, req.ProjectID, req.CloneURL, req.SecretID, req.DeployCredentialID)
 	if err != nil {
 		return MapDomainError(r, err)
 	}
@@ -536,6 +537,64 @@ func (h *TenancyHandlers) DeleteProjectRepo(r *web.Request) *web.Response {
 		return MapDomainError(r, err)
 	}
 	return OK(r, map[string]any{"deleted": true})
+}
+
+func (h *TenancyHandlers) ProbeProjectRepo(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	if err := h.ten.ProbeProjectRepo(r, tc, r.PathValue("repo")); err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"ok": true})
+}
+
+type createDeployCredentialReq struct {
+	ScopeType string `json:"scope_type"`
+	ScopeID   string `json:"scope_id"`
+	Name      string `json:"name"`
+}
+
+func (h *TenancyHandlers) CreateDeployCredential(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[createDeployCredentialReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	dto, err := h.ten.CreateDeployCredential(r, tc, req.ScopeType, req.ScopeID, req.Name)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return Created(r, dto)
+}
+
+func (h *TenancyHandlers) ListDeployCredentials(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	scopeType := strings.TrimSpace(r.URL.Query().Get("scope_type"))
+	scopeID := strings.TrimSpace(r.URL.Query().Get("scope_id"))
+	items, err := h.ten.ListDeployCredentials(r, tc, scopeType, scopeID)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"items": items})
+}
+
+func (h *TenancyHandlers) RevokeDeployCredential(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	if err := h.ten.RevokeDeployCredential(r, tc, r.PathValue("credential")); err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"revoked": true})
 }
 
 // --- Governance Handlers (Secrets whitelist DTO, Events, AuditLogs) ---

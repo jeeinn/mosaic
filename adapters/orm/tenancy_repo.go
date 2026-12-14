@@ -482,12 +482,13 @@ func (TenancyRepository) ListProjects(ctx context.Context, tc tenancy.TenantCont
 }
 
 type projectRepoRow struct {
-	ID             string    `db:"id"`
-	OrganizationID string    `db:"organization_id"`
-	ProjectID      string    `db:"project_id"`
-	CloneURL       string    `db:"clone_url"`
-	SecretID       string    `db:"secret_id"`
-	CreatedAt      time.Time `db:"created_at"`
+	ID                 string    `db:"id"`
+	OrganizationID     string    `db:"organization_id"`
+	ProjectID          string    `db:"project_id"`
+	CloneURL           string    `db:"clone_url"`
+	SecretID           string    `db:"secret_id"`
+	DeployCredentialID string    `db:"deploy_credential_id"`
+	CreatedAt          time.Time `db:"created_at"`
 }
 
 func (TenancyRepository) EnsureProjectRepo(ctx context.Context, tc tenancy.TenantContext, repo tenancy.ProjectRepo) (tenancy.ProjectRepo, error) {
@@ -496,7 +497,7 @@ func (TenancyRepository) EnsureProjectRepo(ctx context.Context, tc tenancy.Tenan
 	}
 	load := func() (tenancy.ProjectRepo, error) {
 		row, err := db.SelectOne[projectRepoRow](ctx,
-			`SELECT id, organization_id, project_id, clone_url, secret_id, created_at
+			`SELECT id, organization_id, project_id, clone_url, secret_id, deploy_credential_id, created_at
 			 FROM project_repos WHERE organization_id = ? AND project_id = ? AND clone_url = ?`,
 			tc.OrganizationID, repo.ProjectID, repo.CloneURL)
 		if err != nil {
@@ -506,13 +507,14 @@ func (TenancyRepository) EnsureProjectRepo(ctx context.Context, tc tenancy.Tenan
 	}
 	existing, err := load()
 	if err == nil {
-		if repo.SecretID != existing.SecretID {
+		if repo.SecretID != existing.SecretID || repo.DeployCredentialID != existing.DeployCredentialID {
 			if _, err := db.Exec(ctx,
-				`UPDATE project_repos SET secret_id = ? WHERE organization_id = ? AND id = ?`,
-				repo.SecretID, tc.OrganizationID, existing.ID); err != nil {
+				`UPDATE project_repos SET secret_id = ?, deploy_credential_id = ? WHERE organization_id = ? AND id = ?`,
+				repo.SecretID, repo.DeployCredentialID, tc.OrganizationID, existing.ID); err != nil {
 				return tenancy.ProjectRepo{}, err
 			}
 			existing.SecretID = repo.SecretID
+			existing.DeployCredentialID = repo.DeployCredentialID
 		}
 		return existing, nil
 	}
@@ -520,8 +522,8 @@ func (TenancyRepository) EnsureProjectRepo(ctx context.Context, tc tenancy.Tenan
 		return tenancy.ProjectRepo{}, err
 	}
 	_, err = db.Exec(ctx,
-		`INSERT INTO project_repos (id, organization_id, project_id, clone_url, secret_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		repo.ID, tc.OrganizationID, repo.ProjectID, repo.CloneURL, repo.SecretID, repo.CreatedAt.UTC())
+		`INSERT INTO project_repos (id, organization_id, project_id, clone_url, secret_id, deploy_credential_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		repo.ID, tc.OrganizationID, repo.ProjectID, repo.CloneURL, repo.SecretID, repo.DeployCredentialID, repo.CreatedAt.UTC())
 	if err != nil {
 		if db.IsUniqueViolation(err) {
 			return load()
@@ -537,18 +539,19 @@ func (TenancyRepository) EnsureProjectRepo(ctx context.Context, tc tenancy.Tenan
 
 func projectRepoFromRow(row projectRepoRow) tenancy.ProjectRepo {
 	return tenancy.ProjectRepo{
-		ID:             row.ID,
-		OrganizationID: row.OrganizationID,
-		ProjectID:      row.ProjectID,
-		CloneURL:       row.CloneURL,
-		SecretID:       row.SecretID,
-		CreatedAt:      row.CreatedAt.UTC(),
+		ID:                 row.ID,
+		OrganizationID:     row.OrganizationID,
+		ProjectID:          row.ProjectID,
+		CloneURL:           row.CloneURL,
+		SecretID:           row.SecretID,
+		DeployCredentialID: row.DeployCredentialID,
+		CreatedAt:          row.CreatedAt.UTC(),
 	}
 }
 
 func (TenancyRepository) ListProjectRepos(ctx context.Context, tc tenancy.TenantContext, projectID string) ([]tenancy.ProjectRepo, error) {
 	rows, err := db.Select[projectRepoRow](ctx,
-		`SELECT id, organization_id, project_id, clone_url, secret_id, created_at
+		`SELECT id, organization_id, project_id, clone_url, secret_id, deploy_credential_id, created_at
 		 FROM project_repos WHERE organization_id = ? AND project_id = ? ORDER BY id ASC`,
 		tc.OrganizationID, projectID)
 	if err != nil {
@@ -563,7 +566,7 @@ func (TenancyRepository) ListProjectRepos(ctx context.Context, tc tenancy.Tenant
 
 func (TenancyRepository) FindProjectRepo(ctx context.Context, tc tenancy.TenantContext, repoID string) (tenancy.ProjectRepo, error) {
 	row, err := db.SelectOne[projectRepoRow](ctx,
-		`SELECT id, organization_id, project_id, clone_url, secret_id, created_at
+		`SELECT id, organization_id, project_id, clone_url, secret_id, deploy_credential_id, created_at
 		 FROM project_repos WHERE organization_id = ? AND id = ?`, tc.OrganizationID, repoID)
 	if err != nil {
 		if isNotFound(err) || errors.Is(err, sql.ErrNoRows) {
@@ -593,4 +596,107 @@ func isNotFound(err error) bool {
 	}
 	var nf *db.NotFoundError
 	return errors.As(err, &nf) || strings.Contains(strings.ToLower(err.Error()), "no rows")
+}
+
+type deployCredentialRow struct {
+	ID              string    `db:"id"`
+	OrganizationID  string    `db:"organization_id"`
+	ScopeType       string    `db:"scope_type"`
+	ScopeID         string    `db:"scope_id"`
+	Name            string    `db:"name"`
+	PublicKey       string    `db:"public_key"`
+	Fingerprint     string    `db:"fingerprint"`
+	SecretID        string    `db:"secret_id"`
+	HostFingerprint string    `db:"host_fingerprint"`
+	Status          string    `db:"status"`
+	CreatedAt       time.Time `db:"created_at"`
+	UpdatedAt       time.Time `db:"updated_at"`
+}
+
+func deployCredentialFromRow(row deployCredentialRow) tenancy.DeployCredential {
+	return tenancy.DeployCredential{
+		ID:              row.ID,
+		OrganizationID:  row.OrganizationID,
+		ScopeType:       tenancy.DeployCredentialScope(row.ScopeType),
+		ScopeID:         row.ScopeID,
+		Name:            row.Name,
+		PublicKey:       row.PublicKey,
+		Fingerprint:     row.Fingerprint,
+		SecretID:        row.SecretID,
+		HostFingerprint: row.HostFingerprint,
+		Status:          row.Status,
+		CreatedAt:       row.CreatedAt.UTC(),
+		UpdatedAt:       row.UpdatedAt.UTC(),
+	}
+}
+
+func (TenancyRepository) CreateDeployCredential(ctx context.Context, tc tenancy.TenantContext, cred tenancy.DeployCredential) error {
+	if cred.OrganizationID != tc.OrganizationID {
+		return shared.ErrCrossTenantAccess
+	}
+	_, err := db.Exec(ctx,
+		`INSERT INTO deploy_credentials (id, organization_id, scope_type, scope_id, name, public_key, fingerprint, secret_id, host_fingerprint, status, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		cred.ID, tc.OrganizationID, string(cred.ScopeType), cred.ScopeID, cred.Name, cred.PublicKey, cred.Fingerprint,
+		cred.SecretID, cred.HostFingerprint, cred.Status, cred.CreatedAt.UTC(), cred.UpdatedAt.UTC())
+	if err != nil {
+		if db.FailureOf(err) == db.ForeignKeyViolation {
+			return shared.ErrCrossTenantAccess
+		}
+		return err
+	}
+	return nil
+}
+
+func (TenancyRepository) ListDeployCredentials(ctx context.Context, tc tenancy.TenantContext, scopeType tenancy.DeployCredentialScope, scopeID string) ([]tenancy.DeployCredential, error) {
+	rows, err := db.Select[deployCredentialRow](ctx,
+		`SELECT id, organization_id, scope_type, scope_id, name, public_key, fingerprint, secret_id, host_fingerprint, status, created_at, updated_at
+		 FROM deploy_credentials WHERE organization_id = ? AND scope_type = ? AND scope_id = ? AND status = 'active' ORDER BY id ASC`,
+		tc.OrganizationID, string(scopeType), scopeID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]tenancy.DeployCredential, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, deployCredentialFromRow(r))
+	}
+	return out, nil
+}
+
+func (TenancyRepository) FindDeployCredential(ctx context.Context, tc tenancy.TenantContext, id string) (tenancy.DeployCredential, error) {
+	row, err := db.SelectOne[deployCredentialRow](ctx,
+		`SELECT id, organization_id, scope_type, scope_id, name, public_key, fingerprint, secret_id, host_fingerprint, status, created_at, updated_at
+		 FROM deploy_credentials WHERE organization_id = ? AND id = ?`, tc.OrganizationID, id)
+	if err != nil {
+		if isNotFound(err) || errors.Is(err, sql.ErrNoRows) {
+			return tenancy.DeployCredential{}, shared.ErrNotFound
+		}
+		return tenancy.DeployCredential{}, err
+	}
+	return deployCredentialFromRow(row), nil
+}
+
+func (TenancyRepository) FindDefaultDeployCredential(ctx context.Context, tc tenancy.TenantContext, scopeType tenancy.DeployCredentialScope, scopeID string) (tenancy.DeployCredential, bool, error) {
+	list, err := (TenancyRepository{}).ListDeployCredentials(ctx, tc, scopeType, scopeID)
+	if err != nil {
+		return tenancy.DeployCredential{}, false, err
+	}
+	if len(list) == 0 {
+		return tenancy.DeployCredential{}, false, nil
+	}
+	return list[0], true, nil
+}
+
+func (TenancyRepository) RevokeDeployCredential(ctx context.Context, tc tenancy.TenantContext, id string, updatedAt time.Time) error {
+	res, err := db.Exec(ctx,
+		`UPDATE deploy_credentials SET status = 'revoked', updated_at = ? WHERE organization_id = ? AND id = ? AND status = 'active'`,
+		updatedAt.UTC(), tc.OrganizationID, id)
+	if err != nil {
+		return err
+	}
+	aff, _ := res.RowsAffected()
+	if aff == 0 {
+		return shared.ErrNotFound
+	}
+	return nil
 }

@@ -92,8 +92,20 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Post("/project-repos", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).CreateProjectRepo(r)
 			})
+			scoped.Post("/project-repos/{repo}/probe", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).ProbeProjectRepo(r)
+			})
 			scoped.Delete("/project-repos/{repo}", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).DeleteProjectRepo(r)
+			})
+			scoped.Get("/deploy-credentials", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).ListDeployCredentials(r)
+			})
+			scoped.Post("/deploy-credentials", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).CreateDeployCredential(r)
+			})
+			scoped.Post("/deploy-credentials/{credential}/revoke", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).RevokeDeployCredential(r)
 			})
 
 			// Governance (Secrets whitelist DTO, Events, AuditLogs)
@@ -235,6 +247,9 @@ func API(route *routing.Router, cfg *config.Config) {
 			})
 			scoped.Post("/mission-runs/{run}/cancel", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).CancelMissionRun(r)
+			})
+			scoped.Post("/mission-runs/{run}/vcs-push", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).PushMissionBranch(r)
 			})
 			scoped.Post("/work-items/{work_item}/retry", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).RetryFailedWorkItem(r)

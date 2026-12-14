@@ -55,7 +55,16 @@ func (s *Service) CreateSecret(ctx context.Context, tc tenancy.TenantContext, in
 	}
 	name := strings.TrimSpace(in.Name)
 	provider := strings.TrimSpace(strings.ToLower(in.ProviderType))
-	plain := strings.TrimSpace(in.Plaintext)
+	plain := in.Plaintext
+	// Keep PEM trailing newlines (OpenSSH); trim only non-key secrets.
+	if strings.Contains(plain, "-----BEGIN") {
+		plain = strings.TrimLeft(plain, " \t\r\n")
+		if !strings.HasSuffix(plain, "\n") {
+			plain += "\n"
+		}
+	} else {
+		plain = strings.TrimSpace(plain)
+	}
 	if name == "" || provider == "" || plain == "" {
 		return domgov.SecretSummaryDTO{}, fmt.Errorf("%w: name, provider_type, and secret value are required", shared.ErrInvalidArgument)
 	}

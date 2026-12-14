@@ -87,15 +87,69 @@ type Project struct {
 	UpdatedAt      time.Time   `json:"updated_at"`
 }
 
-// ProjectRepo is a read-only repository linked to a project (DOMAIN-MODEL.md §4.1a).
-// SecretID optionally binds an org Secret used only for read-only HTTPS clone (never plaintext in snapshots).
+// ProjectRepo is a repository linked to a project (DOMAIN-MODEL.md §4.1a).
+// V1.4-B prefers SSH CloneURL + DeployCredentialID; SecretID remains for legacy HTTPS read-only.
 type ProjectRepo struct {
-	ID             string    `json:"id"`
-	OrganizationID string    `json:"organization_id"`
-	ProjectID      string    `json:"project_id"`
-	CloneURL       string    `json:"clone_url"`
-	SecretID       string    `json:"secret_id,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID                  string    `json:"id"`
+	OrganizationID      string    `json:"organization_id"`
+	ProjectID           string    `json:"project_id"`
+	CloneURL            string    `json:"clone_url"`
+	SecretID            string    `json:"secret_id,omitempty"`
+	DeployCredentialID  string    `json:"deploy_credential_id,omitempty"`
+	CreatedAt           time.Time `json:"created_at"`
+}
+
+// DeployCredentialScope identifies where an SSH deploy key applies.
+type DeployCredentialScope string
+
+const (
+	DeployScopeProject   DeployCredentialScope = "project"
+	DeployScopeWorkspace DeployCredentialScope = "workspace"
+)
+
+// DeployCredential stores public SSH deploy-key metadata; private key lives in secrets.
+type DeployCredential struct {
+	ID              string                `json:"id"`
+	OrganizationID  string                `json:"organization_id"`
+	ScopeType       DeployCredentialScope `json:"scope_type"`
+	ScopeID         string                `json:"scope_id"`
+	Name            string                `json:"name"`
+	PublicKey       string                `json:"public_key"`
+	Fingerprint     string                `json:"fingerprint"`
+	SecretID        string                `json:"-"`
+	HostFingerprint string                `json:"host_fingerprint,omitempty"`
+	Status          string                `json:"status"`
+	CreatedAt       time.Time             `json:"created_at"`
+	UpdatedAt       time.Time             `json:"updated_at"`
+}
+
+// DeployCredentialDTO is the whitelist API shape (never includes private key material).
+type DeployCredentialDTO struct {
+	ID              string `json:"id"`
+	ScopeType       string `json:"scope_type"`
+	ScopeID         string `json:"scope_id"`
+	Name            string `json:"name"`
+	PublicKey       string `json:"public_key"`
+	Fingerprint     string `json:"fingerprint"`
+	HostFingerprint string `json:"host_fingerprint,omitempty"`
+	Status          string `json:"status"`
+	CreatedAt       string `json:"created_at"`
+	UpdatedAt       string `json:"updated_at"`
+}
+
+func (d DeployCredential) ToDTO() DeployCredentialDTO {
+	return DeployCredentialDTO{
+		ID:              d.ID,
+		ScopeType:       string(d.ScopeType),
+		ScopeID:         d.ScopeID,
+		Name:            d.Name,
+		PublicKey:       d.PublicKey,
+		Fingerprint:     d.Fingerprint,
+		HostFingerprint: d.HostFingerprint,
+		Status:          d.Status,
+		CreatedAt:       d.CreatedAt.UTC().Format("2006-01-02T15:04:05.000Z"),
+		UpdatedAt:       d.UpdatedAt.UTC().Format("2006-01-02T15:04:05.000Z"),
+	}
 }
 
 // BootstrapState is the idempotency anchor for first-login auto-provision (DOMAIN-MODEL.md §4.3).
@@ -167,6 +221,12 @@ type TenancyRepository interface {
 	ListProjectRepos(ctx context.Context, tc TenantContext, projectID string) ([]ProjectRepo, error)
 	FindProjectRepo(ctx context.Context, tc TenantContext, repoID string) (ProjectRepo, error)
 	DeleteProjectRepo(ctx context.Context, tc TenantContext, repoID string) error
+
+	CreateDeployCredential(ctx context.Context, tc TenantContext, cred DeployCredential) error
+	ListDeployCredentials(ctx context.Context, tc TenantContext, scopeType DeployCredentialScope, scopeID string) ([]DeployCredential, error)
+	FindDeployCredential(ctx context.Context, tc TenantContext, id string) (DeployCredential, error)
+	FindDefaultDeployCredential(ctx context.Context, tc TenantContext, scopeType DeployCredentialScope, scopeID string) (DeployCredential, bool, error)
+	RevokeDeployCredential(ctx context.Context, tc TenantContext, id string, updatedAt time.Time) error
 }
 
 // Ensure shared is referenced cleanly for future helpers.

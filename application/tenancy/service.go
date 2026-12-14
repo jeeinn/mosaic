@@ -2,6 +2,7 @@ package tenancy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -317,40 +318,235 @@ func (s *Service) ListProjectRepos(ctx context.Context, tc domten.TenantContext,
 	return s.repo.ListProjectRepos(ctx, tc, projectID)
 }
 
-func (s *Service) CreateProjectRepo(ctx context.Context, tc domten.TenantContext, projectID, cloneURL, secretID string) (domten.ProjectRepo, error) {
+func (s *Service) CreateProjectRepo(ctx context.Context, tc domten.TenantContext, projectID, cloneURL, secretID, deployCredentialID string) (domten.ProjectRepo, error) {
 	if !tc.Role.CanWriteResources() {
 		return domten.ProjectRepo{}, shared.ErrForbidden
 	}
-	if _, err := s.repo.FindProject(ctx, tc, projectID); err != nil {
-		return domten.ProjectRepo{}, err
-	}
-	repo, err := vcs.ValidatePublicRepoURL(cloneURL)
+	proj, err := s.repo.FindProject(ctx, tc, projectID)
 	if err != nil {
 		return domten.ProjectRepo{}, err
 	}
+	cloneURL = strings.TrimSpace(cloneURL)
+	deployCredentialID = strings.TrimSpace(deployCredentialID)
 	secretID = strings.TrimSpace(secretID)
-	if secretID != "" {
-		if err := s.gov.RequireActiveSecret(ctx, tc, secretID); err != nil {
+
+	var repo string
+	if vcs.IsSSHRepoURL(cloneURL) {
+		repo, err = vcs.ValidateSSHRepoURL(cloneURL)
+		if err != nil {
 			return domten.ProjectRepo{}, err
 		}
+		if deployCredentialID != "" {
+			if _, err := s.repo.FindDeployCredential(ctx, tc, deployCredentialID); err != nil {
+				return domten.ProjectRepo{}, err
+			}
+		}
+	} else {
+		// Legacy HTTPS read-only path (compatibility).
+		repo, err = vcs.ValidatePublicRepoURL(cloneURL)
+		if err != nil {
+			return domten.ProjectRepo{}, err
+		}
+		if secretID != "" {
+			if err := s.gov.RequireActiveSecret(ctx, tc, secretID); err != nil {
+				return domten.ProjectRepo{}, err
+			}
+		}
 	}
+	_ = proj
 	out, err := s.repo.EnsureProjectRepo(ctx, tc, domten.ProjectRepo{
-		ID:             shared.NewID(shared.PrefixProjectRepo),
-		OrganizationID: tc.OrganizationID,
-		ProjectID:      projectID,
-		CloneURL:       repo,
-		SecretID:       secretID,
-		CreatedAt:      s.clock.NowUTC(),
+		ID:                 shared.NewID(shared.PrefixProjectRepo),
+		OrganizationID:     tc.OrganizationID,
+		ProjectID:          projectID,
+		CloneURL:           repo,
+		SecretID:           secretID,
+		DeployCredentialID: deployCredentialID,
+		CreatedAt:          s.clock.NowUTC(),
 	})
 	if err != nil {
 		return domten.ProjectRepo{}, err
 	}
-	if secretID != "" {
+	if deployCredentialID != "" {
+		_ = s.gov.AppendAuditLog(ctx, tc.OrganizationID, tc.UserID, "project_repo.deploy_key_bound", "project_repo", out.ID, "success", tc.RequestID, map[string]any{
+			"deploy_credential_id": deployCredentialID,
+		})
+	} else if secretID != "" {
 		_ = s.gov.AppendAuditLog(ctx, tc.OrganizationID, tc.UserID, "project_repo.secret_bound", "project_repo", out.ID, "success", tc.RequestID, map[string]any{
 			"secret_id": secretID,
 		})
 	}
 	return out, nil
+}
+
+func (s *Service) CreateDeployCredential(ctx context.Context, tc domten.TenantContext, scopeType, scopeID, name string) (domten.DeployCredentialDTO, error) {
+	if !tc.Role.CanManageSecrets() {
+		return domten.DeployCredentialDTO{}, shared.ErrForbidden
+	}
+	st := domten.DeployCredentialScope(strings.TrimSpace(scopeType))
+	scopeID = strings.TrimSpace(scopeID)
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = "deploy-key"
+	}
+	switch st {
+	case domten.DeployScopeProject:
+		if _, err := s.repo.FindProject(ctx, tc, scopeID); err != nil {
+			return domten.DeployCredentialDTO{}, err
+		}
+	case domten.DeployScopeWorkspace:
+		list, err := s.repo.ListWorkspaces(ctx, tc)
+		if err != nil {
+			return domten.DeployCredentialDTO{}, err
+		}
+		found := false
+		for _, ws := range list {
+			if ws.ID == scopeID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return domten.DeployCredentialDTO{}, shared.ErrNotFound
+		}
+	default:
+		return domten.DeployCredentialDTO{}, fmt.Errorf("%w: scope_type must be project or workspace", shared.ErrInvalidArgument)
+	}
+	pair, err := vcs.GenerateEd25519DeployKey()
+	if err != nil {
+		return domten.DeployCredentialDTO{}, err
+	}
+	secName := fmt.Sprintf("ssh-dk-%s-%s", scopeID, shared.NewID("tmp")[4:12])
+	secDTO, err := s.gov.CreateSecret(ctx, tc, appgov.CreateSecretInput{
+		Name:         secName,
+		ProviderType: "ssh_deploy_key",
+		Plaintext:    pair.PrivatePEM,
+	})
+	if err != nil {
+		return domten.DeployCredentialDTO{}, err
+	}
+	now := s.clock.NowUTC()
+	cred := domten.DeployCredential{
+		ID:             shared.NewID(shared.PrefixDeployCredential),
+		OrganizationID: tc.OrganizationID,
+		ScopeType:      st,
+		ScopeID:        scopeID,
+		Name:           name,
+		PublicKey:      pair.PublicKey,
+		Fingerprint:    pair.Fingerprint,
+		SecretID:       secDTO.SecretID,
+		Status:         "active",
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	if err := s.repo.CreateDeployCredential(ctx, tc, cred); err != nil {
+		return domten.DeployCredentialDTO{}, err
+	}
+	_ = s.gov.AppendAuditLog(ctx, tc.OrganizationID, tc.UserID, "deploy_credential.created", "deploy_credential", cred.ID, "success", tc.RequestID, map[string]any{
+		"scope_type":  string(st),
+		"scope_id":    scopeID,
+		"fingerprint": pair.Fingerprint,
+	})
+	return cred.ToDTO(), nil
+}
+
+func (s *Service) ListDeployCredentials(ctx context.Context, tc domten.TenantContext, scopeType, scopeID string) ([]domten.DeployCredentialDTO, error) {
+	if !tc.Role.CanRead() {
+		return nil, shared.ErrForbidden
+	}
+	list, err := s.repo.ListDeployCredentials(ctx, tc, domten.DeployCredentialScope(scopeType), scopeID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domten.DeployCredentialDTO, 0, len(list))
+	for _, c := range list {
+		out = append(out, c.ToDTO())
+	}
+	return out, nil
+}
+
+func (s *Service) RevokeDeployCredential(ctx context.Context, tc domten.TenantContext, id string) error {
+	if !tc.Role.CanManageSecrets() {
+		return shared.ErrForbidden
+	}
+	cred, err := s.repo.FindDeployCredential(ctx, tc, id)
+	if err != nil {
+		return err
+	}
+	if cred.Status != "active" {
+		return shared.ErrNotFound
+	}
+	if err := s.repo.RevokeDeployCredential(ctx, tc, id, s.clock.NowUTC()); err != nil {
+		return err
+	}
+	if _, err := s.gov.RevokeSecret(ctx, tc, cred.SecretID); err != nil && !errors.Is(err, shared.ErrNotFound) {
+		return err
+	}
+	_ = s.gov.AppendAuditLog(ctx, tc.OrganizationID, tc.UserID, "deploy_credential.revoked", "deploy_credential", id, "success", tc.RequestID, map[string]any{
+		"scope_type":  string(cred.ScopeType),
+		"scope_id":    cred.ScopeID,
+		"fingerprint": cred.Fingerprint,
+	})
+	return nil
+}
+
+func (s *Service) ProbeProjectRepo(ctx context.Context, tc domten.TenantContext, repoID string) error {
+	if !tc.Role.CanWriteResources() {
+		return shared.ErrForbidden
+	}
+	repo, err := s.repo.FindProjectRepo(ctx, tc, repoID)
+	if err != nil {
+		return err
+	}
+	priv, err := s.resolveRepoPrivateKey(ctx, tc, repo)
+	if err != nil {
+		return err
+	}
+	if priv == "" {
+		return fmt.Errorf("%w: bind a deploy credential before probing SSH repo", shared.ErrInvalidArgument)
+	}
+	return vcs.ProbeSSH(ctx, repo.CloneURL, priv)
+}
+
+// ResolveRepoAuth returns SSH private key PEM and whether the URL is SSH.
+func (s *Service) ResolveRepoAuth(ctx context.Context, tc domten.TenantContext, repo domten.ProjectRepo) (privatePEM string, isSSH bool, err error) {
+	if vcs.IsSSHRepoURL(repo.CloneURL) {
+		pem, err := s.resolveRepoPrivateKey(ctx, tc, repo)
+		return pem, true, err
+	}
+	return "", false, nil
+}
+
+func (s *Service) resolveRepoPrivateKey(ctx context.Context, tc domten.TenantContext, repo domten.ProjectRepo) (string, error) {
+	credID := strings.TrimSpace(repo.DeployCredentialID)
+	if credID == "" {
+		if c, ok, err := s.repo.FindDefaultDeployCredential(ctx, tc, domten.DeployScopeProject, repo.ProjectID); err != nil {
+			return "", err
+		} else if ok {
+			credID = c.ID
+		}
+	}
+	if credID == "" {
+		proj, err := s.repo.FindProject(ctx, tc, repo.ProjectID)
+		if err != nil {
+			return "", err
+		}
+		if c, ok, err := s.repo.FindDefaultDeployCredential(ctx, tc, domten.DeployScopeWorkspace, proj.WorkspaceID); err != nil {
+			return "", err
+		} else if ok {
+			credID = c.ID
+		}
+	}
+	if credID == "" {
+		return "", nil
+	}
+	cred, err := s.repo.FindDeployCredential(ctx, tc, credID)
+	if err != nil {
+		return "", err
+	}
+	if cred.Status != "active" {
+		return "", fmt.Errorf("%w: deploy credential is not active", shared.ErrInvalidArgument)
+	}
+	return s.gov.DecryptSecretPlain(ctx, tc, cred.SecretID)
 }
 
 func (s *Service) DeleteProjectRepo(ctx context.Context, tc domten.TenantContext, repoID string) error {

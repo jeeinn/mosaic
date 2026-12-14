@@ -25,7 +25,7 @@
 [x] 编排中心     │ 侧栏「编排」二级（Agents/Teams/Workflows/仓库）；向导=目标→项目→工作流→开始；project-repos + archive；仍不做拖拽编辑器
 [x] 编排 UX      │ Tools 只读目录 + Agent `allowed_tools` 勾选；Workflow 阶段名预设 + 上下箭头排序（无拖拽画布）
 [x] V1.4-C       │ 阶段 C 产品打磨（多仓语义 / 模型目录 / 发版 UX / Workspace 表单）已落地；阶段 B 仍待红线闸门
-[ ] V1.4-B       │ 阶段 B 研发写回（须先改红线 10 / PRD §10.1）
+[ ] V1.4-B       │ 阶段 B：SSH Deploy Key + 全链路 clone/探测 + `ai/task-*` 受控 push（不做自动 PR）
 ```
 
 > **核心策略**：第 5 周（M2.5）即交付可用产品闭环，避免走到第 10 周仍无端到端产物；双库 CI 后移至 M3 准入门禁，不拖慢 M0–M2 单人起盘节奏。
@@ -267,16 +267,16 @@
 | **Week 1–2** | **V1.4-C3** ✅ | **发版 UX 对齐** | Agent/Team/Workflow 发版从行内展开改为与编排一致的独立页 | 与 ConfirmDialog / 列表+创建模式一致；`vue-tsc` 绿 |
 | **Week 2** | **V1.4-C4** ✅ | **Workspace 表单统一** | 工作区页改为列表 + 添加模态（对齐编排资源页） | 创建/切换/权限负面路径不回归 |
 
-### 阶段 B：研发写回闭环（须先过 SSOT 闸门）— 🔲 未开工
+### 阶段 B：SSH 写回闭环 — 🔲 实施中（闸门已开）
 
-| 闸门 | 要求 |
-|---|---|
-| **开工前必改** | `AGENTS.md` 红线 10、`PRD.md` §10.1（及必要的 `DOMAIN-MODEL` / `ARCHITECTURE` 凭据与 VCS 边界）经 Review 落盘后，方可编写 push/PR/写入类凭据代码 |
-| **候选交付** | SSH 私钥托管（可选）或写入凭据边界；受控远端 `git push`（如分支 `ai/task-*`）；可选自动 PR；快照/Event/日志仍禁明文 |
-| **硬禁止（闸门前）** | 不得实现远端 push、自动 PR、写入类 deploy key、自动 rebase；不得把凭据明文写入快照/Event/日志 |
+| 周期 | 任务编号 | 任务名称 | 核心交付 |
+|---|---|---|---|
+| **Week 1** | **V1.4-B1** | **DeployCredential** | `deploy_credentials` + 私钥密存 `secrets`；project/workspace 作用域；公钥展示 |
+| **Week 1** | **V1.4-B2** | **全链路 SSH** | 新仓仅 SSH URL；探测 `ls-remote`；develop/test 用 SSH clone（受信私网） |
+| **Week 1–2** | **V1.4-B3** | **受控 push** | `ai/task-*` 建分支并 push；禁 force；审计/脱敏；不做自动 PR |
 
 ### V1.4 明确边界（继续不做）
-- **在阶段 B 闸门通过前**：仍禁止远端 `git push` / 自动 PR / 写入类 deploy key / 自动 rebase；
+- 仍不做自动 PR / 自动 rebase / force push / 任意分支写入；
 - 仍不做可视化 Workflow 拖拽编辑器；
 - 仍不引入 Redis、Kafka、向量数据库或自动支付计费系统；
 - 不恢复首页多场景入口卡。
