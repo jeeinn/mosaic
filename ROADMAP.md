@@ -311,8 +311,8 @@
 
 | 周期 | 任务编号 | 任务名称 | 核心交付 | 验收标准与必补测试 |
 |---|---|---|---|---|
-| **Week 3** | **V1.5-P2-2** 🔧 | ** 显式语义** | （）贯通 ；执行器改按 role 分派；迁移回填历史行；Human Gate 改认  | 1) 改名阶段（如 →）行为不变；2) 历史数据回填后行为不变；3) 空 role 回退有单测；4) 双库绿 |
-| **Week 4** | **V1.5-P2-1** 🔲 | **Planner 真 DAG** | 依据  与显式  生成并行分支（如 research ∥ writing 汇聚到 report）；移除  静默错配，改为显式告警 | 成环/悬空依赖被拒；并行分支可执行且汇聚正确；快照记录 DAG 形状 |
+| **Week 3** | **V1.5-P2-2** 🔧 | **`stage_role` 显式语义** | `StageSpec.stage_role`（`planning｜research｜report｜writing｜develop｜test｜review｜other`）贯通 `stages_json → PlanNode.role → work_items.stage_role`；执行器改按 role 分派；迁移回填历史行；Human Gate 改认 `requires_approval` | 1) 改名阶段（如 `test`→`验证`）行为不变；2) 历史数据回填后行为不变；3) 空 role 回退有单测；4) 双库绿 |
+| **Week 4** | **V1.5-P2-1** 🔲 | **Planner 真 DAG** | 依据 `stage_role` 与显式 `depends_on` 生成并行分支（如 research ∥ writing 汇聚到 report）；移除 `idx % len(enabled)` 静默错配，改为显式告警 | 成环/悬空依赖被拒；并行分支可执行且汇聚正确；快照记录 DAG 形状 |
 
 ### V1.5 明确边界（继续不做）
 - 不做 `providers/` 内部架构重写（仅抽 Port，不改协议实现）；
