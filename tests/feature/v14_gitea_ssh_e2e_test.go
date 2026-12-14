@@ -72,7 +72,8 @@ func TestGiteaSSHDeployKeyPushE2E(t *testing.T) {
 		t.Fatalf("ssh clone: %v", err)
 	}
 	branch := fmt.Sprintf("ai/task-e2e-%d", time.Now().Unix())
-	if err := vcs.PushBranch(ctx, dest, pair.PrivatePEM, branch); err != nil {
+	patch := "diff --git a/mosaic_e2e.txt b/mosaic_e2e.txt\nnew file mode 100644\nindex 0000000..e69de29\n--- /dev/null\n+++ b/mosaic_e2e.txt\n@@ -0,0 +1 @@\n+mosaic e2e\n"
+	if err := vcs.PushBranch(ctx, dest, pair.PrivatePEM, branch, vcs.PushBranchOpts{UnifiedDiff: patch}); err != nil {
 		t.Fatalf("ssh push: %v", err)
 	}
 

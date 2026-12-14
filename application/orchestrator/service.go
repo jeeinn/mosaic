@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -120,6 +121,7 @@ type Service struct {
 	approvals   dommsn.ApprovalRepository
 	leases      dommsn.LeaseRepository
 	sideEffects dommsn.SideEffectRepository
+	storage     domrt.ArtifactStorage
 	gov         *appgov.Service
 }
 
@@ -1630,6 +1632,7 @@ func (s *Service) ensureProjectReposCloned(ctx context.Context, tc tenancy.Tenan
 }
 
 // PushMissionBranch creates ai/task-<run> on the primary clone and pushes via SSH deploy key.
+// Human Gate: only completed runs (final approval already applied) may push; remote branch must not exist.
 func (s *Service) PushMissionBranch(ctx context.Context, tc tenancy.TenantContext, runID string) (string, error) {
 	if !tc.Role.CanWriteResources() {
 		return "", shared.ErrForbidden
@@ -1640,6 +1643,9 @@ func (s *Service) PushMissionBranch(ctx context.Context, tc tenancy.TenantContex
 	run, err := s.missions.FindRun(ctx, tc, runID)
 	if err != nil {
 		return "", err
+	}
+	if run.Status != dommsn.RunCompleted {
+		return "", fmt.Errorf("%w: vcs push requires completed mission run (approve Human Gate first); status=%s", shared.ErrForbidden, run.Status)
 	}
 	msn, err := s.missions.FindMission(ctx, tc, run.MissionID)
 	if err != nil {
@@ -1663,6 +1669,10 @@ func (s *Service) PushMissionBranch(ctx context.Context, tc tenancy.TenantContex
 	if pem == "" {
 		return "", fmt.Errorf("%w: deploy credential required for push", shared.ErrInvalidArgument)
 	}
+	patchText, err := s.loadChangePatch(ctx, tc, run.ID)
+	if err != nil {
+		return "", err
+	}
 	dest := vcs.RepoCloneDir(tc.WorkspaceID, msn.ProjectID, run.ID, primary.ID)
 	if _, err := os.Stat(filepath.Join(dest, ".git")); err != nil {
 		if _, _, err := s.ensureProjectReposCloned(ctx, tc, msn.ProjectID, run.ID); err != nil {
@@ -1670,14 +1680,57 @@ func (s *Service) PushMissionBranch(ctx context.Context, tc tenancy.TenantContex
 		}
 	}
 	branch := "ai/task-" + run.ID
-	if err := vcs.PushBranch(ctx, dest, pem, branch); err != nil {
+	if err := vcs.PushBranch(ctx, dest, pem, branch, vcs.PushBranchOpts{UnifiedDiff: patchText}); err != nil {
 		return "", err
 	}
 	_ = s.gov.AppendAuditLog(ctx, tc.OrganizationID, tc.UserID, "vcs.branch_pushed", "mission_run", run.ID, "success", tc.RequestID, map[string]any{
 		"branch":  branch,
 		"repo_id": primary.ID,
 	})
+	if _, err := s.gov.RecordEvent(ctx, tc, "vcs_branch_pushed", map[string]any{
+		"mission_run_id": run.ID,
+		"branch":         branch,
+		"repo_id":        primary.ID,
+	}); err != nil {
+		// audit already written; event is best-effort
+		_ = err
+	}
 	return branch, nil
+}
+
+func (s *Service) loadChangePatch(ctx context.Context, tc tenancy.TenantContext, runID string) (string, error) {
+	if s.storage == nil {
+		return "", fmt.Errorf("%w: artifact storage not configured", shared.ErrInvalidArgument)
+	}
+	arts, err := s.artifacts.ListByRun(ctx, tc, runID)
+	if err != nil {
+		return "", err
+	}
+	var art *dommsn.Artifact
+	for i := range arts {
+		a := &arts[i]
+		if a.Name == "change.patch" || a.ArtifactType == "code_patch" {
+			art = a
+			break
+		}
+	}
+	if art == nil {
+		return "", fmt.Errorf("%w: change.patch artifact required before push", shared.ErrInvalidArgument)
+	}
+	rc, err := s.storage.Get(ctx, art.StoragePath)
+	if err != nil {
+		return "", err
+	}
+	defer rc.Close()
+	raw, err := io.ReadAll(rc)
+	if err != nil {
+		return "", err
+	}
+	text := string(raw)
+	if strings.TrimSpace(text) == "" {
+		return "", fmt.Errorf("%w: change.patch is empty", shared.ErrInvalidArgument)
+	}
+	return text, nil
 }
 
 func (s *Service) resolveDeployPrivateKey(ctx context.Context, tc tenancy.TenantContext, repo tenancy.ProjectRepo) (string, error) {

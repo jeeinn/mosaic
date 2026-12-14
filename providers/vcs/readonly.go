@@ -120,6 +120,15 @@ func EnsureCloneURL(ctx context.Context, repoURL, dest, readToken string) (strin
 			}
 			return "", fmt.Errorf("%w: read-only clone failed: %s", shared.ErrInvalidArgument, RedactSecrets(msg, readToken))
 		}
+		// Never leave token in .git/config (audit P1-4). Historical HTTPS path only.
+		if strings.TrimSpace(readToken) != "" {
+			scrub := exec.CommandContext(cloneCtx, "git", "-C", dest, "remote", "set-url", "origin", repo)
+			scrub.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+			if out, scrubErr := scrub.CombinedOutput(); scrubErr != nil {
+				_ = os.RemoveAll(dest)
+				return "", fmt.Errorf("%w: scrub credential from remote failed: %s", shared.ErrInvalidArgument, RedactSecrets(strings.TrimSpace(string(out)), readToken))
+			}
+		}
 	}
 
 	listCmd := exec.CommandContext(cloneCtx, "git", "-C", dest, "ls-tree", "-r", "--name-only", "HEAD")

@@ -153,6 +153,10 @@ func TestV11DevelopmentSceneAC12c(t *testing.T) {
 		t.Fatalf("artifact %+v", paused.Artifacts)
 	}
 
+	// P0-2: push while waiting_approval must be rejected (Human Gate).
+	client.PostJSON("/api/v1/mission-runs/"+subOut.MissionRun.ID+"/vcs-push", map[string]any{}).
+		AssertForbidden()
+
 	body := client.Get("/api/v1/artifacts/" + paused.Artifacts[0].ID + "/download").AssertOK().Body
 	for _, want := range []string{topic, "变更说明", "diff --git"} {
 		if !strings.Contains(body, want) {

@@ -10,6 +10,7 @@ import (
 
 	domgov "mosaic/domain/governance"
 	dommsn "mosaic/domain/mission"
+	domrt "mosaic/domain/runtime"
 	"mosaic/domain/shared"
 	"mosaic/domain/tenancy"
 	domwf "mosaic/domain/workflow"
@@ -34,6 +35,10 @@ func (s *Service) WithReliabilityRepos(approvals dommsn.ApprovalRepository, leas
 
 func (s *Service) WithSideEffects(repo dommsn.SideEffectRepository) {
 	s.sideEffects = repo
+}
+
+func (s *Service) WithArtifactStorage(store domrt.ArtifactStorage) {
+	s.storage = store
 }
 
 // RequestApproval creates a pending Human Gate Approval bound to RunSnapshot and pauses

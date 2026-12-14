@@ -23,6 +23,10 @@ function Invoke-Api {
     Headers = $ExtraHeaders
     UseBasicParsing = $true
   }
+  # PS7+: avoid GetResponseStream on HttpResponseMessage (breaks 4xx gate asserts).
+  if ($PSVersionTable.PSVersion.Major -ge 7) {
+    $params.SkipHttpErrorCheck = $true
+  }
   if ($null -ne $Body) {
     $params.ContentType = 'application/json'
     $params.Body = ($Body | ConvertTo-Json -Depth 8 -Compress)
@@ -30,13 +34,35 @@ function Invoke-Api {
   try {
     $resp = Invoke-WebRequest @params
   } catch {
-    $resp = $_.Exception.Response
-    if (-not $resp) { throw }
-    $reader = New-Object System.IO.StreamReader($resp.GetResponseStream())
-    $raw = $reader.ReadToEnd()
+    $status = 0
+    $raw = ''
+    if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $raw = [string]$_.ErrorDetails.Message }
+    $exResp = $_.Exception.Response
+    if ($exResp) {
+      try { $status = [int]$exResp.StatusCode } catch {
+        try { $status = [int]$exResp.StatusCode.value__ } catch {}
+      }
+      if (-not $raw) {
+        try {
+          # .NET Framework / Windows PowerShell 5.1
+          $stream = $exResp.GetResponseStream()
+          if ($stream) {
+            $reader = New-Object System.IO.StreamReader($stream)
+            $raw = $reader.ReadToEnd()
+            $reader.Dispose()
+          }
+        } catch {
+          try {
+            # PS7 HttpResponseMessage
+            $raw = $exResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+          } catch {}
+        }
+      }
+    }
+    if (-not $raw) { $raw = [string]$_.Exception.Message }
     $json = $null
     try { $json = $raw | ConvertFrom-Json } catch {}
-    return [pscustomobject]@{ Status = [int]$resp.StatusCode; Json = $json; Raw = $raw }
+    return [pscustomobject]@{ Status = $status; Json = $json; Raw = $raw }
   }
   $json = $null
   try { $json = $resp.Content | ConvertFrom-Json } catch {}
@@ -136,6 +162,25 @@ Write-Host "run=$runId mission=$missionId"
 $done = Wait-Run -Session $session -OrgId $orgId -RunId $runId -TimeoutSec 120
 Write-Host "run status=$($done.Status)"
 if ($done.Status -eq 'failed') { throw "mission failed: $($done.Raw)" }
+
+if ($done.Status -eq 'waiting_approval') {
+  Write-Host "== assert push blocked before approval =="
+  $blocked = Invoke-Api POST "/mission-runs/$runId/vcs-push" -Session $session -ExtraHeaders (OrgHeaders $orgId $wsId)
+  if ($blocked.Status -eq 200 -and $blocked.Json.code -eq 0) {
+    throw "vcs-push must not succeed while waiting_approval"
+  }
+  $approvals = @($done.Json.data.approvals)
+  if ($approvals.Count -lt 1) { throw "missing approval: $($done.Raw)" }
+  $aprId = [string]$approvals[0].id
+  Write-Host "== approve $aprId =="
+  $apr = Invoke-Api POST "/approvals/$aprId/decide" -Session $session -ExtraHeaders (OrgHeaders $orgId $wsId) -Body @{
+    decision = 'approved'; note = 'live e2e approve for push'
+  }
+  if ($apr.Status -ne 200 -or $apr.Json.code -ne 0) { throw "approve: $($apr.Raw)" }
+  $done = Wait-Run -Session $session -OrgId $orgId -RunId $runId -TimeoutSec 30
+  Write-Host "run status after approve=$($done.Status)"
+}
+if ($done.Status -ne 'completed') { throw "expected completed before push, got $($done.Status)" }
 
 Write-Host "== vcs-push =="
 $push = Invoke-Api POST "/mission-runs/$runId/vcs-push" -Session $session -ExtraHeaders (OrgHeaders $orgId $wsId)

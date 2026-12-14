@@ -186,7 +186,7 @@ defineExpose({ pollRun, loadFullRun });
                     取消执行
                 </button>
                 <button
-                    v-if="['waiting_approval', 'completed', 'failed', 'cancelled'].includes(activeRun.mission_run.status)"
+                    v-if="activeRun.mission_run.status === 'completed'"
                     type="button"
                     class="rounded border border-zinc-300 bg-white px-2 py-0.5 text-xs text-zinc-700 disabled:opacity-50"
                     :disabled="pushingBranch"

@@ -198,8 +198,15 @@ func EnsureCloneSSH(ctx context.Context, repoURL, dest, privatePEM string) (stri
 	return listing, err
 }
 
-// PushBranch creates/checks out branchName in repoDir and force-with-lease-free pushes to origin.
-func PushBranch(ctx context.Context, repoDir, privatePEM, branchName string) error {
+// PushBranchOpts controls apply + push semantics for ai/task-* write-back.
+type PushBranchOpts struct {
+	// UnifiedDiff is optional patch text (may include a prose preamble before "diff --git").
+	UnifiedDiff string
+}
+
+// PushBranch creates branchName, optionally applies a unified diff, commits non-empty changes, and pushes.
+// Refuses if the remote branch already exists (no overwrite / no force).
+func PushBranch(ctx context.Context, repoDir, privatePEM, branchName string, opts PushBranchOpts) error {
 	if err := ValidatePushBranch(branchName); err != nil {
 		return err
 	}
@@ -207,14 +214,21 @@ func PushBranch(ctx context.Context, repoDir, privatePEM, branchName string) err
 	if _, err := os.Stat(filepath.Join(repoDir, ".git")); err != nil {
 		return fmt.Errorf("%w: local clone missing for push", shared.ErrInvalidArgument)
 	}
+	diff := extractUnifiedDiff(opts.UnifiedDiff)
+	if strings.TrimSpace(diff) == "" {
+		return fmt.Errorf("%w: no change.patch / unified diff to apply before push", shared.ErrInvalidArgument)
+	}
 	return withSSHIdentity(ctx, privatePEM, func(sshCmd string) error {
 		pushCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
 		env := append(os.Environ(), "GIT_SSH_COMMAND="+sshCmd, "GIT_TERMINAL_PROMPT=0")
-		run := func(args ...string) error {
+		runOut := func(args ...string) ([]byte, error) {
 			cmd := exec.CommandContext(pushCtx, "git", append([]string{"-C", repoDir}, args...)...)
 			cmd.Env = env
-			out, err := cmd.CombinedOutput()
+			return cmd.CombinedOutput()
+		}
+		run := func(args ...string) error {
+			out, err := runOut(args...)
 			if err != nil {
 				return fmt.Errorf("%w: git %v failed: %s", shared.ErrInvalidArgument, args, RedactSecrets(strings.TrimSpace(string(out)), ""))
 			}
@@ -222,19 +236,70 @@ func PushBranch(ctx context.Context, repoDir, privatePEM, branchName string) err
 		}
 		_ = run("config", "user.email", "mosaic-bot@localhost")
 		_ = run("config", "user.name", "mosaic-bot")
+
+		// Refuse overwrite of an existing remote ai/task-* branch.
+		if out, err := runOut("ls-remote", "--heads", "origin", branchName); err == nil {
+			if strings.Contains(string(out), "refs/heads/"+branchName) {
+				return fmt.Errorf("%w: remote branch %s already exists", shared.ErrStateConflict, branchName)
+			}
+		}
+
 		if err := run("checkout", "-B", branchName); err != nil {
 			return err
 		}
-		_ = run("add", "-A")
-		// Allow empty commit so push still creates a remote branch for dry runs.
-		cmd := exec.CommandContext(pushCtx, "git", "-C", repoDir, "commit", "--allow-empty", "-m", "mosaic: "+branchName)
-		cmd.Env = env
-		_, _ = cmd.CombinedOutput()
-		if err := run("push", "-u", "origin", branchName); err != nil {
+		tmp, err := os.CreateTemp("", "mosaic-push-*.patch")
+		if err != nil {
 			return err
 		}
-		return nil
+		patchPath := tmp.Name()
+		defer os.Remove(patchPath)
+		if _, err := tmp.WriteString(diff); err != nil {
+			_ = tmp.Close()
+			return err
+		}
+		if err := tmp.Close(); err != nil {
+			return err
+		}
+		if out, err := runOut("apply", "--check", patchPath); err != nil {
+			return fmt.Errorf("%w: change.patch failed git apply --check: %s", shared.ErrInvalidArgument, RedactSecrets(strings.TrimSpace(string(out)), ""))
+		}
+		// --index stages only paths touched by the patch (path whitelist via apply).
+		if out, err := runOut("apply", "--index", patchPath); err != nil {
+			return fmt.Errorf("%w: change.patch failed git apply: %s", shared.ErrInvalidArgument, RedactSecrets(strings.TrimSpace(string(out)), ""))
+		}
+		out, err := runOut("commit", "-m", "mosaic: "+branchName)
+		if err != nil {
+			msg := strings.ToLower(RedactSecrets(strings.TrimSpace(string(out)), ""))
+			if strings.Contains(msg, "nothing to commit") || strings.Contains(msg, "no changes added") {
+				return fmt.Errorf("%w: no file changes after applying change.patch", shared.ErrInvalidArgument)
+			}
+			return fmt.Errorf("%w: git commit failed: %s", shared.ErrInvalidArgument, msg)
+		}
+		return run("push", "-u", "origin", branchName)
 	})
+}
+
+func extractUnifiedDiff(raw string) string {
+	raw = strings.ReplaceAll(raw, "\r\n", "\n")
+	var body string
+	switch {
+	case strings.Contains(raw, "diff --git "):
+		body = raw[strings.Index(raw, "diff --git "):]
+	case strings.Contains(raw, "--- "):
+		body = raw[strings.Index(raw, "--- "):]
+	default:
+		body = raw
+	}
+	// TrimSpace would strip the trailing newline git apply requires (corrupt patch).
+	body = strings.TrimLeft(body, " \t\r\n")
+	body = strings.TrimRight(body, " \t")
+	if body == "" {
+		return ""
+	}
+	if !strings.HasSuffix(body, "\n") {
+		body += "\n"
+	}
+	return body
 }
 
 // SSHHostPort extracts host (and optional port hint) for diagnostics; best-effort.

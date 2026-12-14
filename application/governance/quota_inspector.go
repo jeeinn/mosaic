@@ -105,8 +105,8 @@ func (s *Service) RunIntegrityInspection(ctx context.Context, tc tenancy.TenantC
 	if batchSize > 50 {
 		batchSize = 50
 	}
-	if sleepMS < 0 {
-		sleepMS = 0
+	if sleepMS <= 0 {
+		sleepMS = 200 // ARCHITECTURE §7.2 rate limit default (audit P1-7)
 	}
 
 	startedAt := s.clock.NowUTC()
