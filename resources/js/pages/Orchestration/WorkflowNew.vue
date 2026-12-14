@@ -1,0 +1,205 @@
+<script setup lang="ts">
+import { ref } from 'vue';
+import { router } from '@inertiajs/vue3';
+import AppShell from '@/layouts/AppShell.vue';
+import { apiFetch } from '@/lib/api';
+import type { AgentRow, AppPageProps } from '@/lib/types';
+
+const props = defineProps<AppPageProps>();
+
+const STAGE_PRESETS = [
+    'planning',
+    'research',
+    'execution',
+    'develop',
+    'test',
+    'review',
+    'human_approval',
+] as const;
+
+type StageDraft = {
+    name: string;
+    required: boolean;
+    requires_approval: boolean;
+    agent_id: string;
+    responsibility: string;
+    nameMode: 'preset' | 'custom';
+};
+
+function toDraft(partial: Partial<StageDraft> & { name?: string }): StageDraft {
+    const name = partial.name || '';
+    const isPreset = STAGE_PRESETS.includes(name as (typeof STAGE_PRESETS)[number]);
+    return {
+        name,
+        required: partial.required !== false,
+        requires_approval: !!partial.requires_approval,
+        agent_id: partial.agent_id || '',
+        responsibility: partial.responsibility || '',
+        nameMode: name && !isPreset ? 'custom' : 'preset',
+    };
+}
+
+const agents = ref<AgentRow[]>([]);
+const msg = ref('');
+const form = ref({
+    name: '',
+    description: '',
+    stages: [
+        toDraft({ name: 'planning', responsibility: 'planning' }),
+        toDraft({ name: 'execution' }),
+        toDraft({ name: 'human_approval', requires_approval: true }),
+    ] as StageDraft[],
+});
+
+async function load() {
+    const ag = await apiFetch<{ items: AgentRow[] }>('/api/v1/agents');
+    if (ag.code === 0 && ag.data) agents.value = ag.data.items;
+}
+
+function addStage() {
+    form.value.stages.push(toDraft({}));
+}
+
+function removeStage(idx: number) {
+    if (form.value.stages.length <= 1) return;
+    form.value.stages.splice(idx, 1);
+}
+
+function moveStage(idx: number, dir: -1 | 1) {
+    const next = idx + dir;
+    if (next < 0 || next >= form.value.stages.length) return;
+    const tmp = form.value.stages[idx];
+    form.value.stages[idx] = form.value.stages[next];
+    form.value.stages[next] = tmp;
+}
+
+function onNameModeChange(st: StageDraft) {
+    if (st.nameMode === 'preset') {
+        if (!STAGE_PRESETS.includes(st.name as (typeof STAGE_PRESETS)[number])) {
+            st.name = 'planning';
+        }
+    }
+}
+
+function onPresetSelect(st: StageDraft, value: string) {
+    if (value === '__custom__') {
+        st.nameMode = 'custom';
+        st.name = '';
+        return;
+    }
+    st.nameMode = 'preset';
+    st.name = value;
+    if (value === 'human_approval') st.requires_approval = true;
+}
+
+function onApprovalToggle(st: StageDraft) {
+    if (st.requires_approval && !st.name.trim()) {
+        st.name = 'human_approval';
+        st.nameMode = 'preset';
+    }
+}
+
+async function submit() {
+    msg.value = '';
+    if (!form.value.name.trim()) {
+        msg.value = '请填写名称';
+        return;
+    }
+    const stages = form.value.stages
+        .filter((s) => s.name.trim())
+        .map((s) => ({
+            name: s.name.trim(),
+            required: s.required !== false,
+            requires_approval: !!s.requires_approval,
+            agent_id: s.agent_id || undefined,
+            responsibility: s.responsibility.trim() || undefined,
+        }));
+    if (stages.length === 0) {
+        msg.value = '至少需要一个阶段';
+        return;
+    }
+    const json = await apiFetch('/api/v1/workflows', {
+        method: 'POST',
+        body: JSON.stringify({
+            name: form.value.name.trim(),
+            description: form.value.description.trim(),
+            stages,
+        }),
+    });
+    if (json.code === 0) {
+        router.visit('/orchestration/workflows');
+        return;
+    }
+    msg.value = json.message || '创建失败';
+}
+</script>
+
+<template>
+    <AppShell v-bind="props" title="编排 · 新建 Workflow" @ready="load" @context-changed="load">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <p class="text-xs text-zinc-500">配置有序阶段（名称 · 执行者 · 人工审批）。不做可视化拖拽。</p>
+            <a href="/orchestration/workflows" class="text-xs text-zinc-500 underline">返回列表</a>
+        </div>
+        <p v-if="msg" class="mb-3 text-xs text-red-600">{{ msg }}</p>
+
+        <section class="rounded-xl border border-zinc-200 bg-white p-5">
+            <form class="space-y-3" @submit.prevent="submit">
+                <div class="grid gap-2 sm:grid-cols-2">
+                    <input v-model="form.name" required placeholder="名称" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                    <input v-model="form.description" placeholder="描述" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                </div>
+                <div
+                    v-for="(st, idx) in form.stages"
+                    :key="'c-' + idx"
+                    class="grid gap-2 rounded border border-zinc-100 bg-zinc-50 p-2 lg:grid-cols-[minmax(8rem,1fr)_minmax(8rem,1fr)_minmax(6rem,1fr)_auto]"
+                >
+                    <div class="space-y-1">
+                        <select
+                            v-if="st.nameMode === 'preset'"
+                            class="w-full rounded border border-zinc-300 px-2 py-1 text-xs"
+                            :value="STAGE_PRESETS.includes(st.name as (typeof STAGE_PRESETS)[number]) ? st.name : ''"
+                            @change="onPresetSelect(st, ($event.target as HTMLSelectElement).value)"
+                        >
+                            <option value="" disabled>选择阶段名</option>
+                            <option v-for="p in STAGE_PRESETS" :key="p" :value="p">{{ p }}</option>
+                            <option value="__custom__">自定义…</option>
+                        </select>
+                        <template v-else>
+                            <input v-model="st.name" placeholder="自定义阶段名" class="w-full rounded border border-zinc-300 px-2 py-1 text-xs" />
+                            <button type="button" class="text-[10px] text-zinc-500 underline" @click="st.nameMode = 'preset'; onNameModeChange(st)">
+                                改回预设
+                            </button>
+                        </template>
+                    </div>
+                    <select v-model="st.agent_id" class="rounded border border-zinc-300 px-2 py-1 text-xs">
+                        <option value="">（按职责匹配）</option>
+                        <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>
+                    </select>
+                    <input v-model="st.responsibility" placeholder="职责（可选）" class="rounded border border-zinc-300 px-2 py-1 text-xs" />
+                    <div class="flex flex-wrap items-center gap-2 text-xs">
+                        <label class="flex items-center gap-1">
+                            <input v-model="st.requires_approval" type="checkbox" @change="onApprovalToggle(st)" />
+                            人工审批
+                        </label>
+                        <button type="button" class="rounded border border-zinc-300 px-1.5 py-0.5 disabled:opacity-30" :disabled="idx === 0" @click="moveStage(idx, -1)">
+                            ↑
+                        </button>
+                        <button
+                            type="button"
+                            class="rounded border border-zinc-300 px-1.5 py-0.5 disabled:opacity-30"
+                            :disabled="idx === form.stages.length - 1"
+                            @click="moveStage(idx, 1)"
+                        >
+                            ↓
+                        </button>
+                        <button type="button" class="underline text-zinc-500" @click="removeStage(idx)">移除</button>
+                    </div>
+                </div>
+                <div class="flex gap-2">
+                    <button type="button" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" @click="addStage">加阶段</button>
+                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">创建</button>
+                </div>
+            </form>
+        </section>
+    </AppShell>
+</template>

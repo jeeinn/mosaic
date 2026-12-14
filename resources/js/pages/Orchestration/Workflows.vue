@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { router } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import { apiFetch } from '@/lib/api';
 import type { AgentRow, AppPageProps, WorkflowRow, WorkflowVersionRow } from '@/lib/types';
@@ -30,6 +31,7 @@ const agents = ref<AgentRow[]>([]);
 const openID = ref('');
 const versions = ref<WorkflowVersionRow[]>([]);
 const msg = ref('');
+const editStages = ref<StageDraft[]>([]);
 
 function toDraft(partial: Partial<StageDraft> & { name?: string }): StageDraft {
     const name = partial.name || '';
@@ -43,17 +45,6 @@ function toDraft(partial: Partial<StageDraft> & { name?: string }): StageDraft {
         nameMode: name && !isPreset ? 'custom' : 'preset',
     };
 }
-
-const createForm = ref({
-    name: '',
-    description: '',
-    stages: [
-        toDraft({ name: 'planning', responsibility: 'planning' }),
-        toDraft({ name: 'execution' }),
-        toDraft({ name: 'human_approval', requires_approval: true }),
-    ] as StageDraft[],
-});
-const editStages = ref<StageDraft[]>([]);
 
 function stageSummary(stagesJSON: string): string {
     try {
@@ -83,24 +74,21 @@ async function load() {
     if (ag.code === 0 && ag.data) agents.value = ag.data.items;
 }
 
-function addStage(target: 'create' | 'edit') {
-    if (target === 'create') createForm.value.stages.push(emptyStage());
-    else editStages.value.push(emptyStage());
+function addStage() {
+    editStages.value.push(emptyStage());
 }
 
-function removeStage(target: 'create' | 'edit', idx: number) {
-    const list = target === 'create' ? createForm.value.stages : editStages.value;
-    if (list.length <= 1) return;
-    list.splice(idx, 1);
+function removeStage(idx: number) {
+    if (editStages.value.length <= 1) return;
+    editStages.value.splice(idx, 1);
 }
 
-function moveStage(target: 'create' | 'edit', idx: number, dir: -1 | 1) {
-    const list = target === 'create' ? createForm.value.stages : editStages.value;
+function moveStage(idx: number, dir: -1 | 1) {
     const next = idx + dir;
-    if (next < 0 || next >= list.length) return;
-    const tmp = list[idx];
-    list[idx] = list[next];
-    list[next] = tmp;
+    if (next < 0 || next >= editStages.value.length) return;
+    const tmp = editStages.value[idx];
+    editStages.value[idx] = editStages.value[next];
+    editStages.value[next] = tmp;
 }
 
 function onNameModeChange(st: StageDraft) {
@@ -139,33 +127,6 @@ function normalizeStages(stages: StageDraft[]) {
             agent_id: s.agent_id || undefined,
             responsibility: s.responsibility.trim() || undefined,
         }));
-}
-
-async function createWorkflow() {
-    msg.value = '';
-    if (!createForm.value.name.trim()) {
-        msg.value = '请填写名称';
-        return;
-    }
-    const stages = normalizeStages(createForm.value.stages);
-    if (stages.length === 0) {
-        msg.value = '至少需要一个阶段';
-        return;
-    }
-    const json = await apiFetch('/api/v1/workflows', {
-        method: 'POST',
-        body: JSON.stringify({
-            name: createForm.value.name.trim(),
-            description: createForm.value.description.trim(),
-            stages,
-        }),
-    });
-    msg.value = json.code === 0 ? 'Workflow 已创建' : json.message || '创建失败';
-    if (json.code === 0) {
-        createForm.value.name = '';
-        createForm.value.description = '';
-        await load();
-    }
 }
 
 async function toggle(workflowID: string) {
@@ -232,66 +193,16 @@ async function archive(workflowID: string) {
         </p>
         <p v-if="msg" class="mb-3 text-xs text-emerald-700">{{ msg }}</p>
 
-        <section class="mb-6 rounded-xl border border-zinc-200 bg-white p-5">
-            <h2 class="text-sm font-medium">新建 Workflow</h2>
-            <form class="mt-3 space-y-3" @submit.prevent="createWorkflow">
-                <div class="grid gap-2 sm:grid-cols-2">
-                    <input v-model="createForm.name" required placeholder="名称" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
-                    <input v-model="createForm.description" placeholder="描述" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
-                </div>
-                <div
-                    v-for="(st, idx) in createForm.stages"
-                    :key="'c-' + idx"
-                    class="grid gap-2 rounded border border-zinc-100 bg-zinc-50 p-2 lg:grid-cols-[minmax(8rem,1fr)_minmax(8rem,1fr)_minmax(6rem,1fr)_auto]"
-                >
-                    <div class="space-y-1">
-                        <select
-                            v-if="st.nameMode === 'preset'"
-                            class="w-full rounded border border-zinc-300 px-2 py-1 text-xs"
-                            :value="STAGE_PRESETS.includes(st.name as (typeof STAGE_PRESETS)[number]) ? st.name : ''"
-                            @change="onPresetSelect(st, ($event.target as HTMLSelectElement).value)"
-                        >
-                            <option value="" disabled>选择阶段名</option>
-                            <option v-for="p in STAGE_PRESETS" :key="p" :value="p">{{ p }}</option>
-                            <option value="__custom__">自定义…</option>
-                        </select>
-                        <template v-else>
-                            <input v-model="st.name" placeholder="自定义阶段名" class="w-full rounded border border-zinc-300 px-2 py-1 text-xs" />
-                            <button type="button" class="text-[10px] text-zinc-500 underline" @click="st.nameMode = 'preset'; onNameModeChange(st)">
-                                改回预设
-                            </button>
-                        </template>
-                    </div>
-                    <select v-model="st.agent_id" class="rounded border border-zinc-300 px-2 py-1 text-xs">
-                        <option value="">（按职责匹配）</option>
-                        <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>
-                    </select>
-                    <input v-model="st.responsibility" placeholder="职责（可选）" class="rounded border border-zinc-300 px-2 py-1 text-xs" />
-                    <div class="flex flex-wrap items-center gap-2 text-xs">
-                        <label class="flex items-center gap-1">
-                            <input v-model="st.requires_approval" type="checkbox" @change="onApprovalToggle(st)" />
-                            人工审批
-                        </label>
-                        <button type="button" class="rounded border border-zinc-300 px-1.5 py-0.5 disabled:opacity-30" :disabled="idx === 0" @click="moveStage('create', idx, -1)">
-                            ↑
-                        </button>
-                        <button
-                            type="button"
-                            class="rounded border border-zinc-300 px-1.5 py-0.5 disabled:opacity-30"
-                            :disabled="idx === createForm.stages.length - 1"
-                            @click="moveStage('create', idx, 1)"
-                        >
-                            ↓
-                        </button>
-                        <button type="button" class="underline text-zinc-500" @click="removeStage('create', idx)">移除</button>
-                    </div>
-                </div>
-                <div class="flex gap-2">
-                    <button type="button" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" @click="addStage('create')">加阶段</button>
-                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">创建</button>
-                </div>
-            </form>
-        </section>
+        <div class="mb-3 flex items-center justify-between gap-2">
+            <h2 class="text-sm font-medium text-zinc-800">已有 Workflows</h2>
+            <button
+                type="button"
+                class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white"
+                @click="router.visit('/orchestration/workflows/new')"
+            >
+                添加
+            </button>
+        </div>
 
         <ul class="space-y-2">
             <li v-for="wf in workflows" :key="wf.id" class="rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs">
@@ -342,26 +253,27 @@ async function archive(workflowID: string) {
                                 <input v-model="st.requires_approval" type="checkbox" @change="onApprovalToggle(st)" />
                                 人工审批
                             </label>
-                            <button type="button" class="rounded border border-zinc-300 px-1.5 py-0.5 disabled:opacity-30" :disabled="idx === 0" @click="moveStage('edit', idx, -1)">
+                            <button type="button" class="rounded border border-zinc-300 px-1.5 py-0.5 disabled:opacity-30" :disabled="idx === 0" @click="moveStage(idx, -1)">
                                 ↑
                             </button>
                             <button
                                 type="button"
                                 class="rounded border border-zinc-300 px-1.5 py-0.5 disabled:opacity-30"
                                 :disabled="idx === editStages.length - 1"
-                                @click="moveStage('edit', idx, 1)"
+                                @click="moveStage(idx, 1)"
                             >
                                 ↓
                             </button>
-                            <button type="button" class="underline text-zinc-500" @click="removeStage('edit', idx)">移除</button>
+                            <button type="button" class="underline text-zinc-500" @click="removeStage(idx)">移除</button>
                         </div>
                     </div>
                     <div class="flex gap-2">
-                        <button type="button" class="rounded border border-zinc-300 px-2.5 py-1" @click="addStage('edit')">加阶段</button>
+                        <button type="button" class="rounded border border-zinc-300 px-2.5 py-1" @click="addStage">加阶段</button>
                         <button type="button" class="rounded bg-zinc-900 px-2.5 py-1 text-white" @click="publish(wf.id)">发布新版本</button>
                     </div>
                 </div>
             </li>
         </ul>
+        <p v-if="workflows.length === 0" class="text-xs text-zinc-500">暂无 Workflow。点击「添加」配置阶段。</p>
     </AppShell>
 </template>

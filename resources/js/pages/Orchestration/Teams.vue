@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import AppShell from '@/layouts/AppShell.vue';
+import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
 import { apiFetch } from '@/lib/api';
 import type { AgentRow, AppPageProps, TeamRow, TeamVersionRow, WorkspaceSummary } from '@/lib/types';
 
@@ -12,6 +13,8 @@ const workspaces = ref<WorkspaceSummary[]>([]);
 const openID = ref('');
 const versions = ref<TeamVersionRow[]>([]);
 const msg = ref('');
+const createError = ref('');
+const showCreate = ref(false);
 
 type MemberDraft = { agent_id: string; responsibility: string; enabled: boolean };
 const createForm = ref({
@@ -29,6 +32,19 @@ function memberLines(membersJSON: string): string[] {
     } catch {
         return [];
     }
+}
+
+function resetCreateForm() {
+    createForm.value.name = '';
+    createForm.value.description = '';
+    createForm.value.workspace_id = workspaces.value[0]?.id || '';
+    createForm.value.members = [{ agent_id: agents.value[0]?.id || '', responsibility: 'analyst', enabled: true }];
+}
+
+function openCreate() {
+    resetCreateForm();
+    createError.value = '';
+    showCreate.value = true;
 }
 
 async function load() {
@@ -69,13 +85,13 @@ function removeMember(target: 'create' | 'edit', idx: number) {
 }
 
 async function createTeam() {
-    msg.value = '';
+    createError.value = '';
     if (!createForm.value.workspace_id || !createForm.value.name.trim()) {
-        msg.value = '请选择工作区并填写名称';
+        createError.value = '请选择工作区并填写名称';
         return;
     }
     if (createForm.value.members.some((m) => !m.agent_id || !m.responsibility.trim())) {
-        msg.value = '请为每位成员选择 Agent 与职责';
+        createError.value = '请为每位成员选择 Agent 与职责';
         return;
     }
     const json = await apiFetch('/api/v1/teams', {
@@ -87,13 +103,14 @@ async function createTeam() {
             members: createForm.value.members,
         }),
     });
-    msg.value = json.code === 0 ? 'Team 已创建' : json.message || '创建失败';
     if (json.code === 0) {
-        createForm.value.name = '';
-        createForm.value.description = '';
-        createForm.value.members = [{ agent_id: agents.value[0]?.id || '', responsibility: 'analyst', enabled: true }];
+        showCreate.value = false;
+        resetCreateForm();
+        msg.value = 'Team 已创建';
         await load();
+        return;
     }
+    createError.value = json.message || '创建失败';
 }
 
 async function toggle(teamID: string) {
@@ -158,29 +175,17 @@ async function archive(teamID: string) {
             创建。
         </p>
 
-        <section class="mb-6 rounded-xl border border-zinc-200 bg-white p-5">
-            <h2 class="text-sm font-medium">新建 Team</h2>
-            <form class="mt-3 space-y-2" @submit.prevent="createTeam">
-                <div class="grid gap-2 sm:grid-cols-2">
-                    <select v-model="createForm.workspace_id" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
-                        <option v-for="ws in workspaces" :key="ws.id" :value="ws.id">{{ ws.name }}</option>
-                    </select>
-                    <input v-model="createForm.name" required placeholder="名称" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
-                </div>
-                <input v-model="createForm.description" placeholder="描述" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
-                <div v-for="(m, idx) in createForm.members" :key="idx" class="flex flex-wrap gap-2">
-                    <select v-model="m.agent_id" class="min-w-40 flex-1 rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
-                        <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>
-                    </select>
-                    <input v-model="m.responsibility" placeholder="职责" class="w-36 rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
-                    <button type="button" class="text-xs text-zinc-500 underline" @click="removeMember('create', idx)">移除</button>
-                </div>
-                <div class="flex gap-2">
-                    <button type="button" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" @click="addMember('create')">加成员</button>
-                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">创建</button>
-                </div>
-            </form>
-        </section>
+        <div class="mb-3 flex items-center justify-between gap-2">
+            <h2 class="text-sm font-medium text-zinc-800">已有 Teams</h2>
+            <button
+                type="button"
+                class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
+                :disabled="agents.length === 0"
+                @click="openCreate"
+            >
+                添加
+            </button>
+        </div>
 
         <ul class="space-y-2">
             <li v-for="tm in teams" :key="tm.id" class="rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs">
@@ -210,5 +215,35 @@ async function archive(teamID: string) {
                 </div>
             </li>
         </ul>
+        <p v-if="teams.length === 0" class="text-xs text-zinc-500">暂无 Team。点击「添加」创建。</p>
+
+        <ResourceCreateModal
+            :open="showCreate"
+            title="添加 Team"
+            subtitle="勾选 Agent 并指定职责"
+            @close="showCreate = false"
+        >
+            <form class="space-y-2" @submit.prevent="createTeam">
+                <div class="grid gap-2 sm:grid-cols-2">
+                    <select v-model="createForm.workspace_id" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                        <option v-for="ws in workspaces" :key="ws.id" :value="ws.id">{{ ws.name }}</option>
+                    </select>
+                    <input v-model="createForm.name" required placeholder="名称" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                </div>
+                <input v-model="createForm.description" placeholder="描述" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                <div v-for="(m, idx) in createForm.members" :key="idx" class="flex flex-wrap gap-2">
+                    <select v-model="m.agent_id" class="min-w-40 flex-1 rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                        <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>
+                    </select>
+                    <input v-model="m.responsibility" placeholder="职责" class="w-36 rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                    <button type="button" class="text-xs text-zinc-500 underline" @click="removeMember('create', idx)">移除</button>
+                </div>
+                <p v-if="createError" class="text-xs text-red-600">{{ createError }}</p>
+                <div class="flex gap-2">
+                    <button type="button" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" @click="addMember('create')">加成员</button>
+                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">创建</button>
+                </div>
+            </form>
+        </ResourceCreateModal>
     </AppShell>
 </template>

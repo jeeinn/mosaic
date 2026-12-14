@@ -115,6 +115,13 @@ func (h *SystemHandlers) OrchestrationWorkflows(r *web.Request) *web.Response {
 	return h.renderAppPage(r, "Orchestration/Workflows")
 }
 
+func (h *SystemHandlers) OrchestrationWorkflowNew(r *web.Request) *web.Response {
+	if res := h.requireUser(r); res != nil {
+		return res
+	}
+	return h.renderAppPage(r, "Orchestration/WorkflowNew")
+}
+
 func (h *SystemHandlers) OrchestrationRepos(r *web.Request) *web.Response {
 	if res := h.requireUser(r); res != nil {
 		return res

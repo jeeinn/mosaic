@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { ref, watch } from 'vue';
 import AppShell from '@/layouts/AppShell.vue';
+import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
 import { apiFetch } from '@/lib/api';
 import type { AppPageProps, ProjectRepoRow, ProjectSummary } from '@/lib/types';
 
@@ -9,8 +10,11 @@ const props = defineProps<AppPageProps>();
 const projects = ref<ProjectSummary[]>([]);
 const repos = ref<ProjectRepoRow[]>([]);
 const selectedProjectID = ref('');
+const createProjectID = ref('');
 const cloneURL = ref('');
 const msg = ref('');
+const createError = ref('');
+const showCreate = ref(false);
 
 async function loadProjects() {
     const json = await apiFetch<{ items: ProjectSummary[] }>('/api/v1/projects');
@@ -36,24 +40,38 @@ async function loadRepos() {
     if (json.code === 0 && json.data) repos.value = json.data.items;
 }
 
+function openCreate() {
+    createProjectID.value = selectedProjectID.value || projects.value[0]?.id || '';
+    cloneURL.value = '';
+    createError.value = '';
+    showCreate.value = true;
+}
+
 async function addRepo() {
-    msg.value = '';
-    if (!selectedProjectID.value || !cloneURL.value.trim()) {
-        msg.value = '请选择项目并填写 clone URL';
+    createError.value = '';
+    if (!createProjectID.value || !cloneURL.value.trim()) {
+        createError.value = '请选择项目并填写 clone URL';
         return;
     }
     const json = await apiFetch('/api/v1/project-repos', {
         method: 'POST',
         body: JSON.stringify({
-            project_id: selectedProjectID.value,
+            project_id: createProjectID.value,
             clone_url: cloneURL.value.trim(),
         }),
     });
-    msg.value = json.code === 0 ? '仓库已登记' : json.message || '登记失败';
     if (json.code === 0) {
+        showCreate.value = false;
         cloneURL.value = '';
-        await loadRepos();
+        msg.value = '仓库已登记';
+        if (createProjectID.value !== selectedProjectID.value) {
+            selectedProjectID.value = createProjectID.value;
+        } else {
+            await loadRepos();
+        }
+        return;
     }
+    createError.value = json.message || '登记失败';
 }
 
 async function removeRepo(repoID: string) {
@@ -66,10 +84,6 @@ async function removeRepo(repoID: string) {
 
 watch(selectedProjectID, () => {
     void loadRepos();
-});
-
-onMounted(() => {
-    // query param handled in loadProjects after projects arrive
 });
 </script>
 
@@ -85,22 +99,26 @@ onMounted(() => {
             创建。
         </p>
 
-        <section class="mb-6 rounded-xl border border-zinc-200 bg-white p-5">
-            <h2 class="text-sm font-medium">登记仓库</h2>
-            <form class="mt-3 space-y-2" @submit.prevent="addRepo">
-                <select v-model="selectedProjectID" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-sm font-medium text-zinc-800">已登记仓库</h2>
+                <select
+                    v-if="projects.length"
+                    v-model="selectedProjectID"
+                    class="rounded border border-zinc-300 px-2 py-1 text-xs"
+                >
                     <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}（{{ p.kind }}）</option>
                 </select>
-                <input
-                    v-model="cloneURL"
-                    type="url"
-                    required
-                    placeholder="https://github.com/org/repo.git"
-                    class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
-                />
-                <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">登记</button>
-            </form>
-        </section>
+            </div>
+            <button
+                type="button"
+                class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
+                :disabled="projects.length === 0"
+                @click="openCreate"
+            >
+                添加
+            </button>
+        </div>
 
         <ul class="space-y-2">
             <li
@@ -112,6 +130,28 @@ onMounted(() => {
                 <button type="button" class="text-zinc-500 underline" @click="removeRepo(repo.id)">删除</button>
             </li>
         </ul>
-        <p v-if="selectedProjectID && repos.length === 0" class="text-xs text-zinc-500">该项目尚未登记仓库。</p>
+        <p v-if="selectedProjectID && repos.length === 0" class="text-xs text-zinc-500">该项目尚未登记仓库。点击「添加」登记。</p>
+
+        <ResourceCreateModal
+            :open="showCreate"
+            title="登记仓库"
+            subtitle="HTTPS clone URL，归属所选 Project"
+            @close="showCreate = false"
+        >
+            <form class="space-y-2" @submit.prevent="addRepo">
+                <select v-model="createProjectID" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                    <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}（{{ p.kind }}）</option>
+                </select>
+                <input
+                    v-model="cloneURL"
+                    type="url"
+                    required
+                    placeholder="https://github.com/org/repo.git"
+                    class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
+                />
+                <p v-if="createError" class="text-xs text-red-600">{{ createError }}</p>
+                <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">登记</button>
+            </form>
+        </ResourceCreateModal>
     </AppShell>
 </template>

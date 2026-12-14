@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import AppShell from '@/layouts/AppShell.vue';
+import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
 import { apiFetch } from '@/lib/api';
 import type { AgentRow, AgentVersionRow, AppPageProps, ToolCatalogItem } from '@/lib/types';
 
@@ -14,6 +15,8 @@ const catalog = ref<ToolCatalogItem[]>([]);
 const openID = ref('');
 const versions = ref<AgentVersionRow[]>([]);
 const msg = ref('');
+const createError = ref('');
+const showCreate = ref(false);
 
 const DEFAULT_TOOLS = ['project.documents.search'];
 
@@ -55,6 +58,22 @@ const unknownSelected = computed(() => {
     return createForm.value.allowed_tools.filter((n) => !known.has(n));
 });
 
+function resetCreateForm() {
+    createForm.value = {
+        name: '',
+        description: '',
+        instructions: '',
+        model_name: 'default',
+        allowed_tools: [...DEFAULT_TOOLS],
+    };
+}
+
+function openCreate() {
+    resetCreateForm();
+    createError.value = '';
+    showCreate.value = true;
+}
+
 async function load() {
     const [ag, tl] = await Promise.all([
         apiFetch<{ items: AgentRow[] }>('/api/v1/agents'),
@@ -65,9 +84,9 @@ async function load() {
 }
 
 async function createAgent() {
-    msg.value = '';
+    createError.value = '';
     if (!createForm.value.name.trim() || !createForm.value.instructions.trim()) {
-        msg.value = '请填写名称与指令';
+        createError.value = '请填写名称与指令';
         return;
     }
     const json = await apiFetch('/api/v1/agents', {
@@ -80,17 +99,14 @@ async function createAgent() {
             policies: { allowed_tools: [...createForm.value.allowed_tools] },
         }),
     });
-    msg.value = json.code === 0 ? 'Agent 已创建' : json.message || '创建失败';
     if (json.code === 0) {
-        createForm.value = {
-            name: '',
-            description: '',
-            instructions: '',
-            model_name: 'default',
-            allowed_tools: [...DEFAULT_TOOLS],
-        };
+        showCreate.value = false;
+        resetCreateForm();
+        msg.value = 'Agent 已创建';
         await load();
+        return;
     }
+    createError.value = json.message || '创建失败';
 }
 
 async function toggle(agentID: string) {
@@ -178,40 +194,10 @@ async function archive(agentID: string) {
         </template>
 
         <template v-else>
-            <section class="mb-6 rounded-xl border border-zinc-200 bg-white p-5">
-                <h2 class="text-sm font-medium">新建 Agent</h2>
-                <form class="mt-3 grid gap-2 sm:grid-cols-2" @submit.prevent="createAgent">
-                    <input v-model="createForm.name" required placeholder="名称" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
-                    <input v-model="createForm.model_name" placeholder="模型" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
-                    <input v-model="createForm.description" placeholder="描述" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs sm:col-span-2" />
-                    <div class="sm:col-span-2">
-                        <p class="mb-1.5 text-xs font-medium text-zinc-700">允许的工具</p>
-                        <div class="grid gap-1.5 sm:grid-cols-2">
-                            <label
-                                v-for="t in catalog"
-                                :key="t.name"
-                                class="flex items-start gap-2 rounded border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-[11px]"
-                            >
-                                <input
-                                    type="checkbox"
-                                    class="mt-0.5"
-                                    :checked="createForm.allowed_tools.includes(t.name)"
-                                    @change="toggleTool(createForm.allowed_tools, t.name, ($event.target as HTMLInputElement).checked)"
-                                />
-                                <span>
-                                    <span class="font-mono">{{ t.name }}</span>
-                                    <span class="mt-0.5 block text-zinc-500">{{ t.description }}</span>
-                                </span>
-                            </label>
-                        </div>
-                        <p v-if="unknownSelected.length" class="mt-1 text-[11px] text-amber-700">
-                            另有未在目录中的项：{{ unknownSelected.join(', ') }}
-                        </p>
-                    </div>
-                    <textarea v-model="createForm.instructions" required rows="3" placeholder="指令" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs sm:col-span-2" />
-                    <button type="submit" class="w-fit rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">创建</button>
-                </form>
-            </section>
+            <div class="mb-3 flex items-center justify-between gap-2">
+                <h2 class="text-sm font-medium text-zinc-800">已有 Agents</h2>
+                <button type="button" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white" @click="openCreate">添加</button>
+            </div>
 
             <ul class="space-y-2">
                 <li v-for="agt in agents" :key="agt.id" class="rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs">
@@ -255,7 +241,47 @@ async function archive(agentID: string) {
                     </div>
                 </li>
             </ul>
-            <p v-if="agents.length === 0" class="text-xs text-zinc-500">暂无 Agent。</p>
+            <p v-if="agents.length === 0" class="text-xs text-zinc-500">暂无 Agent。点击「添加」创建。</p>
         </template>
+
+        <ResourceCreateModal
+            :open="showCreate"
+            title="添加 Agent"
+            subtitle="创建后可在列表中发版与归档"
+            @close="showCreate = false"
+        >
+            <form class="grid gap-2 sm:grid-cols-2" @submit.prevent="createAgent">
+                <input v-model="createForm.name" required placeholder="名称" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                <input v-model="createForm.model_name" placeholder="模型" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                <input v-model="createForm.description" placeholder="描述" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs sm:col-span-2" />
+                <div class="sm:col-span-2">
+                    <p class="mb-1.5 text-xs font-medium text-zinc-700">允许的工具</p>
+                    <div class="grid gap-1.5 sm:grid-cols-2">
+                        <label
+                            v-for="t in catalog"
+                            :key="t.name"
+                            class="flex items-start gap-2 rounded border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-[11px]"
+                        >
+                            <input
+                                type="checkbox"
+                                class="mt-0.5"
+                                :checked="createForm.allowed_tools.includes(t.name)"
+                                @change="toggleTool(createForm.allowed_tools, t.name, ($event.target as HTMLInputElement).checked)"
+                            />
+                            <span>
+                                <span class="font-mono">{{ t.name }}</span>
+                                <span class="mt-0.5 block text-zinc-500">{{ t.description }}</span>
+                            </span>
+                        </label>
+                    </div>
+                    <p v-if="unknownSelected.length" class="mt-1 text-[11px] text-amber-700">
+                        另有未在目录中的项：{{ unknownSelected.join(', ') }}
+                    </p>
+                </div>
+                <textarea v-model="createForm.instructions" required rows="3" placeholder="指令" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs sm:col-span-2" />
+                <p v-if="createError" class="text-xs text-red-600 sm:col-span-2">{{ createError }}</p>
+                <button type="submit" class="w-fit rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">创建</button>
+            </form>
+        </ResourceCreateModal>
     </AppShell>
 </template>

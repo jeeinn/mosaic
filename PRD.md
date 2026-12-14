@@ -128,10 +128,10 @@ Mosaic
 5. **Artifact 详情与证据校验视图**（Markdown 渲染、下载、关联快照版本号与 SHA-256 完整性校验结果）。
 6. **Approval 审批抽屉/页面**（展示待审批动作、关联产物预览、批准/驳回及意见）。
 7. Project 列表与详情（背景上下文与文档管理；仓库在编排 · 仓库登记）。
-8. **编排中心**：Agent / Team / Workflow 创建与发版、阶段列表表单（含执行者与人工审批）、仓库按 Project 登记；内建配置「删除」= 归档（`status=archived`）。
+8. **编排中心**：Agent / Team / Workflow 创建与发版、阶段列表表单（含执行者与人工审批）、仓库按 Project 登记；内建配置「删除」= 归档（`status=archived`）。列表页只展示存量；「添加」与列表分离（Agent / Team / 仓库用弹层，Workflow 用 `/orchestration/workflows/new` 独立页）。
 9. Organization 设置（Model Providers、Secrets 掩码管理、成员 RBAC、配额与只读审计日志）。
 
-> **UI 进度（2026-12-14）**：主导航含顶层「编排」二级导航；工作区仅 Workspace / Project / 资料。新建任务向导收成 目标→项目→工作流→开始。Agents 页 Tools 只读目录 + `allowed_tools` 勾选；Workflow 阶段名预设 + 上下箭头排序。**仍不做可视化 Workflow 拖拽编辑器**。私仓凭证与远端分支 push 列为后续专项（须先改 §10.1 / 红线）。
+> **UI 进度（2026-12-14）**：主导航含顶层「编排」二级导航；工作区仅 Workspace / Project / 资料。新建任务向导收成 目标→项目→工作流→开始。编排四页统一「列表 + 添加」：轻量表单弹层、Workflow 独立新建页。Agents 页 Tools 只读目录 + `allowed_tools` 勾选；Workflow 阶段名预设 + 上下箭头排序。**仍不做可视化 Workflow 拖拽编辑器**。私仓凭证与远端分支 push 列为后续专项（须先改 §10.1 / 红线）。
 ### 4.4 Mission 执行详情页核心展示
 
 MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状态时间线 + 阶段/任务列表**呈现：
