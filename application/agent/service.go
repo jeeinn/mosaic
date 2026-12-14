@@ -11,6 +11,7 @@ import (
 	domgov "mosaic/domain/governance"
 	"mosaic/domain/shared"
 	"mosaic/domain/tenancy"
+	"mosaic/providers/llm"
 )
 
 type CreateModelProviderInput struct {
@@ -45,6 +46,7 @@ type UpdateAgentInput struct {
 type Service struct {
 	tx        ports.TxManager
 	clock     ports.Clock
+	cipher    domgov.SecretCipher
 	providers domagt.ModelProviderRepository
 	agents    domagt.AgentRepository
 	secrets   domgov.SecretRepository
@@ -55,6 +57,7 @@ type Service struct {
 func NewService(
 	tx ports.TxManager,
 	clock ports.Clock,
+	cipher domgov.SecretCipher,
 	providers domagt.ModelProviderRepository,
 	agents domagt.AgentRepository,
 	secrets domgov.SecretRepository,
@@ -64,12 +67,56 @@ func NewService(
 	return &Service{
 		tx:        tx,
 		clock:     clock,
+		cipher:    cipher,
 		providers: providers,
 		agents:    agents,
 		secrets:   secrets,
 		usage:     usage,
 		gov:       gov,
 	}
+}
+
+// ModelCatalogItem is the API-facing model directory entry.
+type ModelCatalogItem struct {
+	ID      string `json:"id"`
+	OwnedBy string `json:"owned_by,omitempty"`
+}
+
+// ListProviderModels returns a live model catalog for one tenant-scoped provider.
+// Upstream failures yield an empty list (no error) so the UI can fall back to hand-fill.
+// Cross-tenant / missing provider IDs still return an error.
+func (s *Service) ListProviderModels(ctx context.Context, tc tenancy.TenantContext, providerID string) ([]ModelCatalogItem, error) {
+	if !tc.Role.CanRead() {
+		return nil, shared.ErrForbidden
+	}
+	providerID = strings.TrimSpace(providerID)
+	if providerID == "" {
+		return nil, fmt.Errorf("%w: provider id is required", shared.ErrInvalidArgument)
+	}
+	cfg, err := s.providers.FindByID(ctx, tc, providerID)
+	if err != nil {
+		return nil, err
+	}
+	apiKey := ""
+	if strings.TrimSpace(cfg.SecretID) != "" && s.cipher != nil && s.secrets != nil {
+		sec, err := s.secrets.FindByID(ctx, tc, cfg.SecretID)
+		if err != nil {
+			return nil, err
+		}
+		apiKey, err = s.cipher.Decrypt(sec.CiphertextB64, sec.NonceB64, sec.KeyVersion)
+		if err != nil {
+			return nil, err
+		}
+	}
+	items, err := llm.ListModels(ctx, &cfg, apiKey)
+	if err != nil {
+		return []ModelCatalogItem{}, nil
+	}
+	out := make([]ModelCatalogItem, 0, len(items))
+	for _, it := range items {
+		out = append(out, ModelCatalogItem{ID: it.ID, OwnedBy: it.OwnedBy})
+	}
+	return out, nil
 }
 
 func (s *Service) CreateModelProvider(ctx context.Context, tc tenancy.TenantContext, in CreateModelProviderInput) (domagt.ModelProviderSummaryDTO, error) {

@@ -70,6 +70,19 @@ func (h *AgentHandlers) ListModelProviders(r *web.Request) *web.Response {
 	return OK(r, map[string]any{"items": items})
 }
 
+func (h *AgentHandlers) ListProviderModels(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	providerID := strings.TrimSpace(r.PathValue("provider"))
+	items, err := h.svc.ListProviderModels(r, tc, providerID)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"id": providerID, "items": items})
+}
+
 type createAgentReq struct {
 	Name            string          `json:"name"`
 	Description     string          `json:"description"`

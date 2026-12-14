@@ -1,18 +1,17 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { router } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
 import { apiFetch } from '@/lib/api';
-import type { AgentRow, AppPageProps, TeamRow, TeamVersionRow, WorkspaceSummary } from '@/lib/types';
+import type { AgentRow, AppPageProps, TeamRow, WorkspaceSummary } from '@/lib/types';
 
 const props = defineProps<AppPageProps>();
 
 const teams = ref<TeamRow[]>([]);
 const agents = ref<AgentRow[]>([]);
 const workspaces = ref<WorkspaceSummary[]>([]);
-const openID = ref('');
-const versions = ref<TeamVersionRow[]>([]);
 const msg = ref('');
 const createError = ref('');
 const showCreate = ref(false);
@@ -25,16 +24,6 @@ const createForm = ref({
     description: '',
     members: [{ agent_id: '', responsibility: 'analyst', enabled: true }] as MemberDraft[],
 });
-const editMembers = ref<MemberDraft[]>([]);
-
-function memberLines(membersJSON: string): string[] {
-    try {
-        const members = JSON.parse(membersJSON) as { responsibility?: string; agent_id?: string }[];
-        return members.map((m) => `${m.responsibility || '—'} · ${m.agent_id || '—'}`);
-    } catch {
-        return [];
-    }
-}
 
 function resetCreateForm() {
     createForm.value.name = '';
@@ -66,24 +55,17 @@ async function load() {
     }
 }
 
-function addMember(target: 'create' | 'edit') {
-    const row: MemberDraft = {
+function addMember() {
+    createForm.value.members.push({
         agent_id: agents.value[0]?.id || '',
         responsibility: 'analyst',
         enabled: true,
-    };
-    if (target === 'create') createForm.value.members.push(row);
-    else editMembers.value.push(row);
+    });
 }
 
-function removeMember(target: 'create' | 'edit', idx: number) {
-    if (target === 'create') {
-        if (createForm.value.members.length <= 1) return;
-        createForm.value.members.splice(idx, 1);
-    } else {
-        if (editMembers.value.length <= 1) return;
-        editMembers.value.splice(idx, 1);
-    }
+function removeMember(idx: number) {
+    if (createForm.value.members.length <= 1) return;
+    createForm.value.members.splice(idx, 1);
 }
 
 async function createTeam() {
@@ -115,46 +97,6 @@ async function createTeam() {
     createError.value = json.message || '创建失败';
 }
 
-async function toggle(teamID: string) {
-    if (openID.value === teamID) {
-        openID.value = '';
-        return;
-    }
-    const json = await apiFetch<{ items: TeamVersionRow[] }>(`/api/v1/teams/${teamID}/versions`);
-    versions.value = json.code === 0 && json.data ? json.data.items : [];
-    const latest = versions.value[versions.value.length - 1];
-    try {
-        const members = JSON.parse(latest?.members_json || '[]') as MemberDraft[];
-        editMembers.value = members.length
-            ? members.map((m) => ({
-                  agent_id: m.agent_id,
-                  responsibility: m.responsibility || 'analyst',
-                  enabled: m.enabled !== false,
-              }))
-            : [{ agent_id: agents.value[0]?.id || '', responsibility: 'analyst', enabled: true }];
-    } catch {
-        editMembers.value = [{ agent_id: agents.value[0]?.id || '', responsibility: 'analyst', enabled: true }];
-    }
-    openID.value = teamID;
-}
-
-async function publish(teamID: string) {
-    msg.value = '';
-    if (editMembers.value.some((m) => !m.agent_id || !m.responsibility.trim())) {
-        msg.value = '请完善成员配置';
-        return;
-    }
-    const json = await apiFetch(`/api/v1/teams/${teamID}`, {
-        method: 'PUT',
-        body: JSON.stringify({ members: editMembers.value }),
-    });
-    msg.value = json.code === 0 ? '已发布 Team 新版本' : json.message || '发布失败';
-    if (json.code === 0) {
-        openID.value = '';
-        await toggle(teamID);
-    }
-}
-
 function requestArchive(teamID: string) {
     archiveTargetID.value = teamID;
 }
@@ -166,16 +108,13 @@ async function confirmArchive() {
     msg.value = '';
     const json = await apiFetch(`/api/v1/teams/${teamID}/archive`, { method: 'POST' });
     msg.value = json.code === 0 ? '已归档' : json.message || '归档失败';
-    if (json.code === 0) {
-        openID.value = '';
-        await load();
-    }
+    if (json.code === 0) await load();
 }
 </script>
 
 <template>
     <AppShell v-bind="props" title="编排 · Teams" @ready="load" @context-changed="load">
-        <p class="mb-4 text-xs text-zinc-500">勾选多个 Agent 并指定职责；删除即归档。</p>
+        <p class="mb-4 text-xs text-zinc-500">勾选多个 Agent 并指定职责；删除即归档。发版进入独立页。</p>
         <p v-if="msg" class="mb-3 text-xs text-emerald-700">{{ msg }}</p>
         <p v-if="agents.length === 0" class="mb-3 text-xs text-amber-700">
             暂无 Agent，请先到
@@ -200,25 +139,8 @@ async function confirmArchive() {
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <span class="font-medium">{{ tm.name }}</span>
                     <div class="flex gap-2">
-                        <button type="button" class="underline" @click="toggle(tm.id)">职责与版本</button>
+                        <button type="button" class="underline" @click="router.visit(`/orchestration/teams/${tm.id}`)">发版</button>
                         <button type="button" class="text-zinc-500 underline" @click="requestArchive(tm.id)">归档</button>
-                    </div>
-                </div>
-                <div v-if="openID === tm.id" class="mt-3 space-y-2 border-t border-zinc-100 pt-3 font-mono text-[11px]">
-                    <p v-for="ver in versions" :key="ver.id">
-                        v{{ ver.version_number }}
-                        <span v-for="line in memberLines(ver.members_json)" :key="line" class="block">{{ line }}</span>
-                    </p>
-                    <div v-for="(m, idx) in editMembers" :key="idx" class="flex flex-wrap gap-2 font-sans">
-                        <select v-model="m.agent_id" class="min-w-40 flex-1 rounded border border-zinc-300 px-2 py-1">
-                            <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>
-                        </select>
-                        <input v-model="m.responsibility" class="w-36 rounded border border-zinc-300 px-2 py-1" />
-                        <button type="button" class="underline" @click="removeMember('edit', idx)">移除</button>
-                    </div>
-                    <div class="flex gap-2 font-sans">
-                        <button type="button" class="rounded border border-zinc-300 px-2 py-1" @click="addMember('edit')">加成员</button>
-                        <button type="button" class="rounded bg-zinc-900 px-2.5 py-1 text-white" @click="publish(tm.id)">发布新版本</button>
                     </div>
                 </div>
             </li>
@@ -254,11 +176,11 @@ async function confirmArchive() {
                         <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>
                     </select>
                     <input v-model="m.responsibility" placeholder="职责" class="w-36 rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
-                    <button type="button" class="text-xs text-zinc-500 underline" @click="removeMember('create', idx)">移除</button>
+                    <button type="button" class="text-xs text-zinc-500 underline" @click="removeMember(idx)">移除</button>
                 </div>
                 <p v-if="createError" class="text-xs text-red-600">{{ createError }}</p>
                 <div class="flex gap-2">
-                    <button type="button" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" @click="addMember('create')">加成员</button>
+                    <button type="button" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" @click="addMember">加成员</button>
                     <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">创建</button>
                 </div>
             </form>

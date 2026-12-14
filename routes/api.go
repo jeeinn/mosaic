@@ -120,6 +120,9 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Post("/model-providers", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewAgentHandlers(services.From(r).Agent).CreateModelProvider(r)
 			})
+			scoped.Get("/model-providers/{provider}/models", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewAgentHandlers(services.From(r).Agent).ListProviderModels(r)
+			})
 			scoped.Get("/tools", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewAgentHandlers(services.From(r).Agent).ListTools(r)
 			})

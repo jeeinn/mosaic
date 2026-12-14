@@ -27,9 +27,41 @@ func (GitReadOnly) ReadOnlyListing(ctx context.Context, goal string) (string, er
 
 var _ domrt.VCSProvider = GitReadOnly{}
 
-// CloneDir returns the durable per-run read-only clone path used by develop + sandbox.test.run.
+// CloneDir returns the durable per-run read-only clone root used by develop + sandbox.test.run.
+// Individual repos live under RepoCloneDir; PrimaryCloneDir resolves the primary workdir.
 func CloneDir(workspaceID, projectID, missionRunID string) string {
 	return filepath.Join("storage", "clones", workspaceID, projectID, missionRunID)
+}
+
+// RepoCloneDir is the per-repo subdirectory under a run clone root.
+func RepoCloneDir(workspaceID, projectID, missionRunID, repoID string) string {
+	return filepath.Join(CloneDir(workspaceID, projectID, missionRunID), repoID)
+}
+
+const primaryMarker = ".primary"
+
+// WritePrimaryMarker records which repo id is the sandbox/test cwd for this run.
+func WritePrimaryMarker(runCloneRoot, repoID string) error {
+	runCloneRoot = filepath.Clean(runCloneRoot)
+	if err := os.MkdirAll(runCloneRoot, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(runCloneRoot, primaryMarker), []byte(strings.TrimSpace(repoID)), 0o644)
+}
+
+// PrimaryCloneDir returns the primary repo clone path (sandbox.test.run cwd).
+// Falls back to the run root when no marker is present (non-development runs).
+func PrimaryCloneDir(workspaceID, projectID, missionRunID string) string {
+	root := CloneDir(workspaceID, projectID, missionRunID)
+	b, err := os.ReadFile(filepath.Join(root, primaryMarker))
+	if err != nil {
+		return root
+	}
+	id := strings.TrimSpace(string(b))
+	if id == "" {
+		return root
+	}
+	return filepath.Join(root, id)
 }
 
 // ReadOnlyListing clones into a temp directory, lists files, then deletes the clone.
@@ -50,7 +82,12 @@ func EnsureClone(ctx context.Context, goal, dest, readToken string) (string, err
 	if err != nil {
 		return "", err
 	}
-	repo, err = ValidatePublicRepoURL(repo)
+	return EnsureCloneURL(ctx, repo, dest, readToken)
+}
+
+// EnsureCloneURL clones a credential-free repository URL into dest and returns a bounded listing.
+func EnsureCloneURL(ctx context.Context, repoURL, dest, readToken string) (string, error) {
+	repo, err := ValidatePublicRepoURL(repoURL)
 	if err != nil {
 		return "", err
 	}

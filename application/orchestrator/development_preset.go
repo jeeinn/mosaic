@@ -89,6 +89,17 @@ func (s *Service) StartDefaultDevelopmentTeamMission(ctx context.Context, tc ten
 		return SubmitTeamMissionResult{}, fmt.Errorf("%w: project has no registered repositories; add one under orchestration/repos", shared.ErrInvalidArgument)
 	}
 	in.ProjectID = projectID
-	in.Topic = task + "\nrepo: " + repos[0].CloneURL
+	// Goal keeps a primary repo hint for humans/logs; clone truth is project_repos (id ASC).
+	var b strings.Builder
+	b.WriteString(task)
+	b.WriteString("\nrepo: ")
+	b.WriteString(repos[0].CloneURL)
+	if len(repos) > 1 {
+		fmt.Fprintf(&b, "\nrepos_count: %d", len(repos))
+		for i, r := range repos {
+			fmt.Fprintf(&b, "\nrepo_%d: %s", i+1, r.CloneURL)
+		}
+	}
+	in.Topic = b.String()
 	return s.startScenePresetMission(ctx, tc, in, developmentPreset(), "development topic is required")
 }

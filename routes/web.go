@@ -34,11 +34,20 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/orchestration/agents", func(r *web.Request) *web.Response {
 		return inertiaadapter.NewSystemHandlers(services.From(r).System).OrchestrationAgents(r)
 	})
+	route.Get("/orchestration/agents/{agent}", func(r *web.Request) *web.Response {
+		return inertiaadapter.NewSystemHandlers(services.From(r).System).OrchestrationAgentEdit(r)
+	})
 	route.Get("/orchestration/teams", func(r *web.Request) *web.Response {
 		return inertiaadapter.NewSystemHandlers(services.From(r).System).OrchestrationTeams(r)
 	})
+	route.Get("/orchestration/teams/{team}", func(r *web.Request) *web.Response {
+		return inertiaadapter.NewSystemHandlers(services.From(r).System).OrchestrationTeamEdit(r)
+	})
 	route.Get("/orchestration/workflows/new", func(r *web.Request) *web.Response {
 		return inertiaadapter.NewSystemHandlers(services.From(r).System).OrchestrationWorkflowNew(r)
+	})
+	route.Get("/orchestration/workflows/{workflow}", func(r *web.Request) *web.Response {
+		return inertiaadapter.NewSystemHandlers(services.From(r).System).OrchestrationWorkflowEdit(r)
 	})
 	route.Get("/orchestration/workflows", func(r *web.Request) *web.Response {
 		return inertiaadapter.NewSystemHandlers(services.From(r).System).OrchestrationWorkflows(r)

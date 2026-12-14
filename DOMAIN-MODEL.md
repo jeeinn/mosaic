@@ -119,6 +119,7 @@ Organization (org_)
 ### 4.1a 编排配置与发起路径
 
 - **`project_repos`**：归属 Project；经 `GET/POST/DELETE /api/v1/project-repos` 管理。可选 `secret_id`（组织内 `secrets`，仅用于只读 clone）；快照/Event 至多记录 `secret_id`，禁止密文。不做 Agent↔Repo ACL。
+- **多仓执行语义（Development）**：列表按 `id ASC` 稳定排序。执行时按序克隆**全部**已登记仓到 `storage/clones/{workspace}/{project}/{run}/{repo_id}/`；**第一项 = primary**（`sandbox.test.run` 默认 cwd）；每仓各自解析 `secret_id`；任一仓克隆失败则该 WorkItem 失败。克隆以 DB 列表为准，不依赖 goal 内单行 `repo:` 作为唯一真相。不做并行分仓、跨仓统一 diff、Agent↔Repo ACL。
 - **归档**：Agent / Team / WorkflowTemplate 的产品「删除」= `status=archived`；列表与向导下拉仅显 `active`；版本表仍 Append-Only（禁止物理删 version 行）。
 - **结构化发起**：`POST /api/v1/team-missions` 以 `project_id` + `workflow_template_id` + `goal` 为主；`team_id` 可空，服务端优先 `project_teams` 再回退任意 `active` Team。Development preset 入参为 `project_id`（+ topic），拒绝裸 `repo_url` 成功路径；`<1` 仓则明确错误。
 - **StageSpec**：可选 `agent_id` / `responsibility`；Planner 优先显式 `agent_id`，否则回退职责匹配。

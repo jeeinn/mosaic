@@ -122,6 +122,33 @@ func (h *SystemHandlers) OrchestrationWorkflowNew(r *web.Request) *web.Response 
 	return h.renderAppPage(r, "Orchestration/WorkflowNew")
 }
 
+func (h *SystemHandlers) OrchestrationAgentEdit(r *web.Request) *web.Response {
+	if res := h.requireUser(r); res != nil {
+		return res
+	}
+	props := h.pageProps(r)
+	props["agent_id"] = r.PathValue("agent")
+	return inertia.Render("Orchestration/AgentEdit", props)
+}
+
+func (h *SystemHandlers) OrchestrationTeamEdit(r *web.Request) *web.Response {
+	if res := h.requireUser(r); res != nil {
+		return res
+	}
+	props := h.pageProps(r)
+	props["team_id"] = r.PathValue("team")
+	return inertia.Render("Orchestration/TeamEdit", props)
+}
+
+func (h *SystemHandlers) OrchestrationWorkflowEdit(r *web.Request) *web.Response {
+	if res := h.requireUser(r); res != nil {
+		return res
+	}
+	props := h.pageProps(r)
+	props["workflow_id"] = r.PathValue("workflow")
+	return inertia.Render("Orchestration/WorkflowEdit", props)
+}
+
 func (h *SystemHandlers) OrchestrationRepos(r *web.Request) *web.Response {
 	if res := h.requireUser(r); res != nil {
 		return res

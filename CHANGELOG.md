@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **V1.4 Stage C**: Multi-repo Development clones (`.../{run}/{repo_id}/`, primary = first by id); `GET /api/v1/model-providers/{id}/models`; Agent/Team/Workflow publish on dedicated pages; Workspace list + create modals.
+- **V1.4 Stage B (planned)**: Controlled git write-back after red-line 10 / PRD §10.1. Target SemVer `v0.4.0` for Stage C closeout.
+- **Private HTTPS read-only clone**: `project_repos.secret_id` binds org Secret for ephemeral authenticated clone; push/PR still forbidden.
+- **Telemetry rename**: `mission_intent` replaces `scene_card_click`; `mission_submit.entry_source` is `quick_ask` \| `wizard` \| `preset`.
 - **V1.3 UI surfaces**: Settings「Webhook / MCP」子页（Webhook Secret/端点 CRUD）；Run 详情失败 WorkItem「受控重试」；MCP ToolProvider 只读接入说明。
 
 ## [0.3.0] - 2026-12-13

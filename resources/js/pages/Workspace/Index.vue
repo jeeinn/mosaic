@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import AppShell from '@/layouts/AppShell.vue';
+import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
 import { apiFetch } from '@/lib/api';
 import type { AppPageProps, ProjectDocument, ProjectSummary, WorkspaceSummary } from '@/lib/types';
 
@@ -15,6 +16,10 @@ const workspaceForm = ref({ name: '' });
 const projectForm = ref({ workspace_id: '', name: '', kind: 'general', description: '' });
 const workspaceMsg = ref('');
 const projectMsg = ref('');
+const workspaceError = ref('');
+const projectError = ref('');
+const showCreateWorkspace = ref(false);
+const showCreateProject = ref(false);
 
 const documentProjectID = ref('');
 const documents = ref<ProjectDocument[]>([]);
@@ -38,24 +43,49 @@ async function load() {
     }
 }
 
+function openCreateWorkspace() {
+    workspaceForm.value.name = '';
+    workspaceError.value = '';
+    showCreateWorkspace.value = true;
+}
+
+function openCreateProject() {
+    projectForm.value = {
+        workspace_id: workspaces.value[0]?.id || '',
+        name: '',
+        kind: 'general',
+        description: '',
+    };
+    projectError.value = '';
+    showCreateProject.value = true;
+}
+
 async function createWorkspace() {
+    workspaceError.value = '';
     workspaceMsg.value = '';
-    if (!workspaceForm.value.name.trim()) return;
+    if (!workspaceForm.value.name.trim()) {
+        workspaceError.value = '请填写工作区名称';
+        return;
+    }
     const json = await apiFetch('/api/v1/workspaces', {
         method: 'POST',
         body: JSON.stringify({ name: workspaceForm.value.name.trim() }),
     });
-    workspaceMsg.value = json.code === 0 ? '工作区已创建' : json.message || '创建失败';
     if (json.code === 0) {
+        showCreateWorkspace.value = false;
         workspaceForm.value.name = '';
+        workspaceMsg.value = '工作区已创建';
         await load();
+        return;
     }
+    workspaceError.value = json.message || '创建失败';
 }
 
 async function createProject() {
+    projectError.value = '';
     projectMsg.value = '';
     if (!projectForm.value.workspace_id || !projectForm.value.name.trim()) {
-        projectMsg.value = '请选择工作区并填写项目名称';
+        projectError.value = '请选择工作区并填写项目名称';
         return;
     }
     const json = await apiFetch('/api/v1/projects', {
@@ -67,12 +97,13 @@ async function createProject() {
             description: projectForm.value.description,
         }),
     });
-    projectMsg.value = json.code === 0 ? '项目已创建' : json.message || '创建失败';
     if (json.code === 0) {
-        projectForm.value.name = '';
-        projectForm.value.description = '';
+        showCreateProject.value = false;
+        projectMsg.value = '项目已创建';
         await load();
+        return;
     }
+    projectError.value = json.message || '创建失败';
 }
 
 async function loadDocuments() {
@@ -130,50 +161,39 @@ async function saveDocument() {
         </nav>
 
         <div v-if="panel === 'resources'" class="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <section class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
-                <h2 class="text-sm font-medium">新建工作区</h2>
-                <form class="mt-3 flex gap-2" @submit.prevent="createWorkspace">
-                    <input
-                        v-model="workspaceForm.name"
-                        placeholder="工作区名称"
-                        class="flex-1 rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
-                    />
-                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">创建</button>
-                </form>
-                <p v-if="workspaceMsg" class="mt-2 text-xs text-emerald-700">{{ workspaceMsg }}</p>
-                <ul class="mt-3 space-y-1 text-xs">
-                    <li v-for="ws in workspaces" :key="ws.id" class="rounded bg-zinc-50 px-3 py-1.5">{{ ws.name }}</li>
+            <section>
+                <div class="mb-3 flex items-center justify-between gap-2">
+                    <h2 class="text-sm font-medium text-zinc-800">工作区</h2>
+                    <button type="button" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white" @click="openCreateWorkspace">添加</button>
+                </div>
+                <p v-if="workspaceMsg" class="mb-2 text-xs text-emerald-700">{{ workspaceMsg }}</p>
+                <ul class="space-y-2">
+                    <li v-for="ws in workspaces" :key="ws.id" class="rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs">
+                        {{ ws.name }}
+                    </li>
                 </ul>
+                <p v-if="workspaces.length === 0" class="text-xs text-zinc-500">暂无工作区。点击「添加」创建。</p>
             </section>
-            <section class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
-                <h2 class="text-sm font-medium">新建项目</h2>
-                <form class="mt-3 space-y-2" @submit.prevent="createProject">
-                    <select v-model="projectForm.workspace_id" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
-                        <option value="" disabled>选择工作区</option>
-                        <option v-for="ws in workspaces" :key="ws.id" :value="ws.id">{{ ws.name }}</option>
-                    </select>
-                    <div class="flex gap-2">
-                        <input
-                            v-model="projectForm.name"
-                            placeholder="项目名称"
-                            class="flex-1 rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
-                        />
-                        <select v-model="projectForm.kind" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
-                            <option value="general">general</option>
-                            <option value="research">research</option>
-                            <option value="content">content</option>
-                            <option value="development">development</option>
-                        </select>
-                    </div>
-                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">创建项目</button>
-                </form>
-                <p v-if="projectMsg" class="mt-2 text-xs text-emerald-700">{{ projectMsg }}</p>
-                <ul class="mt-3 space-y-1 text-xs">
-                    <li v-for="p in projects" :key="p.id" class="flex justify-between rounded bg-zinc-50 px-3 py-1.5">
+            <section>
+                <div class="mb-3 flex items-center justify-between gap-2">
+                    <h2 class="text-sm font-medium text-zinc-800">项目</h2>
+                    <button
+                        type="button"
+                        class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
+                        :disabled="!workspaces.length"
+                        @click="openCreateProject"
+                    >
+                        添加
+                    </button>
+                </div>
+                <p v-if="projectMsg" class="mb-2 text-xs text-emerald-700">{{ projectMsg }}</p>
+                <ul class="space-y-2">
+                    <li v-for="p in projects" :key="p.id" class="flex justify-between rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs">
                         <span>{{ p.name }}</span>
                         <span class="font-mono text-zinc-500">{{ p.kind }}</span>
                     </li>
                 </ul>
+                <p v-if="projects.length === 0" class="text-xs text-zinc-500">暂无项目。点击「添加」创建。</p>
             </section>
         </div>
 
@@ -202,5 +222,48 @@ async function saveDocument() {
                 </button>
             </form>
         </section>
+
+        <ResourceCreateModal :open="showCreateWorkspace" title="添加工作区" @close="showCreateWorkspace = false">
+            <form class="space-y-2" @submit.prevent="createWorkspace">
+                <input
+                    v-model="workspaceForm.name"
+                    required
+                    placeholder="工作区名称"
+                    class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
+                />
+                <p v-if="workspaceError" class="text-xs text-red-600">{{ workspaceError }}</p>
+                <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">创建</button>
+            </form>
+        </ResourceCreateModal>
+
+        <ResourceCreateModal :open="showCreateProject" title="添加项目" subtitle="归属工作区并选择 kind" @close="showCreateProject = false">
+            <form class="space-y-2" @submit.prevent="createProject">
+                <select v-model="projectForm.workspace_id" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                    <option value="" disabled>选择工作区</option>
+                    <option v-for="ws in workspaces" :key="ws.id" :value="ws.id">{{ ws.name }}</option>
+                </select>
+                <div class="flex gap-2">
+                    <input
+                        v-model="projectForm.name"
+                        required
+                        placeholder="项目名称"
+                        class="flex-1 rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
+                    />
+                    <select v-model="projectForm.kind" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                        <option value="general">general</option>
+                        <option value="research">research</option>
+                        <option value="content">content</option>
+                        <option value="development">development</option>
+                    </select>
+                </div>
+                <input
+                    v-model="projectForm.description"
+                    placeholder="描述（可选）"
+                    class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
+                />
+                <p v-if="projectError" class="text-xs text-red-600">{{ projectError }}</p>
+                <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">创建项目</button>
+            </form>
+        </ResourceCreateModal>
     </AppShell>
 </template>

@@ -71,7 +71,7 @@ func (b builtinToolBuilder) BuildForRun(workspaceID, projectID, missionRunID, ex
 		tools.ProjectFileReadTool{WorkspaceID: workspaceID, ProjectID: projectID, Storage: b.storage},
 		tools.HTTPGetTool{},
 		tools.SandboxTestRunTool{
-			WorkDir: vcs.CloneDir(workspaceID, projectID, missionRunID),
+			WorkDir: vcs.PrimaryCloneDir(workspaceID, projectID, missionRunID),
 			Timeout: 20 * time.Second,
 		},
 		tools.IdempotentToolWrapper{
@@ -153,7 +153,7 @@ func New(env *config.Env, app *laravel.App) Services {
 	govSvc.WithWebhooks(webhookRepo)
 	idSvc := appid.NewService(tx, clock, hasher, userRepo, tenancyRepo, govSvc)
 	tenSvc := appten.NewService(tx, clock, tenancyRepo, userRepo, govSvc)
-	agtSvc := appagt.NewService(tx, clock, providerRepo, agentRepo, secretRepo, usageRepo, govSvc)
+	agtSvc := appagt.NewService(tx, clock, cipher, providerRepo, agentRepo, secretRepo, usageRepo, govSvc)
 	msnSvc := appmsn.NewService(
 		tx,
 		clock,

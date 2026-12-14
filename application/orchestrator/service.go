@@ -892,27 +892,21 @@ func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantCont
 	case "writing":
 		promptText = "[Content] " + msn.Goal + upstreamBuf.String()
 	case "develop":
-		dest := vcs.CloneDir(tc.WorkspaceID, msn.ProjectID, run.ID)
-		token, err := s.resolveRepoReadToken(ctx, tc, msn.ProjectID, msn.Goal)
+		listing, primaryDir, err := s.ensureProjectReposCloned(ctx, tc, msn.ProjectID, run.ID)
 		if err != nil {
 			return failRunningWI(err)
 		}
-		listing, err := vcs.EnsureClone(ctx, msn.Goal, dest, token)
-		if err != nil {
-			return failRunningWI(err)
-		}
-		promptText = "[Development] " + msn.Goal + upstreamBuf.String() + "\n\n### Read-only clone\n" + listing
+		promptText = "[Development] " + msn.Goal + upstreamBuf.String() +
+			"\n\n### Read-only clones\n" + listing +
+			"\n\n### Primary workdir (sandbox default)\n" + primaryDir
 	case "test":
-		dest := vcs.CloneDir(tc.WorkspaceID, msn.ProjectID, run.ID)
-		token, err := s.resolveRepoReadToken(ctx, tc, msn.ProjectID, msn.Goal)
+		listing, primaryDir, err := s.ensureProjectReposCloned(ctx, tc, msn.ProjectID, run.ID)
 		if err != nil {
-			return failRunningWI(err)
-		}
-		if _, err := vcs.EnsureClone(ctx, msn.Goal, dest, token); err != nil {
 			return failRunningWI(err)
 		}
 		promptText = "[Development Test] " + msn.Goal + upstreamBuf.String() +
-			"\n\n### Sandbox workdir\n" + dest +
+			"\n\n### Read-only clones\n" + listing +
+			"\n\n### Sandbox workdir (primary)\n" + primaryDir +
 			"\nUse tool sandbox.test.run with command=go and args=[\"test\",\"./...\"] (or npm test / pytest). Do not push."
 	}
 	_, inputRaw, _ := shared.PayloadHash(map[string]any{"work_item_id": wi.ID, "stage": wi.StageName, "prompt": promptText})
@@ -1166,27 +1160,49 @@ func (s *Service) validateCandidatePlan(ctx context.Context, tc tenancy.TenantCo
 	return domwf.ValidatePlan(plan, agentStages, allowedAgents, 32)
 }
 
-// resolveRepoReadToken loads an optional read-only Git token for the repo URL embedded in the goal.
-// Plaintext never enters snapshots; only SecretID is stored on project_repos.
-func (s *Service) resolveRepoReadToken(ctx context.Context, tc tenancy.TenantContext, projectID, goal string) (string, error) {
+// ensureProjectReposCloned clones every registered project_repo under the run root
+// (ORDER BY id ASC). First repo is primary; any clone failure fails the work item.
+func (s *Service) ensureProjectReposCloned(ctx context.Context, tc tenancy.TenantContext, projectID, missionRunID string) (listing string, primaryDir string, err error) {
 	if s.tenancy == nil || strings.TrimSpace(projectID) == "" {
-		return "", nil
-	}
-	repoURL, err := vcs.RepoURLFromGoal(goal)
-	if err != nil {
-		return "", nil
+		return "", "", fmt.Errorf("%w: project_id is required for development clone", shared.ErrInvalidArgument)
 	}
 	repos, err := s.tenancy.ListProjectRepos(ctx, tc, projectID)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	var secretID string
-	for _, r := range repos {
-		if r.CloneURL == repoURL {
-			secretID = strings.TrimSpace(r.SecretID)
-			break
+	if len(repos) == 0 {
+		return "", "", fmt.Errorf("%w: project has no registered repositories", shared.ErrInvalidArgument)
+	}
+	root := vcs.CloneDir(tc.WorkspaceID, projectID, missionRunID)
+	primary := repos[0]
+	if err := vcs.WritePrimaryMarker(root, primary.ID); err != nil {
+		return "", "", err
+	}
+	var b strings.Builder
+	for i, repo := range repos {
+		token, tokErr := s.resolveRepoReadTokenByURL(ctx, tc, repo)
+		if tokErr != nil {
+			return "", "", tokErr
 		}
+		dest := vcs.RepoCloneDir(tc.WorkspaceID, projectID, missionRunID, repo.ID)
+		files, cloneErr := vcs.EnsureCloneURL(ctx, repo.CloneURL, dest, token)
+		if cloneErr != nil {
+			return "", "", cloneErr
+		}
+		role := "secondary"
+		if i == 0 {
+			role = "primary"
+			primaryDir = dest
+		}
+		fmt.Fprintf(&b, "#### repo %s (%s)\nclone_url: %s\npath: %s\n%s\n\n", repo.ID, role, repo.CloneURL, dest, files)
 	}
+	return strings.TrimSpace(b.String()), primaryDir, nil
+}
+
+// resolveRepoReadTokenByURL loads an optional read-only Git token for one project_repo row.
+// Plaintext never enters snapshots; only SecretID is stored on project_repos.
+func (s *Service) resolveRepoReadTokenByURL(ctx context.Context, tc tenancy.TenantContext, repo tenancy.ProjectRepo) (string, error) {
+	secretID := strings.TrimSpace(repo.SecretID)
 	if secretID == "" {
 		return "", nil
 	}
