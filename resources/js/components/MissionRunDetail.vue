@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { apiFetch } from '@/lib/api';
+import MarkdownView from '@/components/MarkdownView.vue';
 import type { RunDetail } from '@/lib/types';
 
 const props = defineProps<{ runId: string }>();
+const emit = defineEmits<{ (e: 'status', status: string): void }>();
 
 const activeRun = ref<RunDetail | null>(null);
 const errorMsg = ref('');
@@ -15,10 +17,44 @@ const pushMsg = ref('');
 const previewArtifact = ref<{ artifact: { id: string; name: string }; content: string } | null>(null);
 let pollToken = 0;
 
+// Human-readable run states (audit U-8: no bare machine status in the UI).
+const statusLabel: Record<string, string> = {
+    queued: '排队中',
+    planning: '规划中',
+    running: '执行中',
+    waiting_approval: '等待审批',
+    paused: '已暂停',
+    completed: '已完成',
+    failed: '失败',
+    cancelled: '已取消',
+};
+const workItemLabel: Record<string, string> = {
+    pending: '待就绪',
+    ready: '待执行',
+    running: '执行中',
+    succeeded: '已完成',
+    failed: '失败',
+    blocked: '阻塞',
+    cancelled: '已取消',
+};
+
+// Snapshot agent ids arrive as a JSON array string; render them as a readable list (audit U-7).
+const agentVersionIDs = computed(() => {
+    const raw = activeRun.value?.snapshot?.agent_version_ids_json;
+    if (!raw) return activeRun.value?.mission_run.agent_version_id || '—';
+    try {
+        const ids = JSON.parse(raw);
+        return Array.isArray(ids) && ids.length ? ids.join(', ') : '—';
+    } catch {
+        return raw;
+    }
+});
+
 async function loadFullRun(runID: string) {
     const json = await apiFetch<RunDetail>(`/api/v1/mission-runs/${runID}`);
     if (json.code === 0 && json.data) {
         activeRun.value = json.data;
+        emit('status', json.data.mission_run.status);
     }
 }
 
@@ -48,6 +84,7 @@ async function pollRun(runID: string) {
                     executions: json.data.executions ?? activeRun.value.executions,
                     approvals: json.data.approvals ?? activeRun.value.approvals,
                 };
+                emit('status', json.data.mission_run.status);
             }
             if (json.data.is_terminal) {
                 await loadFullRun(runID);
@@ -163,7 +200,7 @@ defineExpose({ pollRun, loadFullRun });
                 >
                     {{
                         activeRun.integrity.verified
-                            ? `✓ SHA-256 通过 (${activeRun.integrity.checked_entries})`
+                            ? `✓ 完整性校验通过 · ${activeRun.integrity.checked_entries} 条证据`
                             : '✕ 完整性异常'
                     }}
                 </span>
@@ -173,9 +210,9 @@ defineExpose({ pollRun, loadFullRun });
                             ? 'bg-amber-100 text-amber-800'
                             : 'bg-zinc-100 text-zinc-700'
                     "
-                    class="rounded px-2 py-0.5 font-mono text-xs"
+                    class="rounded px-2 py-0.5 text-xs"
                 >
-                    {{ activeRun.mission_run.status }}
+                    {{ statusLabel[activeRun.mission_run.status] || activeRun.mission_run.status }}
                 </span>
                 <button
                     v-if="['queued', 'running', 'waiting_approval'].includes(activeRun.mission_run.status)"
@@ -186,7 +223,7 @@ defineExpose({ pollRun, loadFullRun });
                     取消执行
                 </button>
                 <button
-                    v-if="activeRun.mission_run.status === 'completed'"
+                    v-if="activeRun.mission_run.status === 'completed' && (activeRun.artifacts || []).some((a) => a.artifact_type === 'code_patch')"
                     type="button"
                     class="rounded border border-zinc-300 bg-white px-2 py-0.5 text-xs text-zinc-700 disabled:opacity-50"
                     :disabled="pushingBranch"
@@ -206,39 +243,6 @@ defineExpose({ pollRun, loadFullRun });
             {{ activeRun.mission_run.error_message }}
         </p>
 
-        <div
-            v-for="apr in (activeRun.approvals || []).filter((a) => a.status === 'pending')"
-            :key="apr.id"
-            class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4"
-        >
-            <p class="text-xs font-semibold text-amber-900">等待人工审批 · {{ apr.stage_name }}</p>
-            <p class="mt-1 text-xs text-amber-800">{{ apr.requested_reason }}</p>
-            <input
-                v-model="approvalNote"
-                type="text"
-                placeholder="审批备注（可选）"
-                class="mt-2.5 w-full rounded border border-amber-300 bg-white px-3 py-1.5 text-xs"
-            />
-            <div class="mt-3 flex flex-wrap gap-2">
-                <button
-                    type="button"
-                    :disabled="decidingApproval"
-                    class="rounded bg-emerald-700 px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50"
-                    @click="decideApproval(apr.id, 'approved')"
-                >
-                    批准
-                </button>
-                <button
-                    type="button"
-                    :disabled="decidingApproval"
-                    class="rounded border border-red-300 bg-white px-3.5 py-1.5 text-xs font-medium text-red-700 disabled:opacity-50"
-                    @click="decideApproval(apr.id, 'rejected')"
-                >
-                    驳回
-                </button>
-            </div>
-        </div>
-
         <div v-if="activeRun.work_items?.length" class="mt-4">
             <p class="text-xs font-medium text-zinc-600">协作阶段（{{ activeRun.work_items.length }} 步）</p>
             <div class="mt-2 flex flex-wrap gap-2">
@@ -248,9 +252,10 @@ defineExpose({ pollRun, loadFullRun });
                     class="inline-flex items-center gap-1.5 rounded border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px]"
                 >
                     <span class="font-medium">{{ wi.stage_name || wi.title }}</span>
-                    <span class="font-mono" :class="wi.status === 'failed' ? 'text-red-700' : 'text-emerald-700'">{{
-                        wi.status
-                    }}</span>
+                    <span
+                        class=""
+                        :class="wi.status === 'failed' ? 'text-red-700' : 'text-emerald-700'"
+                    >{{ workItemLabel[wi.status] || wi.status }}</span>
                     <button
                         v-if="wi.status === 'failed'"
                         type="button"
@@ -265,16 +270,24 @@ defineExpose({ pollRun, loadFullRun });
         </div>
 
         <div v-if="activeRun.executions.length > 0" class="mt-4 space-y-3">
-            <pre class="overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-zinc-50 p-4 text-xs leading-relaxed text-zinc-800">{{
-                activeRun.executions[activeRun.executions.length - 1].output_text ||
-                activeRun.executions[activeRun.executions.length - 1].error_message ||
-                '等待 Worker 调度...'
-            }}</pre>
-            <div class="flex flex-wrap gap-3 font-mono text-[11px] text-zinc-500">
-                <span>Workflow: {{ activeRun.snapshot?.workflow_version_id || activeRun.mission_run.workflow_version_id || '—' }}</span>
-                <span>Team: {{ activeRun.snapshot?.team_version_id || activeRun.mission_run.team_version_id || '—' }}</span>
-                <span>Agent: {{ activeRun.snapshot?.agent_version_ids_json || activeRun.mission_run.agent_version_id || '—' }}</span>
-            </div>
+            <MarkdownView
+                v-if="activeRun.executions[activeRun.executions.length - 1].output_text"
+                :source="activeRun.executions[activeRun.executions.length - 1].output_text || ''"
+                max-height="28rem"
+            />
+            <pre
+                v-else
+                class="overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-zinc-50 p-4 text-xs leading-relaxed text-zinc-800"
+            >{{ activeRun.executions[activeRun.executions.length - 1].error_message || '等待 Worker 调度...' }}</pre>
+            <details class="mt-2 text-[11px] text-zinc-500">
+                <summary class="cursor-pointer select-none text-zinc-500">技术详情（快照标识）</summary>
+                <div class="mt-1.5 flex flex-col gap-1 font-mono text-[11px] text-zinc-500">
+                    <span>WorkflowVersion: {{ activeRun.snapshot?.workflow_version_id || activeRun.mission_run.workflow_version_id || '—' }}</span>
+                    <span>TeamVersion: {{ activeRun.snapshot?.team_version_id || activeRun.mission_run.team_version_id || '—（单 Agent）' }}</span>
+                    <span>AgentVersions: {{ agentVersionIDs }}</span>
+                    <span v-if="activeRun.snapshot?.config_snapshot_hash">ConfigSnapshotHash: {{ activeRun.snapshot.config_snapshot_hash }}</span>
+                </div>
+            </details>
         </div>
 
         <div v-if="activeRun.artifacts?.length" class="mt-5 border-t border-zinc-100 pt-4">
@@ -315,9 +328,41 @@ defineExpose({ pollRun, loadFullRun });
                 <span class="text-xs font-semibold">{{ previewArtifact.artifact.name }}</span>
                 <button type="button" class="text-xs text-zinc-500 underline" @click="previewArtifact = null">关闭</button>
             </div>
-            <pre class="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed">{{
-                previewArtifact.content
-            }}</pre>
+            <MarkdownView :source="previewArtifact.content" max-height="24rem" />
+        </div>
+
+        <div
+            v-for="apr in (activeRun.approvals || []).filter((a) => a.status === 'pending')"
+            :key="apr.id"
+            class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4"
+        >
+            <p class="text-xs font-semibold text-amber-900">等待人工审批 · {{ apr.stage_name }}</p>
+            <p class="mt-1 text-xs text-amber-800">{{ apr.requested_reason }}</p>
+            <p class="mt-1 text-[11px] text-amber-700">请先核对上方阶段产出与交付成果，再决定批准或驳回。</p>
+            <input
+                v-model="approvalNote"
+                type="text"
+                placeholder="审批备注（可选）"
+                class="mt-2.5 w-full rounded border border-amber-300 bg-white px-3 py-1.5 text-xs"
+            />
+            <div class="mt-3 flex flex-wrap gap-2">
+                <button
+                    type="button"
+                    :disabled="decidingApproval"
+                    class="rounded bg-emerald-700 px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+                    @click="decideApproval(apr.id, 'approved')"
+                >
+                    批准
+                </button>
+                <button
+                    type="button"
+                    :disabled="decidingApproval"
+                    class="rounded border border-red-300 bg-white px-3.5 py-1.5 text-xs font-medium text-red-700 disabled:opacity-50"
+                    @click="decideApproval(apr.id, 'rejected')"
+                >
+                    驳回
+                </button>
+            </div>
         </div>
     </section>
     <p v-else class="text-xs text-zinc-400">加载任务详情…</p>

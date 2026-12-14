@@ -29,13 +29,13 @@ type WebhookEndpoint struct {
 
 // WebhookEndpointDTO is the whitelist response (no signing secret plaintext).
 type WebhookEndpointDTO struct {
-	ID             string        `json:"id"`
-	URL            string        `json:"url"`
-	SecretID       string        `json:"secret_id"`
-	Events         []string      `json:"events"`
-	Status         WebhookStatus `json:"status"`
-	CreatedAt      string        `json:"created_at"`
-	UpdatedAt      string        `json:"updated_at"`
+	ID        string        `json:"id"`
+	URL       string        `json:"url"`
+	SecretID  string        `json:"secret_id"`
+	Events    []string      `json:"events"`
+	Status    WebhookStatus `json:"status"`
+	CreatedAt string        `json:"created_at"`
+	UpdatedAt string        `json:"updated_at"`
 }
 
 type WebhookRepository interface {

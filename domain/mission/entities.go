@@ -10,19 +10,19 @@ import (
 // Mission represents a user goal.
 // RED LINE (DOMAIN-MODEL.md §4.1): NEVER add a Mode field. Express solo/Quick Ask via TeamID == nil.
 type Mission struct {
-	ID                  string        `json:"id"`
-	OrganizationID      string        `json:"organization_id"`
-	ProjectID           string        `json:"project_id"`
-	TeamID              *string       `json:"team_id,omitempty"`
-	DefaultAgentID      *string       `json:"default_agent_id,omitempty"`
-	WorkflowTemplateID  string        `json:"workflow_template_id,omitempty"`
-	Title               string        `json:"title"`
-	Goal                string        `json:"goal"`
-	Status              MissionStatus `json:"status"`
-	Version             int           `json:"version"`
-	CreatedByUserID     string        `json:"created_by_user_id"`
-	CreatedAt           time.Time     `json:"created_at"`
-	UpdatedAt           time.Time     `json:"updated_at"`
+	ID                 string        `json:"id"`
+	OrganizationID     string        `json:"organization_id"`
+	ProjectID          string        `json:"project_id"`
+	TeamID             *string       `json:"team_id,omitempty"`
+	DefaultAgentID     *string       `json:"default_agent_id,omitempty"`
+	WorkflowTemplateID string        `json:"workflow_template_id,omitempty"`
+	Title              string        `json:"title"`
+	Goal               string        `json:"goal"`
+	Status             MissionStatus `json:"status"`
+	Version            int           `json:"version"`
+	CreatedByUserID    string        `json:"created_by_user_id"`
+	CreatedAt          time.Time     `json:"created_at"`
+	UpdatedAt          time.Time     `json:"updated_at"`
 }
 
 type MissionRun struct {

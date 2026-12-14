@@ -16,10 +16,10 @@ import (
 )
 
 const (
-	HeaderOrganizationID     = "X-Organization-ID"
-	HeaderWorkspaceID        = "X-Workspace-ID"
-	HeaderIdempotencyKey     = "Idempotency-Key"
-	SessionActiveOrgKey      = "active_organization_id"
+	HeaderOrganizationID      = "X-Organization-ID"
+	HeaderWorkspaceID         = "X-Workspace-ID"
+	HeaderIdempotencyKey      = "Idempotency-Key"
+	SessionActiveOrgKey       = "active_organization_id"
 	SessionActiveWorkspaceKey = "active_workspace_id"
 )
 

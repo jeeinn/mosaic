@@ -222,13 +222,13 @@ func (s *Service) CreateAgent(ctx context.Context, tc tenancy.TenantContext, in 
 		return domagt.Agent{}, domagt.AgentVersion{}, err
 	}
 	verHash, _, err := shared.PayloadHash(map[string]any{
-		"agent_id":           agentID,
-		"version_number":     1,
-		"instructions":       instr,
-		"model_name":         model,
-		"model_provider_id":  providerID,
-		"capabilities":       caps,
-		"policies":           policies,
+		"agent_id":          agentID,
+		"version_number":    1,
+		"instructions":      instr,
+		"model_name":        model,
+		"model_provider_id": providerID,
+		"capabilities":      caps,
+		"policies":          policies,
 	})
 	if err != nil {
 		return domagt.Agent{}, domagt.AgentVersion{}, err

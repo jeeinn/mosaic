@@ -138,6 +138,7 @@ func (r TenancyRepository) InsertBootstrapBundle(
 	proj tenancy.Project,
 	agent tenancy.DefaultAgentSeed,
 	team tenancy.DefaultTeamSeed,
+	workflow tenancy.DefaultWorkflowSeed,
 	state tenancy.BootstrapState,
 ) (bool, error) {
 	// Re-check inside transaction so SQLite IMMEDIATE lock short-circuits cleanly without creating rows.
@@ -193,6 +194,18 @@ func (r TenancyRepository) InsertBootstrapBundle(
 			return err
 		}
 		if _, err := db.Exec(txCtx,
+			`INSERT INTO workflow_templates (id, organization_id, name, description, current_version_id, status, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
+			workflow.TemplateID, workflow.OrganizationID, workflow.Name, workflow.Description, workflow.VersionID, formatUTC(workflow.CreatedAt), formatUTC(workflow.CreatedAt)); err != nil {
+			return err
+		}
+		if _, err := db.Exec(txCtx,
+			`INSERT INTO workflow_versions (id, organization_id, workflow_template_id, version_number, stages_json, payload_hash, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			workflow.VersionID, workflow.OrganizationID, workflow.TemplateID, 1, workflow.StagesRaw, workflow.PayloadHash, formatUTC(workflow.CreatedAt)); err != nil {
+			return err
+		}
+		if _, err := db.Exec(txCtx,
 			`INSERT INTO user_bootstrap_states (user_id, default_organization_id, default_workspace_id, default_project_id, default_team_id, default_agent_id, bootstrapped_at)
 			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			state.UserID, state.DefaultOrganizationID, state.DefaultWorkspaceID, state.DefaultProjectID, state.DefaultTeamID, state.DefaultAgentID, formatUTC(state.BootstrappedAt)); err != nil {
@@ -214,6 +227,39 @@ func (r TenancyRepository) InsertBootstrapBundle(
 }
 
 var errBootstrapRollback = errors.New("bootstrap pk conflict rollback")
+
+// EnsureDefaultWorkflowTemplate backfills a default WorkflowTemplate for organizations that were
+// created before workflows entered auto-provision (audit U-1). Idempotent: no-op when any active
+// template already exists for the organization.
+func (r TenancyRepository) EnsureDefaultWorkflowTemplate(ctx context.Context, seed tenancy.DefaultWorkflowSeed) (bool, error) {
+	var created bool
+	err := db.Transaction(ctx, func(txCtx context.Context) error {
+		var count int64
+		if err := db.SelectOneInto(txCtx, &count,
+			`SELECT COUNT(*) FROM workflow_templates WHERE organization_id = ? AND status = 'active'`,
+			seed.OrganizationID); err != nil {
+			return err
+		}
+		if count > 0 {
+			return nil
+		}
+		if _, err := db.Exec(txCtx,
+			`INSERT INTO workflow_templates (id, organization_id, name, description, current_version_id, status, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
+			seed.TemplateID, seed.OrganizationID, seed.Name, seed.Description, seed.VersionID, formatUTC(seed.CreatedAt), formatUTC(seed.CreatedAt)); err != nil {
+			return err
+		}
+		if _, err := db.Exec(txCtx,
+			`INSERT INTO workflow_versions (id, organization_id, workflow_template_id, version_number, stages_json, payload_hash, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			seed.VersionID, seed.OrganizationID, seed.TemplateID, 1, seed.StagesRaw, seed.PayloadHash, formatUTC(seed.CreatedAt)); err != nil {
+			return err
+		}
+		created = true
+		return nil
+	})
+	return created, err
+}
 
 type orgRow struct {
 	ID              string    `db:"id"`

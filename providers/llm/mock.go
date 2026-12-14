@@ -145,16 +145,17 @@ func (m *MockProvider) Generate(ctx context.Context, req domrt.ModelRequest) (*d
 			}
 		}
 	} else {
-		b.WriteString("## Mosaic Quick Answer (Mock Provider)\n\n")
-		b.WriteString(fmt.Sprintf("**Goal**: %s\n\n", strings.TrimSpace(userPrompt)))
+		b.WriteString("## 示例回答（内置 Mock 模型）\n\n")
+		b.WriteString(fmt.Sprintf("**目标**：%s\n\n", strings.TrimSpace(userPrompt)))
 		if len(toolOutputs) > 0 {
-			b.WriteString("### Tool Evidence\n")
+			b.WriteString("### 工具证据\n")
 			for i, out := range toolOutputs {
-				b.WriteString(fmt.Sprintf("- Tool #%d: %s\n", i+1, out))
+				b.WriteString(fmt.Sprintf("- 工具 #%d：%s\n", i+1, out))
 			}
 			b.WriteString("\n")
 		}
-		b.WriteString("Configured with built-in Mock ModelProvider (configure an OpenAI or Anthropic provider in Settings to call live LLMs).")
+		b.WriteString("> 以上内容由内置 Mock 模型生成，仅用于验证流程，并非真实模型回答。\n")
+		b.WriteString("> 如需真实产出，请在「设置 → 模型与凭据」接入 OpenAI 兼容或 Anthropic 提供商。")
 	}
 
 	content := b.String()

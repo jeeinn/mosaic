@@ -55,9 +55,9 @@ type SubmitTeamMissionInput struct {
 	WorkflowTemplateID string
 	Goal               string
 	ModelProviderID    string
-	EntrySource        string // wizard | preset (default wizard)
-	SceneType          string // research|content|development|custom
-	ExecuteNow         bool   // false → ready mission only; true → create run + start workflow
+	EntrySource        string             // wizard | preset (default wizard)
+	SceneType          string             // research|content|development|custom
+	ExecuteNow         bool               // false → ready mission only; true → create run + start workflow
 	CandidatePlan      *domwf.MissionPlan // optional explicit/test plan still strictly validated by Orchestrator!
 }
 
@@ -861,9 +861,9 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 	}
 
 	var (
-		members     []domtm.MemberSpec
-		teamVerID   string
-		teamHash    string
+		members   []domtm.MemberSpec
+		teamVerID string
+		teamHash  string
 	)
 	if strings.TrimSpace(run.TeamVersionID) != "" {
 		teamVer, tvErr := s.teams.FindVersionByID(ctx, tc, run.TeamVersionID)

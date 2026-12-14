@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	appgov "mosaic/application/governance"
 	"mosaic/application/ports"
 	"mosaic/domain/shared"
 	"mosaic/domain/tenancy"
+	domwf "mosaic/domain/workflow"
 )
 
 type RegisterInput struct {
@@ -120,6 +122,17 @@ func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (t
 	if existing, ok, err := s.tenancy.FindBootstrapState(ctx, user.ID); err != nil {
 		return tenancy.BootstrapState{}, err
 	} else if ok {
+		// Users bootstrapped before workflows were provisioned get an idempotent backfill so the
+		// 「新建任务」wizard is never a dead end (audit U-1). Best-effort: a failure must not block login.
+		seed, seedErr := defaultWorkflowSeed(existing.DefaultOrganizationID, existing.DefaultAgentID, s.clock.NowUTC())
+		if seedErr != nil {
+			return tenancy.BootstrapState{}, seedErr
+		}
+		if _, backfillErr := s.tenancy.EnsureDefaultWorkflowTemplate(ctx, seed); backfillErr != nil {
+			_ = s.gov.AppendAuditLog(ctx, existing.DefaultOrganizationID, user.ID, "tenancy.workflow_backfill_failed", "organization", existing.DefaultOrganizationID, "failure", tenancy.RequestIDFromContext(ctx), map[string]any{
+				"error": backfillErr.Error(),
+			})
+		}
 		return existing, nil
 	}
 
@@ -224,10 +237,15 @@ func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (t
 		BootstrappedAt:        now,
 	}
 
+	workflowSeed, err := defaultWorkflowSeed(orgID, agentID, now)
+	if err != nil {
+		return tenancy.BootstrapState{}, err
+	}
+
 	var created bool
 	err = s.tx.WithinTx(ctx, func(txCtx context.Context) error {
 		var txErr error
-		created, txErr = s.tenancy.InsertBootstrapBundle(txCtx, org, member, ws, proj, agentSeed, teamSeed, state)
+		created, txErr = s.tenancy.InsertBootstrapBundle(txCtx, org, member, ws, proj, agentSeed, teamSeed, workflowSeed, state)
 		return txErr
 	})
 	if err != nil {
@@ -246,11 +264,38 @@ func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (t
 	}
 
 	_ = s.gov.AppendAuditLog(ctx, orgID, user.ID, "tenancy.auto_provisioned", "organization", orgID, "success", tenancy.RequestIDFromContext(ctx), map[string]any{
-		"workspace_id": wsID,
-		"project_id":   projID,
-		"team_id":      teamID,
-		"agent_id":     agentID,
+		"workspace_id":         wsID,
+		"project_id":           projID,
+		"team_id":              teamID,
+		"agent_id":             agentID,
+		"workflow_template_id": workflowSeed.TemplateID,
 	})
 
 	return state, nil
+}
+
+// defaultWorkflowSeed builds the zero-config Research flow provisioned with every new organization.
+// Stages are pinned to the default agent so Orchestrator can resolve a covering team without extra
+// configuration; the final stage is a Human Gate so the approval path is exercised on first use.
+func defaultWorkflowSeed(orgID, agentID string, now time.Time) (tenancy.DefaultWorkflowSeed, error) {
+	stages := []domwf.StageSpec{
+		{Name: "planning", Required: true, AgentID: agentID},
+		{Name: "research", Required: true, AgentID: agentID},
+		{Name: "report", Required: true, AgentID: agentID},
+		{Name: "human_approval", Required: true, RequiresApproval: true},
+	}
+	payloadHash, stagesJSON, err := shared.PayloadHash(stages)
+	if err != nil {
+		return tenancy.DefaultWorkflowSeed{}, err
+	}
+	return tenancy.DefaultWorkflowSeed{
+		TemplateID:     shared.NewID(shared.PrefixWorkflow),
+		VersionID:      shared.NewID(shared.PrefixWorkflowVer),
+		OrganizationID: orgID,
+		Name:           "Default Research Flow",
+		Description:    "Auto-provisioned zero-config flow: planning -> research -> report -> human approval.",
+		StagesRaw:      string(stagesJSON),
+		PayloadHash:    payloadHash,
+		CreatedAt:      now,
+	}, nil
 }

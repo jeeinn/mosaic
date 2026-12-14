@@ -90,13 +90,13 @@ type Project struct {
 // ProjectRepo is a repository linked to a project (DOMAIN-MODEL.md §4.1a).
 // V1.4-B prefers SSH CloneURL + DeployCredentialID; SecretID remains for legacy HTTPS read-only.
 type ProjectRepo struct {
-	ID                  string    `json:"id"`
-	OrganizationID      string    `json:"organization_id"`
-	ProjectID           string    `json:"project_id"`
-	CloneURL            string    `json:"clone_url"`
-	SecretID            string    `json:"secret_id,omitempty"`
-	DeployCredentialID  string    `json:"deploy_credential_id,omitempty"`
-	CreatedAt           time.Time `json:"created_at"`
+	ID                 string    `json:"id"`
+	OrganizationID     string    `json:"organization_id"`
+	ProjectID          string    `json:"project_id"`
+	CloneURL           string    `json:"clone_url"`
+	SecretID           string    `json:"secret_id,omitempty"`
+	DeployCredentialID string    `json:"deploy_credential_id,omitempty"`
+	CreatedAt          time.Time `json:"created_at"`
 }
 
 // DeployCredentialScope identifies where an SSH deploy key applies.
@@ -190,6 +190,20 @@ type DefaultTeamSeed struct {
 	CreatedAt      time.Time
 }
 
+// DefaultWorkflowSeed holds the auto-provisioned WorkflowTemplate + first WorkflowVersion.
+// Without it the 「新建任务」wizard has no selectable workflow and the first-run path dead-ends
+// (audit U-1: zero-config promise requires a runnable default flow).
+type DefaultWorkflowSeed struct {
+	TemplateID     string
+	VersionID      string
+	OrganizationID string
+	Name           string
+	Description    string
+	StagesRaw      string
+	PayloadHash    string
+	CreatedAt      time.Time
+}
+
 type UserRepository interface {
 	Create(ctx context.Context, user User) error
 	FindByEmail(ctx context.Context, email string) (User, error)
@@ -199,7 +213,11 @@ type UserRepository interface {
 type TenancyRepository interface {
 	// Bootstrap / Auto-Provision
 	FindBootstrapState(ctx context.Context, userID string) (BootstrapState, bool, error)
-	InsertBootstrapBundle(ctx context.Context, org Organization, member OrganizationMember, ws Workspace, proj Project, agent DefaultAgentSeed, team DefaultTeamSeed, state BootstrapState) (created bool, err error)
+	InsertBootstrapBundle(ctx context.Context, org Organization, member OrganizationMember, ws Workspace, proj Project, agent DefaultAgentSeed, team DefaultTeamSeed, workflow DefaultWorkflowSeed, state BootstrapState) (created bool, err error)
+
+	// EnsureDefaultWorkflowTemplate inserts the default WorkflowTemplate + Version when the org has
+	// none active yet (idempotent backfill for users bootstrapped before workflows were provisioned).
+	EnsureDefaultWorkflowTemplate(ctx context.Context, seed DefaultWorkflowSeed) (created bool, err error)
 
 	// Organizations & Membership
 	CreateOrganization(ctx context.Context, org Organization, ownerMember OrganizationMember) error

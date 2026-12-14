@@ -13,11 +13,23 @@ const submitting = ref(false);
 const errorMsg = ref('');
 const wizardOpen = ref(false);
 const recent = ref<MissionListItem[]>([]);
+const hasRealProvider = ref(true);
+const providerStateLoaded = ref(false);
 
 async function loadRecent() {
     if (!props.user) return;
     const json = await apiFetch<{ items: MissionListItem[] }>('/api/v1/missions?limit=5');
     if (json.code === 0 && json.data) recent.value = json.data.items;
+}
+
+// Audit U-2: never let Quick Ask silently fall back to the Mock model — say it out loud and link to Settings.
+async function loadProviderState() {
+    if (!props.user) return;
+    const json = await apiFetch<{ items: { provider_type: string }[] }>('/api/v1/model-providers');
+    if (json.code === 0 && json.data) {
+        hasRealProvider.value = json.data.items.some((p) => p.provider_type !== 'mock');
+    }
+    providerStateLoaded.value = true;
 }
 
 async function submitQuickAsk() {
@@ -42,7 +54,28 @@ async function submitQuickAsk() {
 </script>
 
 <template>
-    <AppShell v-bind="props" title="首页" @ready="loadRecent" @context-changed="loadRecent">
+    <AppShell v-bind="props" title="首页" @ready="loadRecent(); loadProviderState()" @context-changed="loadRecent(); loadProviderState()">
+        <section v-if="user && recent.length === 0" class="mb-4 rounded-xl border border-zinc-200 bg-white p-5">
+            <h3 class="text-sm font-medium text-zinc-900">三步产出第一份可验证成果</h3>
+            <ol class="mt-3 grid gap-3 text-xs text-zinc-600 sm:grid-cols-3">
+                <li class="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5">
+                    <span class="font-mono text-[11px] text-zinc-400">01</span>
+                    <p class="mt-1 font-medium text-zinc-800">描述目标</p>
+                    <p class="mt-1 leading-5">在上方 Quick Ask 说清要解决的问题，或点「新建任务」走向导。</p>
+                </li>
+                <li class="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5">
+                    <span class="font-mono text-[11px] text-zinc-400">02</span>
+                    <p class="mt-1 font-medium text-zinc-800">Agent 自动执行</p>
+                    <p class="mt-1 leading-5">默认 Agent 按流程执行；需要人工确认时会停在「等待审批」。</p>
+                </li>
+                <li class="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5">
+                    <span class="font-mono text-[11px] text-zinc-400">03</span>
+                    <p class="mt-1 font-medium text-zinc-800">下载并校验</p>
+                    <p class="mt-1 leading-5">在任务页预览 Markdown 成果、下载文件，并核对完整性校验状态。</p>
+                </li>
+            </ol>
+        </section>
+
         <section class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs sm:p-6">
             <div class="flex flex-wrap items-start justify-between gap-3">
                 <div>
@@ -59,6 +92,14 @@ async function submitQuickAsk() {
                 </button>
             </div>
 
+            <div
+                v-if="user && providerStateLoaded && !hasRealProvider"
+                class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+            >
+                <span>当前未接入真实模型，回答将由<strong>内置 Mock 模型</strong>生成，仅用于验证流程。</span>
+                <Link href="/settings" class="font-medium underline">去设置接入模型 →</Link>
+            </div>
+
             <form v-if="user" class="mt-4 space-y-3" @submit.prevent="submitQuickAsk">
                 <textarea
                     v-model="prompt"
@@ -68,7 +109,7 @@ async function submitQuickAsk() {
                 />
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <span v-if="errorMsg" class="text-xs text-red-600">{{ errorMsg }}</span>
-                    <span v-else class="font-mono text-xs text-zinc-400">Request: {{ system.request_id }}</span>
+                    <span v-else class="text-xs text-zinc-400">执行结果会写入任务与证据链，可在「任务」页查看。</span>
                     <button
                         type="submit"
                         :disabled="submitting || !prompt.trim()"

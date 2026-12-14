@@ -83,6 +83,33 @@ function runStatus(m: MissionListItem): string {
     return m.latest_run_status || m.status || '—';
 }
 
+// Audit U-11: one readable progress column instead of two machine-status columns.
+const statusLabel: Record<string, string> = {
+    draft: '草稿',
+    ready: '待执行',
+    queued: '排队中',
+    planning: '规划中',
+    running: '执行中',
+    waiting_approval: '等待审批',
+    paused: '已暂停',
+    completed: '已完成',
+    failed: '失败',
+    cancelled: '已取消',
+};
+
+function statusText(m: MissionListItem): string {
+    const raw = runStatus(m);
+    return statusLabel[raw] || raw;
+}
+
+function statusClass(m: MissionListItem): string {
+    const raw = runStatus(m);
+    if (raw === 'waiting_approval') return 'bg-amber-100 text-amber-800';
+    if (raw === 'failed' || raw === 'cancelled') return 'bg-red-50 text-red-700';
+    if (raw === 'completed') return 'bg-emerald-50 text-emerald-700';
+    return 'bg-zinc-100 text-zinc-600';
+}
+
 async function executeMission(m: MissionListItem) {
     if (!m.can_execute || executingID.value) return;
     executingID.value = m.id;
@@ -152,8 +179,7 @@ function openDetail(m: MissionListItem) {
                             <th class="px-3 py-2">标题</th>
                             <th class="px-3 py-2">项目</th>
                             <th class="px-3 py-2">工作流</th>
-                            <th class="px-3 py-2">任务状态</th>
-                            <th class="px-3 py-2">执行状态</th>
+                            <th class="px-3 py-2">进度</th>
                             <th class="px-3 py-2">更新时间</th>
                             <th class="px-3 py-2 text-right">操作</th>
                         </tr>
@@ -162,7 +188,13 @@ function openDetail(m: MissionListItem) {
                         <tr v-for="m in items" :key="m.id" class="hover:bg-zinc-50/80">
                             <td class="max-w-[220px] px-3 py-2">
                                 <p class="truncate font-medium text-zinc-900" :title="m.title">{{ m.title }}</p>
-                                <p class="mt-0.5 truncate text-[11px] text-zinc-500" :title="m.goal">{{ m.goal }}</p>
+                                <p
+                                    v-if="m.goal && m.goal !== m.title"
+                                    class="mt-0.5 truncate text-[11px] text-zinc-500"
+                                    :title="m.goal"
+                                >
+                                    {{ m.goal }}
+                                </p>
                             </td>
                             <td class="whitespace-nowrap px-3 py-2 text-zinc-700">
                                 {{ m.project_name || '—' }}
@@ -171,8 +203,9 @@ function openDetail(m: MissionListItem) {
                             <td class="max-w-[140px] truncate px-3 py-2 text-zinc-700" :title="m.workflow_name">
                                 {{ m.workflow_name || '—' }}
                             </td>
-                            <td class="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-zinc-600">{{ m.status }}</td>
-                            <td class="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-zinc-600">{{ runStatus(m) }}</td>
+                            <td class="whitespace-nowrap px-3 py-2">
+                                <span class="rounded px-2 py-0.5 text-[11px]" :class="statusClass(m)">{{ statusText(m) }}</span>
+                            </td>
                             <td class="whitespace-nowrap px-3 py-2 text-[11px] text-zinc-500">{{ formatTime(m.updated_at) }}</td>
                             <td class="whitespace-nowrap px-3 py-2 text-right">
                                 <button

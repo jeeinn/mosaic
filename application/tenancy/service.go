@@ -14,11 +14,11 @@ import (
 )
 
 type Service struct {
-	tx      ports.TxManager
-	clock   ports.Clock
-	repo    domten.TenancyRepository
-	users   domten.UserRepository
-	gov     *appgov.Service
+	tx    ports.TxManager
+	clock ports.Clock
+	repo  domten.TenancyRepository
+	users domten.UserRepository
+	gov   *appgov.Service
 }
 
 func NewService(tx ports.TxManager, clock ports.Clock, repo domten.TenancyRepository, users domten.UserRepository, gov *appgov.Service) *Service {

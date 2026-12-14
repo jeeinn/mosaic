@@ -265,10 +265,10 @@ func (s *Service) WithWebhooks(repo domgov.WebhookRepository) {
 }
 
 type CreateWebhookInput struct {
-	URL           string
-	SecretID      string
-	Events        []string
-	AllowPrivate  bool // test-only SSRF bypass
+	URL          string
+	SecretID     string
+	Events       []string
+	AllowPrivate bool // test-only SSRF bypass
 }
 
 func webhookDTO(ep domgov.WebhookEndpoint) (domgov.WebhookEndpointDTO, error) {
@@ -342,7 +342,7 @@ func (s *Service) CreateWebhookEndpoint(ctx context.Context, tc tenancy.TenantCo
 			return err
 		}
 		return s.AppendAuditLog(txCtx, tc.OrganizationID, tc.UserID, "webhook.created", "webhook_endpoint", ep.ID, "success", tc.RequestID, map[string]any{
-			"url":   ep.URL,
+			"url":    ep.URL,
 			"events": events,
 		})
 	})

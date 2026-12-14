@@ -62,7 +62,7 @@ func (s *Service) RequestApproval(ctx context.Context, tc tenancy.TenantContext,
 		WorkflowToken:   wfToken,
 		IsFinalGate:     isFinalGate,
 		Status:          dommsn.ApprovalPending,
-		RequestedReason: fmt.Sprintf("Human approval required at stage %q", stageName),
+		RequestedReason: fmt.Sprintf("工作流在阶段「%s」等待人工审批：确认无误后批准，否则驳回。", stageName),
 		SnapshotHash:    snap.ConfigSnapshotHash,
 		CreatedAt:       now,
 		UpdatedAt:       now,
@@ -114,14 +114,14 @@ func (s *Service) DecideApproval(ctx context.Context, tc tenancy.TenantContext, 
 	now := s.clock.NowUTC()
 	note := strings.TrimSpace(in.Note)
 	decisionPayload := map[string]any{
-		"approval_id":   apr.ID,
+		"approval_id":    apr.ID,
 		"mission_run_id": apr.MissionRunID,
-		"stage_name":    apr.StageName,
-		"decision":      string(dec),
-		"decided_by":    tc.UserID,
-		"decision_note": note,
-		"snapshot_hash": apr.SnapshotHash,
-		"decided_at":    now.Format("2006-01-02T15:04:05.000Z"),
+		"stage_name":     apr.StageName,
+		"decision":       string(dec),
+		"decided_by":     tc.UserID,
+		"decision_note":  note,
+		"snapshot_hash":  apr.SnapshotHash,
+		"decided_at":     now.Format("2006-01-02T15:04:05.000Z"),
 	}
 	payloadHash, decisionCanonical, err := shared.PayloadHash(decisionPayload)
 	if err != nil {

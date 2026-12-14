@@ -44,8 +44,8 @@ type IntegrityCheckRun struct {
 }
 
 type QuotaUsageSnapshot struct {
-	DailyModelCalls    int64
-	ActiveMissions     int64
+	DailyModelCalls     int64
+	ActiveMissions      int64
 	MissionRunCostMicro int64
 }
 

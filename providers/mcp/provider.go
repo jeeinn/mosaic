@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	defaultMCPTimeout      = 15 * time.Second
-	maxMCPResponseBytes    = 64 * 1024
+	defaultMCPTimeout   = 15 * time.Second
+	maxMCPResponseBytes = 64 * 1024
 )
 
 // Config configures a remote MCP JSON-RPC 2.0 HTTP server (V1.3-T1).

@@ -12,8 +12,22 @@ const runId = ref('');
 const mission = ref<MissionListItem | null>(null);
 const errorMsg = ref('');
 const executing = ref(false);
+const liveStatus = ref('');
 
 const title = computed(() => mission.value?.title || '任务详情');
+const headerStatus = computed(() => liveStatus.value || mission.value?.latest_run_status || mission.value?.status || '');
+const statusLabel: Record<string, string> = {
+    draft: '草稿',
+    ready: '待执行',
+    queued: '排队中',
+    planning: '规划中',
+    running: '执行中',
+    waiting_approval: '等待审批',
+    paused: '已暂停',
+    completed: '已完成',
+    failed: '失败',
+    cancelled: '已取消',
+}
 
 async function resolveRun() {
     errorMsg.value = '';
@@ -78,8 +92,9 @@ async function executeMission() {
             <p v-if="mission.workflow_name" class="mt-1">
                 <span class="text-zinc-500">工作流：</span>{{ mission.workflow_name }}
             </p>
-            <p class="mt-1 font-mono text-[11px] text-zinc-500">
-                状态：{{ mission.latest_run_status || mission.status }}
+            <p class="mt-1 text-xs text-zinc-600">
+                状态：<span class="font-medium">{{ statusLabel[headerStatus] || headerStatus }}</span>
+                <span class="ml-1 font-mono text-[11px] text-zinc-400">{{ headerStatus }}</span>
             </p>
             <button
                 v-if="mission.can_execute"
@@ -93,7 +108,7 @@ async function executeMission() {
         </div>
 
         <p v-if="errorMsg" class="text-xs text-red-600">{{ errorMsg }}</p>
-        <MissionRunDetail v-if="runId" :run-id="runId" />
+        <MissionRunDetail v-if="runId" :run-id="runId" @status="liveStatus = $event" />
         <p v-else-if="mission && !mission.can_execute" class="text-xs text-zinc-400">暂无执行记录</p>
     </AppShell>
 </template>
