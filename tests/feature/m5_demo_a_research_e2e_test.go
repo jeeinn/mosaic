@@ -121,9 +121,20 @@ func TestM5DemoAFull5AgentResearchTeamE2E(t *testing.T) {
 		t.Fatalf("Demo A downloaded report missing expected topic")
 	}
 
-	// 7. Rate-limited integrity sweep across organization passes 100%
-	chkRes := client.PostJSON("/api/v1/integrity-checks", map[string]any{"batch_size": 10, "sleep_ms": 1}).AssertStatus(http.StatusCreated)
-	if !strings.Contains(chkRes.Body, `"status":"completed"`) || !strings.Contains(chkRes.Body, `"verified_runs":1`) {
-		t.Fatalf("Demo A integrity inspection failed: %s", chkRes.Body)
+	// 7. Rate-limited integrity sweep: API only enqueues (202 + check_id), polling returns the result
+	chkRes := client.PostJSON("/api/v1/integrity-checks", map[string]any{"batch_size": 10, "sleep_ms": 1}).AssertStatus(http.StatusAccepted)
+	var enqueued struct {
+		CheckID string `json:"check_id"`
+		Status  string `json:"status"`
+	}
+	if err := json.Unmarshal(decodeEnv(t, chkRes.Body).Data, &enqueued); err != nil {
+		t.Fatalf("decode inspection enqueue: %v body=%s", err, chkRes.Body)
+	}
+	if enqueued.CheckID == "" || enqueued.Status != "queued" {
+		t.Fatalf("Demo A expected queued check_id, got %s", chkRes.Body)
+	}
+	pollRes := client.GetJSON("/api/v1/integrity-checks/" + enqueued.CheckID).AssertOK()
+	if !strings.Contains(pollRes.Body, `"status":"completed"`) || !strings.Contains(pollRes.Body, `"verified_runs":1`) {
+		t.Fatalf("Demo A integrity inspection failed: %s", pollRes.Body)
 	}
 }

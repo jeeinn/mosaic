@@ -242,7 +242,13 @@ export interface IntegrityCheckSummary {
     checked_runs: number;
     verified_runs: number;
     tampered_runs: number;
+    batch_size?: number;
+    sleep_ms?: number;
+    max_duration_ms?: number;
+    scan_cursor?: string;
     issues_json?: string;
+    started_at?: string;
+    finished_at?: string;
     created_at: string;
 }
 

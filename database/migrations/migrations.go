@@ -22,4 +22,5 @@ var All = []db.Migration{
 	{Name: "2026_12_14_000100_create_deploy_credentials", Run: createDeployCredentials},
 	{Name: "2026_12_14_000110_add_mission_workflow_template", Run: addMissionWorkflowTemplate},
 	{Name: "2026_12_14_000120_fix_sessions_user_id_text", Run: fixSessionsUserIDText},
+	{Name: "2026_12_14_000130_add_integrity_check_async_columns", Run: addIntegrityCheckAsyncColumns},
 }

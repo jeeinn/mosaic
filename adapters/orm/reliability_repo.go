@@ -399,21 +399,66 @@ type checkRunRow struct {
 	TamperedRuns   int64     `db:"tampered_runs"`
 	BatchSize      int64     `db:"batch_size"`
 	SleepMS        int64     `db:"sleep_ms"`
+	MaxDurationMS  int64     `db:"max_duration_ms"`
+	ScanCursor     string    `db:"scan_cursor"`
 	IssuesJSON     string    `db:"issues_json"`
 	StartedAt      time.Time `db:"started_at"`
 	FinishedAt     time.Time `db:"finished_at"`
 	CreatedAt      time.Time `db:"created_at"`
 }
 
+// SaveCheckRun upserts by id: the Worker persists progress after every batch, so the row is seen
+// as `running` with live counters while the sweep continues (ARCHITECTURE.md §7.2).
 func (IntegrityCheckRepository) SaveCheckRun(ctx context.Context, tc tenancy.TenantContext, r governance.IntegrityCheckRun) error {
 	if r.OrganizationID != tc.OrganizationID {
 		return shared.ErrCrossTenantAccess
 	}
 	_, err := db.Exec(ctx,
-		`INSERT INTO integrity_check_runs (id, organization_id, status, checked_runs, verified_runs, tampered_runs, batch_size, sleep_ms, issues_json, started_at, finished_at, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.ID, tc.OrganizationID, r.Status, r.CheckedRuns, r.VerifiedRuns, r.TamperedRuns, r.BatchSize, r.SleepMS, r.IssuesJSON, r.StartedAt.UTC(), r.FinishedAt.UTC(), r.CreatedAt.UTC())
+		`INSERT INTO integrity_check_runs (id, organization_id, status, checked_runs, verified_runs, tampered_runs, batch_size, sleep_ms, max_duration_ms, scan_cursor, issues_json, started_at, finished_at, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT (id) DO UPDATE SET
+			status = excluded.status,
+			checked_runs = excluded.checked_runs,
+			verified_runs = excluded.verified_runs,
+			tampered_runs = excluded.tampered_runs,
+			max_duration_ms = excluded.max_duration_ms,
+			scan_cursor = excluded.scan_cursor,
+			issues_json = excluded.issues_json,
+			finished_at = excluded.finished_at`,
+		r.ID, tc.OrganizationID, r.Status, r.CheckedRuns, r.VerifiedRuns, r.TamperedRuns, r.BatchSize, r.SleepMS, r.MaxDurationMS, r.ScanCursor, r.IssuesJSON, r.StartedAt.UTC(), r.FinishedAt.UTC(), r.CreatedAt.UTC())
 	return err
+}
+
+func (IntegrityCheckRepository) FindCheckRun(ctx context.Context, tc tenancy.TenantContext, id string) (governance.IntegrityCheckRun, error) {
+	rows, err := db.Select[checkRunRow](ctx,
+		`SELECT id, organization_id, status, checked_runs, verified_runs, tampered_runs, batch_size, sleep_ms, max_duration_ms, scan_cursor, issues_json, started_at, finished_at, created_at
+		 FROM integrity_check_runs WHERE organization_id = ? AND id = ?`, tc.OrganizationID, id)
+	if err != nil {
+		return governance.IntegrityCheckRun{}, err
+	}
+	if len(rows) == 0 {
+		return governance.IntegrityCheckRun{}, shared.ErrNotFound
+	}
+	return toCheckRun(rows[0]), nil
+}
+
+func toCheckRun(r checkRunRow) governance.IntegrityCheckRun {
+	return governance.IntegrityCheckRun{
+		ID:             r.ID,
+		OrganizationID: r.OrganizationID,
+		Status:         r.Status,
+		CheckedRuns:    int(r.CheckedRuns),
+		VerifiedRuns:   int(r.VerifiedRuns),
+		TamperedRuns:   int(r.TamperedRuns),
+		BatchSize:      int(r.BatchSize),
+		SleepMS:        int(r.SleepMS),
+		MaxDurationMS:  int(r.MaxDurationMS),
+		ScanCursor:     r.ScanCursor,
+		IssuesJSON:     r.IssuesJSON,
+		StartedAt:      r.StartedAt.UTC(),
+		FinishedAt:     r.FinishedAt.UTC(),
+		CreatedAt:      r.CreatedAt.UTC(),
+	}
 }
 
 func (IntegrityCheckRepository) ListCheckRuns(ctx context.Context, tc tenancy.TenantContext, limit int) ([]governance.IntegrityCheckRun, error) {
@@ -421,27 +466,14 @@ func (IntegrityCheckRepository) ListCheckRuns(ctx context.Context, tc tenancy.Te
 		limit = 20
 	}
 	rows, err := db.Select[checkRunRow](ctx,
-		`SELECT id, organization_id, status, checked_runs, verified_runs, tampered_runs, batch_size, sleep_ms, issues_json, started_at, finished_at, created_at
+		`SELECT id, organization_id, status, checked_runs, verified_runs, tampered_runs, batch_size, sleep_ms, max_duration_ms, scan_cursor, issues_json, started_at, finished_at, created_at
 		 FROM integrity_check_runs WHERE organization_id = ? ORDER BY id DESC LIMIT ?`, tc.OrganizationID, limit)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]governance.IntegrityCheckRun, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, governance.IntegrityCheckRun{
-			ID:             r.ID,
-			OrganizationID: r.OrganizationID,
-			Status:         r.Status,
-			CheckedRuns:    int(r.CheckedRuns),
-			VerifiedRuns:   int(r.VerifiedRuns),
-			TamperedRuns:   int(r.TamperedRuns),
-			BatchSize:      int(r.BatchSize),
-			SleepMS:        int(r.SleepMS),
-			IssuesJSON:     r.IssuesJSON,
-			StartedAt:      r.StartedAt.UTC(),
-			FinishedAt:     r.FinishedAt.UTC(),
-			CreatedAt:      r.CreatedAt.UTC(),
-		})
+		out = append(out, toCheckRun(r))
 	}
 	return out, nil
 }

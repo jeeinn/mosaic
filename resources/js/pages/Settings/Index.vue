@@ -50,6 +50,7 @@ const webhookMsg = ref('');
 
 const integrityRuns = ref<IntegrityCheckSummary[]>([]);
 const inspecting = ref(false);
+const inspectionMsg = ref('');
 
 /** LLM API keys only — ssh_deploy_key / webhook live elsewhere. */
 const modelSecrets = computed(() =>
@@ -216,17 +217,45 @@ async function deleteWebhook(id: string) {
     if (json.code === 0) await load();
 }
 
+// V1.5-S3: the API only enqueues (202 + check_id); poll until the sweep is terminal.
 async function triggerInspection() {
     inspecting.value = true;
+    inspectionMsg.value = '';
     try {
-        await apiFetch('/api/v1/integrity-checks', {
+        const created = await apiFetch<{ check_id: string; status: string }>('/api/v1/integrity-checks', {
             method: 'POST',
-            body: JSON.stringify({ batch_size: 25, sleep_ms: 50 }),
+            body: JSON.stringify({ batch_size: 25, sleep_ms: 200 }),
         });
+        if (created.code !== 0 || !created.data) {
+            inspectionMsg.value = created.message || '巡检提交失败';
+            return;
+        }
+        const checkId = created.data.check_id;
+        inspectionMsg.value = '巡检已投递，正在后台执行…';
+        for (let i = 0; i < 120; i++) {
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            const one = await apiFetch<IntegrityCheckSummary>(`/api/v1/integrity-checks/${checkId}`);
+            if (one.code !== 0 || !one.data) break;
+            const status = one.data.status;
+            inspectionMsg.value = `巡检 ${statusLabel(status)} · 已检查 ${one.data.checked_runs} 条`;
+            if (['completed', 'tampered', 'failed', 'aborted'].includes(status)) break;
+        }
         await load();
     } finally {
         inspecting.value = false;
     }
+}
+
+function statusLabel(status: string): string {
+    const map: Record<string, string> = {
+        queued: '排队中',
+        running: '执行中',
+        completed: '已完成',
+        tampered: '发现篡改',
+        failed: '失败',
+        aborted: '已超时中止',
+    };
+    return map[status] || status;
 }
 </script>
 
@@ -388,7 +417,8 @@ async function triggerInspection() {
             <div class="flex items-center justify-between gap-2">
                 <div>
                     <h2 class="text-sm font-semibold">完整性巡检</h2>
-                    <p class="mt-0.5 text-xs text-zinc-500">批处理重算证据链与 Artifact SHA-256。</p>
+                    <p class="mt-0.5 text-xs text-zinc-500">后台 Job 分批重算证据链与 Artifact SHA-256；触及时长上限自动中止并保留已检查结果。</p>
+                    <p v-if="inspectionMsg" class="mt-1 text-xs text-emerald-700">{{ inspectionMsg }}</p>
                 </div>
                 <button
                     type="button"
@@ -403,7 +433,7 @@ async function triggerInspection() {
                 <li v-for="chk in integrityRuns" :key="chk.id" class="rounded bg-zinc-50 px-3 py-2">
                     <div class="flex justify-between font-mono">
                         <span :class="chk.tampered_runs > 0 ? 'text-amber-700' : 'text-emerald-700'">
-                            {{ chk.status }} · {{ chk.checked_runs }}/{{ chk.verified_runs }}/{{ chk.tampered_runs }}
+                            {{ statusLabel(chk.status) }} · 检查 {{ chk.checked_runs }} / 通过 {{ chk.verified_runs }} / 篡改 {{ chk.tampered_runs }}
                         </span>
                         <span class="text-zinc-400">{{ chk.id }}</span>
                     </div>

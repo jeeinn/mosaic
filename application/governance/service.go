@@ -29,6 +29,8 @@ type Service struct {
 	inspector domgov.IntegrityCheckRepository
 	webhooks  domgov.WebhookRepository
 	webhookIO domgov.WebhookSender
+	jobs      ports.JobDispatcher
+	inspJob   ports.IntegrityInspectionJobFactory
 }
 
 func NewService(
@@ -421,3 +423,10 @@ func (s *Service) DecryptSecretPlain(ctx context.Context, tc tenancy.TenantConte
 
 // WithWebhookSender injects the outbound webhook Port (ARCHITECTURE.md §3.4).
 func (s *Service) WithWebhookSender(sender domgov.WebhookSender) { s.webhookIO = sender }
+
+// WithInspectionJobQueue injects the queue Port used to run integrity sweeps in the background
+// (ARCHITECTURE.md §7.2, V1.5-S3).
+func (s *Service) WithInspectionJobQueue(dispatcher ports.JobDispatcher, factory ports.IntegrityInspectionJobFactory) {
+	s.jobs = dispatcher
+	s.inspJob = factory
+}

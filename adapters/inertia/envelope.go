@@ -68,6 +68,17 @@ func Created(r *web.Request, data any) *web.Response {
 	})
 }
 
+// Accepted acknowledges a request that only enqueues background work (red line 9:
+// request does validation/enqueue only — ARCHITECTURE.md §7.2, V1.5-S3).
+func Accepted(r *web.Request, data any) *web.Response {
+	return jsonWithStatus(http.StatusAccepted, Envelope{
+		Code:      CodeOK,
+		Message:   "accepted",
+		Data:      data,
+		RequestID: tenancy.RequestIDFromContext(r),
+	})
+}
+
 func Fail(r *web.Request, httpStatus int, code int, message string, details any) *web.Response {
 	return jsonWithStatus(httpStatus, Envelope{
 		Code:      code,

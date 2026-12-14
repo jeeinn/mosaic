@@ -736,21 +736,44 @@ func (h *GovernanceHandlers) UpdateQuota(r *web.Request) *web.Response {
 }
 
 type runIntegrityReq struct {
-	BatchSize int `json:"batch_size"`
-	SleepMS   int `json:"sleep_ms"`
+	BatchSize     int `json:"batch_size"`
+	SleepMS       int `json:"sleep_ms"`
+	MaxDurationMS int `json:"max_duration_ms"`
 }
 
-func (h *GovernanceHandlers) RunIntegrityInspection(r *web.Request, verify appgov.RunVerifier) *web.Response {
+// RunIntegrityInspection only enqueues the sweep and returns 202 with the check id; the Worker
+// performs the scan (ARCHITECTURE.md §7.2, V1.5-S3 — red line 9).
+func (h *GovernanceHandlers) RunIntegrityInspection(r *web.Request) *web.Response {
 	tc, err := tenancy.FromContext(r)
 	if err != nil {
 		return MapDomainError(r, err)
 	}
 	req, _ := r.JSON[runIntegrityReq]()
-	res, err := h.gov.RunIntegrityInspection(r, tc, req.BatchSize, req.SleepMS, verify)
+	res, err := h.gov.StartIntegrityInspection(r, tc, appgov.StartInspectionInput{
+		BatchSize:     req.BatchSize,
+		SleepMS:       req.SleepMS,
+		MaxDurationMS: req.MaxDurationMS,
+	})
 	if err != nil {
 		return MapDomainError(r, err)
 	}
-	return Created(r, res)
+	return Accepted(r, map[string]any{
+		"check_id": res.ID,
+		"status":   res.Status,
+	})
+}
+
+// GetIntegrityCheck serves polling for one sweep's status and progress.
+func (h *GovernanceHandlers) GetIntegrityCheck(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	res, err := h.gov.GetIntegrityCheck(r, tc, r.PathValue("id"))
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, res)
 }
 
 func (h *GovernanceHandlers) ListIntegrityChecks(r *web.Request) *web.Response {

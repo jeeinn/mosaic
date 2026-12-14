@@ -276,11 +276,13 @@ func API(route *routing.Router, cfg *config.Config) {
 				return inertiaadapter.NewGovernanceHandlers(services.From(r).Governance).UpdateQuota(r)
 			})
 			scoped.Post("/integrity-checks", func(r *web.Request) *web.Response {
-				svcs := services.From(r)
-				return inertiaadapter.NewGovernanceHandlers(svcs.Governance).RunIntegrityInspection(r, svcs.Mission.VerifyRunIntegrity)
+				return inertiaadapter.NewGovernanceHandlers(services.From(r).Governance).RunIntegrityInspection(r)
 			})
 			scoped.Get("/integrity-checks", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewGovernanceHandlers(services.From(r).Governance).ListIntegrityChecks(r)
+			})
+			scoped.Get("/integrity-checks/{id}", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewGovernanceHandlers(services.From(r).Governance).GetIntegrityCheck(r)
 			})
 		})
 	})

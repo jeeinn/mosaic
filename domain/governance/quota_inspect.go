@@ -27,16 +27,45 @@ func DefaultQuota(orgID string, now time.Time) Quota {
 	}
 }
 
-// IntegrityCheckRun records the result of a rate-limited read-only inspection sweep (ARCHITECTURE.md §7.2).
+// Integrity inspection states (ARCHITECTURE.md §7.2, V1.5-S3).
+const (
+	CheckStatusQueued    = "queued"
+	CheckStatusRunning   = "running"
+	CheckStatusCompleted = "completed"
+	CheckStatusTampered  = "tampered"
+	CheckStatusFailed    = "failed"
+	CheckStatusAborted   = "aborted"
+)
+
+// Inspection limits: a sweep is a background Job with a hard wall-clock budget so a large
+// organization can never pin an executor (audit P1-7).
+const (
+	DefaultInspectionMaxDurationMS = 300_000
+	MaxInspectionMaxDurationMS     = 1_800_000
+)
+
+// IsTerminal reports whether the sweep stopped and will not make further progress.
+func (r IntegrityCheckRun) IsTerminal() bool {
+	switch r.Status {
+	case CheckStatusCompleted, CheckStatusTampered, CheckStatusFailed, CheckStatusAborted:
+		return true
+	}
+	return false
+}
+
+// IntegrityCheckRun records one rate-limited read-only inspection sweep (ARCHITECTURE.md §7.2).
+// Rows are created as `queued` by the API and updated in place by the Worker.
 type IntegrityCheckRun struct {
 	ID             string    `json:"id"`
 	OrganizationID string    `json:"organization_id"`
-	Status         string    `json:"status"` // completed | tampered | failed
+	Status         string    `json:"status"` // queued | running | completed | tampered | failed | aborted
 	CheckedRuns    int       `json:"checked_runs"`
 	VerifiedRuns   int       `json:"verified_runs"`
 	TamperedRuns   int       `json:"tampered_runs"`
 	BatchSize      int       `json:"batch_size"`
 	SleepMS        int       `json:"sleep_ms"`
+	MaxDurationMS  int       `json:"max_duration_ms"`
+	ScanCursor     string    `json:"scan_cursor"`
 	IssuesJSON     string    `json:"issues_json"`
 	StartedAt      time.Time `json:"started_at"`
 	FinishedAt     time.Time `json:"finished_at"`
@@ -57,6 +86,9 @@ type QuotaRepository interface {
 
 type IntegrityCheckRepository interface {
 	ListRunIDsBatch(ctx context.Context, tc tenancy.TenantContext, afterID string, limit int) ([]string, error)
+	// SaveCheckRun upserts by id so the Worker can persist per-batch progress.
 	SaveCheckRun(ctx context.Context, tc tenancy.TenantContext, run IntegrityCheckRun) error
+	// FindCheckRun returns one sweep scoped to the tenant (polling endpoint).
+	FindCheckRun(ctx context.Context, tc tenancy.TenantContext, id string) (IntegrityCheckRun, error)
 	ListCheckRuns(ctx context.Context, tc tenancy.TenantContext, limit int) ([]IntegrityCheckRun, error)
 }

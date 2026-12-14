@@ -295,13 +295,15 @@ func TestM4QuotaEnforcementAC10AndIntegrityInspectionAC07(t *testing.T) {
 		"prompt": "Second call exceeding quota",
 	}).AssertStatus(http.StatusTooManyRequests)
 
-	// 2. AC-07: Rate-limited read-only integrity inspection sweep
+	// 2. AC-07: Rate-limited read-only integrity inspection sweep — enqueue then poll (V1.5-S3)
 	chkClean := client.PostJSON("/api/v1/integrity-checks", map[string]any{
 		"batch_size": 2,
 		"sleep_ms":   1,
-	}).AssertStatus(http.StatusCreated)
-	if !strings.Contains(chkClean.Body, `"status":"completed"`) || !strings.Contains(chkClean.Body, `"tampered_runs":0`) {
-		t.Fatalf("expected clean integrity inspection, got: %s", chkClean.Body)
+	}).AssertStatus(http.StatusAccepted)
+	cleanID := integrityCheckID(t, chkClean.Body)
+	cleanPoll := client.GetJSON("/api/v1/integrity-checks/" + cleanID).AssertOK()
+	if !strings.Contains(cleanPoll.Body, `"status":"completed"`) || !strings.Contains(cleanPoll.Body, `"tampered_runs":0`) {
+		t.Fatalf("expected clean integrity inspection, got: %s", cleanPoll.Body)
 	}
 
 	// Tamper artifact on disk -> inspection must flag tampered_runs: 1 and write high-priority AuditLog!
@@ -322,13 +324,27 @@ func TestM4QuotaEnforcementAC10AndIntegrityInspectionAC07(t *testing.T) {
 	chkTampered := client.PostJSON("/api/v1/integrity-checks", map[string]any{
 		"batch_size": 2,
 		"sleep_ms":   1,
-	}).AssertStatus(http.StatusCreated)
-	if !strings.Contains(chkTampered.Body, `"status":"tampered"`) || !strings.Contains(chkTampered.Body, `"tampered_runs":1`) {
-		t.Fatalf("expected inspection to detect tampered run, got: %s", chkTampered.Body)
+	}).AssertStatus(http.StatusAccepted)
+	tamperedID := integrityCheckID(t, chkTampered.Body)
+	tamperedPoll := client.GetJSON("/api/v1/integrity-checks/" + tamperedID).AssertOK()
+	if !strings.Contains(tamperedPoll.Body, `"status":"tampered"`) || !strings.Contains(tamperedPoll.Body, `"tampered_runs":1`) {
+		t.Fatalf("expected inspection to detect tampered run, got: %s", tamperedPoll.Body)
 	}
 
 	auditRes := client.GetJSON("/api/v1/audit-logs").AssertOK()
 	if !strings.Contains(auditRes.Body, `"integrity.tampering_detected"`) {
 		t.Fatalf("expected high-priority audit log on tampering detection, got: %s", auditRes.Body)
 	}
+}
+
+// integrityCheckID extracts check_id from a 202 enqueue response.
+func integrityCheckID(t *testing.T, body string) string {
+	t.Helper()
+	var out struct {
+		CheckID string `json:"check_id"`
+	}
+	if err := json.Unmarshal(decodeEnv(t, body).Data, &out); err != nil || out.CheckID == "" {
+		t.Fatalf("expected check_id in enqueue response, got: %s", body)
+	}
+	return out.CheckID
 }

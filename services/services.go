@@ -20,6 +20,7 @@ import (
 	domgov "mosaic/domain/governance"
 	dommsn "mosaic/domain/mission"
 	domrt "mosaic/domain/runtime"
+	domten "mosaic/domain/tenancy"
 	"mosaic/providers/llm"
 	"mosaic/providers/storage"
 	"mosaic/providers/vcs"
@@ -44,6 +45,23 @@ func init() {
 		}
 		return svc.Orchestrator
 	})
+	queueadapter.RegisterIntegrityInspectorResolver(func(ctx context.Context) queueadapter.IntegrityInspectorRunner {
+		svc := From(ctx)
+		if svc == nil {
+			return nil
+		}
+		return integrityInspector{svc: svc}
+	})
+}
+
+// integrityInspector adapts Governance + Mission to the queue runner interface so the Job only
+// needs a check id (ARCHITECTURE.md §7.2, V1.5-S3).
+type integrityInspector struct{ svc *Services }
+
+var _ queueadapter.IntegrityInspectorRunner = integrityInspector{}
+
+func (i integrityInspector) ExecuteIntegrityInspection(ctx context.Context, tc domten.TenantContext, checkID string) error {
+	return i.svc.Governance.ExecuteIntegrityInspection(ctx, tc, checkID, i.svc.Mission.VerifyRunIntegrity)
 }
 
 type builtinToolBuilder struct {
@@ -158,6 +176,7 @@ func New(env *config.Env, app *laravel.App) Services {
 	govSvc.WithQuotaAndInspector(quotaRepo, inspectorRepo)
 	govSvc.WithWebhooks(webhookRepo)
 	govSvc.WithWebhookSender(webhookSender)
+	govSvc.WithInspectionJobQueue(jobDispatcher, queueadapter.IntegrityInspectionJobFactory{})
 	idSvc := appid.NewService(tx, clock, hasher, userRepo, tenancyRepo, govSvc)
 	tenSvc := appten.NewService(tx, clock, tenancyRepo, userRepo, govSvc)
 	tenSvc.WithRepoProvider(repoProvider)

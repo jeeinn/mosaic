@@ -59,3 +59,9 @@ type SingleAgentJobFactory interface {
 type TeamWorkflowFactory interface {
 	NewTeamMissionWorkflow(tc tenancy.TenantContext, missionRunID string) any
 }
+
+// IntegrityInspectionJobFactory constructs the queue payload for a background integrity sweep
+// without coupling application/governance to the queue adapter (ARCHITECTURE.md §7.2, V1.5-S3).
+type IntegrityInspectionJobFactory interface {
+	NewIntegrityInspectionJob(tc tenancy.TenantContext, checkID string) any
+}

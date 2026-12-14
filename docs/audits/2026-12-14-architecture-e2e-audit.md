@@ -420,6 +420,36 @@ if o, err := runOut("apply", "--check", patchPath); err != nil {
 
 ---
 
+## 5.10 P1-7 巡检 Job 化落地（2026-12-14 20:0x · V1.5-S3）
+
+**契约先行**（提交 `026a920`）：`ARCHITECTURE §7.2` 由「目标形态为后台 Job，当前仍同步」改为完整异步契约；`ROADMAP §3.8` 记录 S3 任务与验收。
+
+### 交付
+
+| 项 | 内容 |
+|---|---|
+| 接口 | `POST /api/v1/integrity-checks` → `202 {check_id,status}`；新增 `GET /api/v1/integrity-checks/{id}` 轮询；保留列表接口 |
+| 状态机 | `queued → running → completed｜tampered｜failed｜aborted`（`aborted` = `max_duration_ms` 触顶，已检查量保留） |
+| 上限 | `max_duration_ms` 默认 300000，硬上限 1800000；`batch_size` ≤ 50；`sleep_ms` 默认 200 |
+| Job | `mosaic.integrity_inspection`（`adapters/queue/integrity_job.go`），Tries=2 / Timeout=35m；重投递按 `scan_cursor` 续扫，终态短路 |
+| 落库 | `SaveCheckRun` 改为 `ON CONFLICT(id) DO UPDATE`，每批写进度；迁移 `000130` 增 `max_duration_ms`、`scan_cursor`、`(organization_id,status)` 索引 |
+| Port | `ports.IntegrityInspectionJobFactory`（application 不依赖 queue 包） |
+| UI | 设置页「完整性巡检」改为投递 + 轮询，展示「已检查 N 条」与状态中文标签 |
+
+### 验证
+
+- 测试（sync 队列）：`TestV15IntegrityInspectionEnqueuesJob`（202 + `check_id` + 轮询终态 + 计数自洽）、`TestV15IntegrityInspectionAbortsAtMaxDuration`（`max_duration_ms=1` → `aborted`）、`TestV15IntegrityInspectionUnknownCheck`（未知 id → 404）。
+- 旧断言迁移：M4「AC-07 巡检」与 M5「Demo A 第 7 步」由 `201 + 同步报告` 改为 `202 + 轮询`。
+- **实测真异步**（database queue + Worker，非 sync）：POST → `202 queued`；t=1s `running, checked=2, cursor=run_…`；t=2s `completed, checked=3`。请求内零扫描。
+- SQLite 全量绿；**PG16 `tests/feature -count=1` 17.9s 绿**；`archcheck` 0 违规；`vue-tsc` 0 错；生产构建通过。
+
+### 备注
+
+- `aborted` 在超大组织是预期行为（保留部分结果 + 审计 `integrity.inspection_aborted`），后续可按 `scan_cursor` 续跑。
+- 跨租户隔离由 `FindCheckRun` 的 `organization_id` 条件保证；feature 层因单会话限制改为「未知 id → 404」用例。
+
+---
+
 ## 6. 项目档案（本次更新）
 
 ```
