@@ -23,21 +23,23 @@ type CreateModelProviderInput struct {
 }
 
 type CreateAgentInput struct {
-	Name         string
-	Description  string
-	Instructions string
-	ModelName    string
-	Capabilities []string
-	Policies     domagt.Policies
+	Name            string
+	Description     string
+	Instructions    string
+	ModelName       string
+	ModelProviderID string
+	Capabilities    []string
+	Policies        domagt.Policies
 }
 
 type UpdateAgentInput struct {
-	Name         string
-	Description  string
-	Instructions string
-	ModelName    string
-	Capabilities []string
-	Policies     domagt.Policies
+	Name            string
+	Description     string
+	Instructions    string
+	ModelName       string
+	ModelProviderID string
+	Capabilities    []string
+	Policies        domagt.Policies
 }
 
 type Service struct {
@@ -146,6 +148,10 @@ func (s *Service) CreateAgent(ctx context.Context, tc tenancy.TenantContext, in 
 	if name == "" || instr == "" {
 		return domagt.Agent{}, domagt.AgentVersion{}, fmt.Errorf("%w: agent name and instructions are required", shared.ErrInvalidArgument)
 	}
+	providerID, err := s.resolveBoundProviderID(ctx, tc, in.ModelProviderID)
+	if err != nil {
+		return domagt.Agent{}, domagt.AgentVersion{}, err
+	}
 
 	now := s.clock.NowUTC()
 	agentID := shared.NewID(shared.PrefixAgent)
@@ -169,12 +175,13 @@ func (s *Service) CreateAgent(ctx context.Context, tc tenancy.TenantContext, in 
 		return domagt.Agent{}, domagt.AgentVersion{}, err
 	}
 	verHash, _, err := shared.PayloadHash(map[string]any{
-		"agent_id":       agentID,
-		"version_number": 1,
-		"instructions":   instr,
-		"model_name":     model,
-		"capabilities":   caps,
-		"policies":       policies,
+		"agent_id":           agentID,
+		"version_number":     1,
+		"instructions":       instr,
+		"model_name":         model,
+		"model_provider_id":  providerID,
+		"capabilities":       caps,
+		"policies":           policies,
 	})
 	if err != nil {
 		return domagt.Agent{}, domagt.AgentVersion{}, err
@@ -197,6 +204,7 @@ func (s *Service) CreateAgent(ctx context.Context, tc tenancy.TenantContext, in 
 		VersionNumber:    1,
 		Instructions:     instr,
 		ModelName:        model,
+		ModelProviderID:  providerID,
 		CapabilitiesJSON: string(capsRaw),
 		PoliciesJSON:     string(polRaw),
 		PayloadHash:      verHash,
@@ -243,6 +251,10 @@ func (s *Service) UpdateAgent(ctx context.Context, tc tenancy.TenantContext, age
 	if model == "" {
 		model = "default"
 	}
+	providerID, err := s.resolveBoundProviderID(ctx, tc, in.ModelProviderID)
+	if err != nil {
+		return domagt.Agent{}, domagt.AgentVersion{}, err
+	}
 	policies := in.Policies.WithDefaults()
 	caps := in.Capabilities
 	if caps == nil {
@@ -261,12 +273,13 @@ func (s *Service) UpdateAgent(ctx context.Context, tc tenancy.TenantContext, age
 		return domagt.Agent{}, domagt.AgentVersion{}, err
 	}
 	verHash, _, err := shared.PayloadHash(map[string]any{
-		"agent_id":       agentID,
-		"version_number": nextVerNum,
-		"instructions":   instr,
-		"model_name":     model,
-		"capabilities":   caps,
-		"policies":       policies,
+		"agent_id":          agentID,
+		"version_number":    nextVerNum,
+		"instructions":      instr,
+		"model_name":        model,
+		"model_provider_id": providerID,
+		"capabilities":      caps,
+		"policies":          policies,
 	})
 	if err != nil {
 		return domagt.Agent{}, domagt.AgentVersion{}, err
@@ -280,6 +293,7 @@ func (s *Service) UpdateAgent(ctx context.Context, tc tenancy.TenantContext, age
 		VersionNumber:    nextVerNum,
 		Instructions:     instr,
 		ModelName:        model,
+		ModelProviderID:  providerID,
 		CapabilitiesJSON: string(capsRaw),
 		PoliciesJSON:     string(polRaw),
 		PayloadHash:      verHash,
@@ -314,6 +328,17 @@ func (s *Service) ArchiveAgent(ctx context.Context, tc tenancy.TenantContext, ag
 		return domagt.Agent{}, err
 	}
 	return s.agents.FindByID(ctx, tc, agentID)
+}
+
+func (s *Service) resolveBoundProviderID(ctx context.Context, tc tenancy.TenantContext, raw string) (string, error) {
+	id := strings.TrimSpace(raw)
+	if id == "" {
+		return "", nil
+	}
+	if _, err := s.providers.FindByID(ctx, tc, id); err != nil {
+		return "", err
+	}
+	return id, nil
 }
 
 func (s *Service) ListAgentVersions(ctx context.Context, tc tenancy.TenantContext, agentID string) ([]domagt.AgentVersion, error) {

@@ -191,6 +191,7 @@ export interface AgentVersionRow {
     version_number: number;
     instructions: string;
     model_name: string;
+    model_provider_id?: string;
     policies_json: string;
 }
 

@@ -17,4 +17,5 @@ var All = []db.Migration{
 	{Name: "2026_12_11_000050_create_project_repos_table", Run: createProjectReposTable},
 	{Name: "2026_12_12_000060_create_webhook_tables", Run: createWebhookTables},
 	{Name: "2026_12_14_000070_add_orchestration_status", Run: addOrchestrationStatus},
+	{Name: "2026_12_14_000080_add_agent_version_model_provider", Run: addAgentVersionModelProvider},
 }

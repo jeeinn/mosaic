@@ -39,7 +39,7 @@
 | Project & Knowledge | `Artifact` | `artifacts` | `art_` | 独立可追溯的交付成果对象 |
 | Agent & Capability | `ModelProvider` | `model_providers` | `mpv_` | 组织级模型提供商配置 |
 | Agent & Capability | `Agent` | `agents` | `agt_` | 智能体逻辑标识（`status`: `active` / `archived`） |
-| Agent & Capability | `AgentVersion` | `agent_versions` | `agv_` | 不可变的 Agent 配置快照（指令/模型/策略） |
+| Agent & Capability | `AgentVersion` | `agent_versions` | `agv_` | 不可变的 Agent 配置快照（指令 / `model_provider_id`+`model_name` / 策略）；同名模型靠 Provider 区分网关 |
 | Agent & Capability | `ToolPermission` | `tool_permissions` | `tpm_` | Agent/策略级工具授权声明 |
 | Team & Workflow | `Team` | `teams` | `tm_` | 多 Agent 协作组织（`status`: `active` / `archived`） |
 | Team & Workflow | `TeamVersion` | `team_versions` | `tmv_` | 不可变的 Team 成员与职责快照 |

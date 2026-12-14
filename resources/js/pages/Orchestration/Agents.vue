@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import AppShell from '@/layouts/AppShell.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
@@ -27,36 +27,35 @@ const createForm = ref({
     name: '',
     description: '',
     instructions: '',
+    model_provider_id: '',
     model_name: '',
     allowed_tools: [...DEFAULT_TOOLS] as string[],
 });
 const editForm = ref({
     instructions: '',
+    model_provider_id: '',
     model_name: '',
     allowed_tools: [] as string[],
 });
 
 const activeProviders = computed(() => providers.value.filter((p) => p.status === 'active'));
 
-const modelOptions = computed(() => {
-    const seen = new Set<string>();
-    const opts: { value: string; label: string }[] = [];
-    for (const p of activeProviders.value) {
-        const model = (p.default_model || '').trim();
-        if (!model || seen.has(model)) continue;
-        seen.add(model);
-        opts.push({
-            value: model,
-            label: `${p.name} · ${model}${p.is_default ? '（默认）' : ''}`,
-        });
-    }
-    return opts;
-});
-
-function defaultModelName(): string {
-    const def = activeProviders.value.find((p) => p.is_default) || activeProviders.value[0];
-    return def?.default_model?.trim() || '';
+function providerByID(id: string) {
+    return activeProviders.value.find((p) => p.id === id);
 }
+
+function defaultProviderID(): string {
+    const def = activeProviders.value.find((p) => p.is_default) || activeProviders.value[0];
+    return def?.id || '';
+}
+
+watch(
+    () => createForm.value.model_provider_id,
+    (id) => {
+        const p = providerByID(id);
+        if (p) createForm.value.model_name = p.default_model;
+    },
+);
 
 function parseAllowedTools(policiesJSON: string): string[] {
     try {
@@ -72,6 +71,12 @@ function allowedToolsLabel(policiesJSON: string): string {
     return tools.length ? tools.join(', ') : '—';
 }
 
+function providerLabel(id?: string): string {
+    if (!id) return '组织默认';
+    const p = providers.value.find((x) => x.id === id);
+    return p ? p.name : id;
+}
+
 function toggleTool(list: string[], name: string, on: boolean) {
     const idx = list.indexOf(name);
     if (on && idx < 0) list.push(name);
@@ -84,11 +89,13 @@ const unknownSelected = computed(() => {
 });
 
 function resetCreateForm() {
+    const pid = defaultProviderID();
     createForm.value = {
         name: '',
         description: '',
         instructions: '',
-        model_name: defaultModelName(),
+        model_provider_id: pid,
+        model_name: providerByID(pid)?.default_model || '',
         allowed_tools: [...DEFAULT_TOOLS],
     };
 }
@@ -116,8 +123,12 @@ async function createAgent() {
         createError.value = '请填写名称与智能体角色提示词';
         return;
     }
+    if (!createForm.value.model_provider_id) {
+        createError.value = '请选择模型提供商（先在设置中添加）';
+        return;
+    }
     if (!createForm.value.model_name.trim()) {
-        createError.value = '请选择模型（先在设置中添加模型提供商）';
+        createError.value = '请填写该提供商下的模型 ID';
         return;
     }
     const json = await apiFetch('/api/v1/agents', {
@@ -126,6 +137,7 @@ async function createAgent() {
             name: createForm.value.name.trim(),
             description: createForm.value.description.trim(),
             instructions: createForm.value.instructions.trim(),
+            model_provider_id: createForm.value.model_provider_id,
             model_name: createForm.value.model_name.trim(),
             policies: { allowed_tools: [...createForm.value.allowed_tools] },
         }),
@@ -148,26 +160,33 @@ async function toggle(agentID: string) {
     const json = await apiFetch<{ items: AgentVersionRow[] }>(`/api/v1/agents/${agentID}/versions`);
     versions.value = json.code === 0 && json.data ? json.data.items : [];
     const latest = versions.value[versions.value.length - 1];
-    const model = latest?.model_name || defaultModelName();
+    const pid = latest?.model_provider_id || defaultProviderID();
     editForm.value = {
         instructions: latest?.instructions || '',
-        model_name: model,
+        model_provider_id: pid,
+        model_name: latest?.model_name || providerByID(pid)?.default_model || '',
         allowed_tools: latest ? parseAllowedTools(latest.policies_json) : [],
     };
     openID.value = agentID;
 }
 
+function onEditProviderChange() {
+    const p = providerByID(editForm.value.model_provider_id);
+    if (p) editForm.value.model_name = p.default_model;
+}
+
 async function publish(agentID: string) {
     msg.value = '';
-    if (!editForm.value.model_name.trim()) {
-        msg.value = '请选择模型';
+    if (!editForm.value.model_provider_id || !editForm.value.model_name.trim()) {
+        msg.value = '请选择提供商并填写模型 ID';
         return;
     }
     const json = await apiFetch(`/api/v1/agents/${agentID}`, {
         method: 'PUT',
         body: JSON.stringify({
             instructions: editForm.value.instructions,
-            model_name: editForm.value.model_name,
+            model_provider_id: editForm.value.model_provider_id,
+            model_name: editForm.value.model_name.trim(),
             policies: { allowed_tools: [...editForm.value.allowed_tools] },
         }),
     });
@@ -256,21 +275,32 @@ async function confirmArchive() {
                     <div v-if="openID === agt.id" class="mt-3 space-y-2 border-t border-zinc-100 pt-3">
                         <ul class="space-y-1 text-[11px] text-zinc-600">
                             <li v-for="ver in versions" :key="ver.id">
-                                v{{ ver.version_number }} · {{ ver.model_name }} · {{ allowedToolsLabel(ver.policies_json) }}
+                                v{{ ver.version_number }} · {{ providerLabel(ver.model_provider_id) }} · {{ ver.model_name }} ·
+                                {{ allowedToolsLabel(ver.policies_json) }}
                             </li>
                         </ul>
-                        <div>
-                            <p class="mb-1 text-[11px] font-medium text-zinc-700">模型</p>
-                            <select v-model="editForm.model_name" class="w-full rounded border border-zinc-300 px-2 py-1">
-                                <option v-if="!modelOptions.length" value="" disabled>请先在设置添加模型提供商</option>
-                                <option
-                                    v-if="editForm.model_name && !modelOptions.some((o) => o.value === editForm.model_name)"
-                                    :value="editForm.model_name"
+                        <div class="grid gap-2 sm:grid-cols-2">
+                            <div>
+                                <p class="mb-1 text-[11px] font-medium text-zinc-700">模型提供商</p>
+                                <select
+                                    v-model="editForm.model_provider_id"
+                                    class="w-full rounded border border-zinc-300 px-2 py-1"
+                                    @change="onEditProviderChange"
                                 >
-                                    {{ editForm.model_name }}（当前版本，未在提供商列表）
-                                </option>
-                                <option v-for="o in modelOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
-                            </select>
+                                    <option v-if="!activeProviders.length" value="" disabled>请先在设置添加提供商</option>
+                                    <option v-for="p in activeProviders" :key="p.id" :value="p.id">
+                                        {{ p.name }}（{{ p.provider_type }}）{{ p.is_default ? ' · 默认' : '' }}
+                                    </option>
+                                </select>
+                            </div>
+                            <div>
+                                <p class="mb-1 text-[11px] font-medium text-zinc-700">模型 ID</p>
+                                <input
+                                    v-model="editForm.model_name"
+                                    class="w-full rounded border border-zinc-300 px-2 py-1"
+                                    placeholder="如 deepseek-v4-flash"
+                                />
+                            </div>
                         </div>
                         <div>
                             <p class="mb-1 text-[11px] font-medium text-zinc-700">允许的工具</p>
@@ -309,17 +339,31 @@ async function confirmArchive() {
         <ResourceCreateModal
             :open="showCreate"
             title="添加 Agent"
-            subtitle="创建后可在列表中发版与归档"
+            subtitle="绑定提供商 + 模型；同名模型靠提供商区分网关"
             @close="showCreate = false"
         >
             <form class="grid gap-2 sm:grid-cols-2" @submit.prevent="createAgent">
-                <input v-model="createForm.name" required placeholder="名称（列表展示用）" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
-                <select v-model="createForm.model_name" required class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
-                    <option value="" disabled>选择模型</option>
-                    <option v-for="o in modelOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
-                </select>
-                <p v-if="!modelOptions.length" class="text-[11px] text-amber-700 sm:col-span-2">
-                    暂无可用模型。请先到
+                <input v-model="createForm.name" required placeholder="名称（列表展示用）" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs sm:col-span-2" />
+                <div>
+                    <p class="mb-1 text-xs font-medium text-zinc-700">模型提供商</p>
+                    <select v-model="createForm.model_provider_id" required class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                        <option value="" disabled>选择提供商</option>
+                        <option v-for="p in activeProviders" :key="p.id" :value="p.id">
+                            {{ p.name }}（{{ p.provider_type }}）{{ p.is_default ? ' · 默认' : '' }}
+                        </option>
+                    </select>
+                </div>
+                <div>
+                    <p class="mb-1 text-xs font-medium text-zinc-700">模型 ID</p>
+                    <input
+                        v-model="createForm.model_name"
+                        required
+                        placeholder="如 deepseek-v4-flash"
+                        class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
+                    />
+                </div>
+                <p v-if="!activeProviders.length" class="text-[11px] text-amber-700 sm:col-span-2">
+                    暂无可用提供商。请先到
                     <a href="/settings" class="underline">设置</a>
                     添加模型提供商。
                 </p>
@@ -366,7 +410,7 @@ async function confirmArchive() {
                 <button
                     type="submit"
                     class="w-fit rounded bg-zinc-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
-                    :disabled="!modelOptions.length"
+                    :disabled="!activeProviders.length"
                 >
                     创建
                 </button>

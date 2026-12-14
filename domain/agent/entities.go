@@ -115,6 +115,7 @@ type AgentVersion struct {
 	VersionNumber    int       `json:"version_number"`
 	Instructions     string    `json:"instructions"`
 	ModelName        string    `json:"model_name"`
+	ModelProviderID  string    `json:"model_provider_id,omitempty"` // bound gateway; empty = fall back to org default / run override
 	CapabilitiesJSON string    `json:"capabilities_json"`
 	PoliciesJSON     string    `json:"policies_json"`
 	PayloadHash      string    `json:"payload_hash"`

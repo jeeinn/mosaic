@@ -71,12 +71,13 @@ func (h *AgentHandlers) ListModelProviders(r *web.Request) *web.Response {
 }
 
 type createAgentReq struct {
-	Name         string          `json:"name"`
-	Description  string          `json:"description"`
-	Instructions string          `json:"instructions"`
-	ModelName    string          `json:"model_name"`
-	Capabilities []string        `json:"capabilities"`
-	Policies     domagt.Policies `json:"policies"`
+	Name            string          `json:"name"`
+	Description     string          `json:"description"`
+	Instructions    string          `json:"instructions"`
+	ModelName       string          `json:"model_name"`
+	ModelProviderID string          `json:"model_provider_id"`
+	Capabilities    []string        `json:"capabilities"`
+	Policies        domagt.Policies `json:"policies"`
 }
 
 func (h *AgentHandlers) CreateAgent(r *web.Request) *web.Response {
@@ -89,12 +90,13 @@ func (h *AgentHandlers) CreateAgent(r *web.Request) *web.Response {
 		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
 	}
 	agt, ver, err := h.svc.CreateAgent(r, tc, appagt.CreateAgentInput{
-		Name:         req.Name,
-		Description:  req.Description,
-		Instructions: req.Instructions,
-		ModelName:    req.ModelName,
-		Capabilities: req.Capabilities,
-		Policies:     req.Policies,
+		Name:            req.Name,
+		Description:     req.Description,
+		Instructions:    req.Instructions,
+		ModelName:       req.ModelName,
+		ModelProviderID: req.ModelProviderID,
+		Capabilities:    req.Capabilities,
+		Policies:        req.Policies,
 	})
 	if err != nil {
 		return MapDomainError(r, err)
@@ -113,12 +115,13 @@ func (h *AgentHandlers) UpdateAgent(r *web.Request) *web.Response {
 		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
 	}
 	agt, ver, err := h.svc.UpdateAgent(r, tc, agentID, appagt.UpdateAgentInput{
-		Name:         req.Name,
-		Description:  req.Description,
-		Instructions: req.Instructions,
-		ModelName:    req.ModelName,
-		Capabilities: req.Capabilities,
-		Policies:     req.Policies,
+		Name:            req.Name,
+		Description:     req.Description,
+		Instructions:    req.Instructions,
+		ModelName:       req.ModelName,
+		ModelProviderID: req.ModelProviderID,
+		Capabilities:    req.Capabilities,
+		Policies:        req.Policies,
 	})
 	if err != nil {
 		return MapDomainError(r, err)

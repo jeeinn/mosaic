@@ -172,6 +172,7 @@ type agentVerRow struct {
 	VersionNumber    int64     `db:"version_number"`
 	Instructions     string    `db:"instructions"`
 	ModelName        string    `db:"model_name"`
+	ModelProviderID  string    `db:"model_provider_id"`
 	CapabilitiesJSON string    `db:"capabilities_json"`
 	PoliciesJSON     string    `db:"policies_json"`
 	PayloadHash      string    `db:"payload_hash"`
@@ -186,6 +187,7 @@ func (r agentVerRow) toDomain() agent.AgentVersion {
 		VersionNumber:    int(r.VersionNumber),
 		Instructions:     r.Instructions,
 		ModelName:        r.ModelName,
+		ModelProviderID:  r.ModelProviderID,
 		CapabilitiesJSON: r.CapabilitiesJSON,
 		PoliciesJSON:     r.PoliciesJSON,
 		PayloadHash:      r.PayloadHash,
@@ -208,9 +210,9 @@ func (AgentRepository) CreateWithVersion(ctx context.Context, tc tenancy.TenantC
 		return err
 	}
 	_, err := db.Exec(ctx,
-		`INSERT INTO agent_versions (id, organization_id, agent_id, version_number, instructions, model_name, capabilities_json, policies_json, payload_hash, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		v.ID, tc.OrganizationID, v.AgentID, v.VersionNumber, v.Instructions, v.ModelName, v.CapabilitiesJSON, v.PoliciesJSON, v.PayloadHash, formatUTC(v.CreatedAt))
+		`INSERT INTO agent_versions (id, organization_id, agent_id, version_number, instructions, model_name, model_provider_id, capabilities_json, policies_json, payload_hash, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		v.ID, tc.OrganizationID, v.AgentID, v.VersionNumber, v.Instructions, v.ModelName, v.ModelProviderID, v.CapabilitiesJSON, v.PoliciesJSON, v.PayloadHash, formatUTC(v.CreatedAt))
 	return err
 }
 
@@ -219,9 +221,9 @@ func (AgentRepository) AppendVersion(ctx context.Context, tc tenancy.TenantConte
 		return shared.ErrCrossTenantAccess
 	}
 	if _, err := db.Exec(ctx,
-		`INSERT INTO agent_versions (id, organization_id, agent_id, version_number, instructions, model_name, capabilities_json, policies_json, payload_hash, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		v.ID, tc.OrganizationID, agentID, v.VersionNumber, v.Instructions, v.ModelName, v.CapabilitiesJSON, v.PoliciesJSON, v.PayloadHash, formatUTC(v.CreatedAt)); err != nil {
+		`INSERT INTO agent_versions (id, organization_id, agent_id, version_number, instructions, model_name, model_provider_id, capabilities_json, policies_json, payload_hash, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		v.ID, tc.OrganizationID, agentID, v.VersionNumber, v.Instructions, v.ModelName, v.ModelProviderID, v.CapabilitiesJSON, v.PoliciesJSON, v.PayloadHash, formatUTC(v.CreatedAt)); err != nil {
 		return err
 	}
 	res, err := db.Exec(ctx,
@@ -283,7 +285,7 @@ func (AgentRepository) List(ctx context.Context, tc tenancy.TenantContext) ([]ag
 
 func (AgentRepository) FindVersionByID(ctx context.Context, tc tenancy.TenantContext, versionID string) (agent.AgentVersion, error) {
 	row, err := db.SelectOne[agentVerRow](ctx,
-		`SELECT id, organization_id, agent_id, version_number, instructions, model_name, capabilities_json, policies_json, payload_hash, created_at
+		`SELECT id, organization_id, agent_id, version_number, instructions, model_name, model_provider_id, capabilities_json, policies_json, payload_hash, created_at
 		 FROM agent_versions WHERE organization_id = ? AND id = ?`, tc.OrganizationID, versionID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
@@ -296,7 +298,7 @@ func (AgentRepository) FindVersionByID(ctx context.Context, tc tenancy.TenantCon
 
 func (AgentRepository) ListVersions(ctx context.Context, tc tenancy.TenantContext, agentID string) ([]agent.AgentVersion, error) {
 	rows, err := db.Select[agentVerRow](ctx,
-		`SELECT id, organization_id, agent_id, version_number, instructions, model_name, capabilities_json, policies_json, payload_hash, created_at
+		`SELECT id, organization_id, agent_id, version_number, instructions, model_name, model_provider_id, capabilities_json, policies_json, payload_hash, created_at
 		 FROM agent_versions WHERE organization_id = ? AND agent_id = ? ORDER BY version_number ASC`, tc.OrganizationID, agentID)
 	if err != nil {
 		return nil, err

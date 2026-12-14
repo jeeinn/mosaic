@@ -817,7 +817,7 @@ func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantCont
 		return err
 	}
 
-	provider, modelName, err := s.resolveProvider(ctx, tc, run.ModelProviderID, agentVer.ModelName)
+	provider, modelName, err := s.resolveProvider(ctx, tc, run.ModelProviderID, agentVer.ModelProviderID, agentVer.ModelName)
 	if err != nil {
 		return err
 	}
@@ -1135,11 +1135,17 @@ func (s *Service) validateCandidatePlan(ctx context.Context, tc tenancy.TenantCo
 	return domwf.ValidatePlan(plan, agentStages, allowedAgents, 32)
 }
 
-func (s *Service) resolveProvider(ctx context.Context, tc tenancy.TenantContext, providerIDPtr *string, agentModel string) (domrt.ModelProvider, string, error) {
+func (s *Service) resolveProvider(ctx context.Context, tc tenancy.TenantContext, runProviderIDPtr *string, agentProviderID, agentModel string) (domrt.ModelProvider, string, error) {
 	var providerCfg *domagt.ModelProviderConfig
 	var apiKey string
-	if providerIDPtr != nil && *providerIDPtr != "" {
-		cfg, err := s.providers.FindByID(ctx, tc, *providerIDPtr)
+	pickID := ""
+	if runProviderIDPtr != nil && strings.TrimSpace(*runProviderIDPtr) != "" {
+		pickID = strings.TrimSpace(*runProviderIDPtr)
+	} else if id := strings.TrimSpace(agentProviderID); id != "" {
+		pickID = id
+	}
+	if pickID != "" {
+		cfg, err := s.providers.FindByID(ctx, tc, pickID)
 		if err != nil {
 			return nil, "", err
 		}

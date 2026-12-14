@@ -391,8 +391,14 @@ func (s *Service) ExecuteSingleAgentRun(ctx context.Context, tc tenancy.TenantCo
 
 	var providerCfg *domagt.ModelProviderConfig
 	var apiKey string
-	if run.ModelProviderID != nil && *run.ModelProviderID != "" {
-		cfg, err := s.providers.FindByID(ctx, tc, *run.ModelProviderID)
+	pickID := ""
+	if run.ModelProviderID != nil && strings.TrimSpace(*run.ModelProviderID) != "" {
+		pickID = strings.TrimSpace(*run.ModelProviderID)
+	} else if id := strings.TrimSpace(agentVer.ModelProviderID); id != "" {
+		pickID = id
+	}
+	if pickID != "" {
+		cfg, err := s.providers.FindByID(ctx, tc, pickID)
 		if err != nil {
 			return err
 		}
