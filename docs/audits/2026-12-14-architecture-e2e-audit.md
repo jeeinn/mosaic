@@ -379,14 +379,15 @@ if o, err := runOut("apply", "--check", patchPath); err != nil {
 
 回归：`go build` / `go vet` / `gofmt` 干净；SQLite 全绿；PostgreSQL 16 `tests/feature` 全绿；`vue-tsc` 0 错；`vp build` 通过。
 
-### 仍未做（按优先级）
+### 仍未做（按优先级 · 2026-12-14 20:5x 更新）
 
 0. ~~`VCSProvider` Port 抽离 + archcheck 扩展（P1-5）~~ **已落地，见 §5.9**。
-1. 完整性巡检 Job 化 + `max_duration`（P1-7 完整版）。
-2. `storage/clones` TTL 清理 Job（P1-4 配套）。
-3. `Planner` 真 DAG / `stage_role` 显式字段（P2-1/P2-2）。
-4. U-10（取消执行降级）、U-13（设置页测试连接）、U-14（单租户收起下拉）。
+1. ~~完整性巡检 Job 化 + `max_duration`（P1-7 完整版）~~ **已落地，见 §5.10**。
+2. ~~`storage/clones` TTL 清理 Job（P1-4 配套）~~ **已落地，见 §5.11**。
+3. ~~`stage_role` 显式字段（P2-2）~~ **已落地，见 §5.12**；**`Planner` 真 DAG（P2-1）仍待做** —— 现可基于稳定 role + 显式 `depends_on` 推进。
+4. ~~U-10（取消执行降级）、U-13（设置页测试连接）、U-14（单租户收起下拉）~~ **已落地，见 §5.12**。
 5. 浏览器截图在长轮询页面多次 `Page.captureScreenshot` 超时 —— 本轮以 DOM 断言替代；若需视觉回归建议接入 Playwright 截图用例。
+6. U-15（侧栏图标体系统一）、U-16（Workflows 空态说明）等 P2 长尾 UI 项未排期。
 
 ---
 
@@ -477,6 +478,40 @@ if o, err := runOut("apply", "--check", patchPath); err != nil {
 
 - `storage/clones` 下仍有少量旧版两级布局（`<prj>/<run>`）残留，扫描器按设计**只认三级**，故不会成为删除候选 —— 属安全默认，可手工清理。
 - 未接入 cron：当前为按需触发，后续可在部署层加定时（`worker` 侧无调度器）。
+
+---
+
+## 5.12 P2-2 / UI 收尾落地（2026-12-14 20:5x）
+
+**契约先行**（提交 `600979d` + 表格修复 `e84d6f1`）：`DOMAIN-MODEL §4.1a` 定义 8 类 `stage_role` 语义、`ARCHITECTURE §4.3a` 定义分派契约、`ROADMAP §3.8` P2 表列验收口径；实现 `691925a` 随后。UI 三项沿用 §5.7 的审计发现，不另立契约。
+
+### 交付
+
+| 项 | 内容 |
+|---|---|
+| P2-2 领域 | `StageSpec.stage_role`（`planning/research/report/writing/develop/test/review/other`）+ `ResolveStageRole` / `IsValidStageRole` / `IsApprovalStage`；Human Gate 改认 `requires_approval` |
+| P2-2 贯通 | `stages_json → PlanNode.role → work_items.stage_role → 执行器分派`；pre-preset、Auto-Provision、WorkflowEdit、types.ts 同步 |
+| P2-2 迁移 | `000140` 增 `work_items.stage_role`（`NOT NULL DEFAULT ''`）并从 `stage_name` 回填历史行；空 role 走 `ResolveStageRole` 兼容回退 |
+| U-10 | `MissionRunDetail.vue`「取消执行」由红色实心按钮降级为弱化虚线下划线文本；点击先弹 `ConfirmDialog`（取消→保留执行、确认→`POST /cancel`） |
+| U-13 | `Settings/Index.vue` 每个模型提供商新增「测试连接」，调用 `/model-providers/{id}/models`，回显「连接正常 · 可用模型 N 个」或失败原因，含 loading 禁用 |
+| U-14 | `AppShell.vue` 单组织 / 单工作区时把下拉折叠为纯文本（仅桌面端 `sm:inline` 显示） |
+
+### 验证
+
+- 单测 / 集成：`domain/workflow/stage_role_test.go`、`application/orchestrator/plan_role_test.go`、`tests/feature/v15_stage_role_test.go`（改名不改行为、历史回填、空 role 回退）。
+- 门禁：`gofmt -l` 空；`go build ./...` / `go vet ./...` 干净；`go run ./scripts/archcheck` → `OK: checked 17 packages, zero forbidden imports`。
+- 双库：`go test ./...` 全绿（SQLite feature 13.99s）；**PG16 `tests/feature -count=1` 20.74s 绿**。
+- 前端：`vue-tsc --noEmit` 0 错；`vp build` 1.59s 通过。
+- 真机 CDP DOM 断言（dev 栈 Web 8000 + Vite 5173）：
+  1. U-14：单租户 header `select` 数 = 0，组织 / 工作区降级为可见静态文本。
+  2. U-13：点击「测试连接」→ `GET /models` 200 → 显示「连接正常 · 可用模型 2 个」，按钮恢复。
+  3. U-10：活跃 run 下按钮 class 为弱化样式；点击仅弹确认框且**不发** `cancel` 请求；「取消」关闭弹窗且 run 保持 running；「确认」才发出 `POST /api/v1/mission-runs/{run}/cancel`。
+
+### 备注（部署提示）
+
+- 本轮真机验证发现：dev 本地 `storage/mosaic.sqlite` 若**未跑 `000140` 迁移**，`GET /api/v1/mission-runs/{run}` 会因 `SELECT stage_role` 缺列而 500（页面卡在「加载任务详情…」）。补跑 `go run . migrate` 后列与回填齐全、接口恢复 200。**升级到含 P2-2 的版本必须先执行迁移**，此为部署步骤而非代码缺陷。
+- 验证过程中临时改动的 dev 库 run 状态已恢复为 `completed`；工作区仅含预期的 3 个 UI 文件与 2 个文档改动。
+- P2-1 前置已就绪：`stage_role` 稳定，可直接基于 role + 显式 `depends_on` 构造真 DAG。
 
 ---
 

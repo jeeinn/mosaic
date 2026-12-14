@@ -311,8 +311,12 @@
 
 | 周期 | 任务编号 | 任务名称 | 核心交付 | 验收标准与必补测试 |
 |---|---|---|---|---|
-| **Week 3** | **V1.5-P2-2** 🔧 | **`stage_role` 显式语义** | `StageSpec.stage_role`（`planning｜research｜report｜writing｜develop｜test｜review｜other`）贯通 `stages_json → PlanNode.role → work_items.stage_role`；执行器改按 role 分派；迁移回填历史行；Human Gate 改认 `requires_approval` | 1) 改名阶段（如 `test`→`验证`）行为不变；2) 历史数据回填后行为不变；3) 空 role 回退有单测；4) 双库绿 |
+| **Week 3** | **V1.5-P2-2** ✅ | **`stage_role` 显式语义** | `StageSpec.stage_role`（`planning｜research｜report｜writing｜develop｜test｜review｜other`）贯通 `stages_json → PlanNode.role → work_items.stage_role`；执行器改按 role 分派；迁移回填历史行；Human Gate 改认 `requires_approval` | 1) 改名阶段（如 `test`→`验证`）行为不变；2) 历史数据回填后行为不变；3) 空 role 回退有单测；4) 双库绿 |
 | **Week 4** | **V1.5-P2-1** 🔲 | **Planner 真 DAG** | 依据 `stage_role` 与显式 `depends_on` 生成并行分支（如 research ∥ writing 汇聚到 report）；移除 `idx % len(enabled)` 静默错配，改为显式告警 | 成环/悬空依赖被拒；并行分支可执行且汇聚正确；快照记录 DAG 形状 |
+
+> **P2-2 落地记录（2026-12-14）**：契约先行（提交 `600979d`：`DOMAIN-MODEL §4.1a`、`ARCHITECTURE §4.3a`、ROADMAP P2 表）；实现 `691925a`。`StageSpec.stage_role`（8 类）贯通 `stages_json → PlanNode.role → work_items.stage_role`，执行器按 role 分派而非匹配阶段名；Human Gate 改认 `requires_approval`，改名阶段不改变行为。迁移 `000140` 增列并从 `stage_name` 回填历史行，空 role 由 `domain/workflow.ResolveStageRole` 回退。测试：`domain/workflow/stage_role_test.go`、`application/orchestrator/plan_role_test.go`、`tests/feature/v15_stage_role_test.go`；SQLite 全量 + PG16 `tests/feature -count=1` 双库绿；`archcheck` 0 违规；`vue-tsc` / `vp build` 通过。
+>
+> **UI 收尾落地记录（2026-12-14）**：U-10「取消执行」降级为弱化的虚线下划线文本并加二次确认（`ConfirmDialog`，取消→保留执行、确认→`POST /cancel`）；U-13 Settings 为每个模型提供商加「测试连接」，调用 `/model-providers/{id}/models` 并回显可用模型数或失败原因；U-14 单组织/单工作区时顶栏下拉折叠为纯文本。真机 CDP DOM 断言三项全通过。**P2-1 前置**：`stage_role` 已稳定，下一步可直接基于 role + 显式 `depends_on` 构造真 DAG。
 
 ### V1.5 明确边界（继续不做）
 - 不做 `providers/` 内部架构重写（仅抽 Port，不改协议实现）；
