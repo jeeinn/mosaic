@@ -352,6 +352,44 @@ if o, err := runOut("apply", "--check", patchPath); err != nil {
 
 ---
 
+## 5.8 落地记录（2026-12-14 19:0x）
+
+按审计结论逐项落地，每批独立提交（本地，未 push）：
+
+| 提交 | 覆盖项 |
+|---|---|
+| `2fb34ca` fix(db) | P0-1：PG `sessions.user_id → TEXT` + `TestSessionDatabaseDriverSmoke` + CI PG smoke |
+| `88d513c` fix(vcs) | P0-2 / P1-3 / P1-4 / P1-7-lite：审批门禁、apply change.patch、token 不入 config、巡检默认 200ms |
+| `c0359dc` docs | 审计报告 + SSOT 漂移回写 + `.gitignore` |
+| `cbdac6a` feat(ui) | U-1..U-8 + D-2：默认工作流置备、Mock 提示、状态同步、Markdown 渲染、审批区下移、中文标签、gofmt 门禁 |
+| `e14b183` fix(identity) | 回填唯一约束修复 + `TestV14WorkflowBackfillOnLogin` |
+
+### 关键实现与实测
+
+- **U-1 默认工作流**：`application/identity` 新增 `defaultWorkflowSeed`（planning → research → report → human_approval，阶段钉死默认 Agent），随 `InsertBootstrapBundle` 落库；存量组织经 `EnsureDefaultWorkflowTemplate` 幂等回填（失败写 `tenancy.workflow_backfill_failed` 审计）。浏览器实测：新账号向导出现「Default Research Flow」，提交后 3 阶段执行 → `waiting_approval` → 批准 → `completed`。
+- **U-2 Mock 提示**：首页新增黄色提示条 + 「去设置接入模型」链接；Mock 输出改为中文并明确「示例回答，仅用于验证流程」。
+- **U-3 状态一致性**：`MissionRunDetail` 通过 `emit('status')` 上抛轮询状态，页头改为 `liveStatus` 优先。实测审批后页头与徽章同时变为「已完成 completed」。
+- **U-4 推送按钮**：仅当存在 `code_patch` 产物时出现（Research 页不再显示）。
+- **U-5 Markdown 渲染**：新增 `MarkdownView`（markdown-it，`html:false` + 外链 `noopener`），用于产物预览与执行输出。实测报告渲染出 5 个 `<h2>` 与 1 个表格。
+- **U-6/U-7/U-8**：完整性徽章改为「完整性校验通过 · N 条证据」；快照 ID 收进「技术详情」折叠并以可读形式呈现；状态/阶段/审批理由全部中文化。
+- **U-9**：审批卡移到交付成果与预览之后，并提示「请先核对上方产出」。
+- **U-11**：任务列表合并为单一「进度」列（中文徽章），标题不再与 goal 重复。
+- **U-12**：首屏新增「三步产出第一份可验证成果」引导（仅无任务时显示）。
+- **D-2**：`.gitattributes`（`eol=lf`）+ `gofmt -w`（12 个文件，纯对齐）+ CI gofmt 门禁。
+
+回归：`go build` / `go vet` / `gofmt` 干净；SQLite 全绿；PostgreSQL 16 `tests/feature` 全绿；`vue-tsc` 0 错；`vp build` 通过。
+
+### 仍未做（按优先级）
+
+1. `VCSProvider` Port 抽离 + archcheck 扩展（P1-5，结构项）。
+2. 完整性巡检 Job 化 + `max_duration`（P1-7 完整版）。
+3. `storage/clones` TTL 清理 Job（P1-4 配套）。
+4. `Planner` 真 DAG / `stage_role` 显式字段（P2-1/P2-2）。
+5. U-10（取消执行降级）、U-13（设置页测试连接）、U-14（单租户收起下拉）。
+6. 浏览器截图在长轮询页面多次 `Page.captureScreenshot` 超时 —— 本轮以 DOM 断言替代；若需视觉回归建议接入 Playwright 截图用例。
+
+---
+
 ## 6. 项目档案（本次更新）
 
 ```
