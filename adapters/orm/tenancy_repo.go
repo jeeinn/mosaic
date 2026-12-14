@@ -234,13 +234,24 @@ var errBootstrapRollback = errors.New("bootstrap pk conflict rollback")
 func (r TenancyRepository) EnsureDefaultWorkflowTemplate(ctx context.Context, seed tenancy.DefaultWorkflowSeed) (bool, error) {
 	var created bool
 	err := db.Transaction(ctx, func(txCtx context.Context) error {
-		var count int64
-		if err := db.SelectOneInto(txCtx, &count,
+		count, err := db.SelectOne[int64](txCtx,
 			`SELECT COUNT(*) FROM workflow_templates WHERE organization_id = ? AND status = 'active'`,
-			seed.OrganizationID); err != nil {
+			seed.OrganizationID)
+		if err != nil {
 			return err
 		}
 		if count > 0 {
+			return nil
+		}
+		// Respect an explicitly archived default flow: (organization_id, name) is UNIQUE, so a
+		// same-name template (in any status) means provisioning already happened.
+		sameName, err := db.SelectOne[int64](txCtx,
+			`SELECT COUNT(*) FROM workflow_templates WHERE organization_id = ? AND name = ?`,
+			seed.OrganizationID, seed.Name)
+		if err != nil {
+			return err
+		}
+		if sameName > 0 {
 			return nil
 		}
 		if _, err := db.Exec(txCtx,

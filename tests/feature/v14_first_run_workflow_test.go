@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.laravel.com/db"
+
 	"mosaic/tests"
 )
 
@@ -103,5 +105,38 @@ func TestV14FirstRunDefaultWorkflow(t *testing.T) {
 	final := scoped.GetJSON("/api/v1/mission-runs/" + submitted.MissionRun.ID).AssertOK()
 	if !strings.Contains(final.Body, `"status":"completed"`) {
 		t.Fatalf("run not completed after approval: %s", final.Body)
+	}
+}
+
+// TestV14WorkflowBackfillOnLogin covers the self-heal path for organizations bootstrapped before
+// default workflows existed: the next login re-creates one instead of leaving the wizard empty.
+func TestV14WorkflowBackfillOnLogin(t *testing.T) {
+	client := tests.New(t)
+	ctx := client.Context()
+	user := registerUser(t, client, "Backfill", "backfill@mosaic.dev", "password123")
+	scoped := client.WithHeader("X-Organization-ID", user.Bootstrap.DefaultOrganizationID)
+
+	// Simulate a legacy org: the default flow was never provisioned (rename + archive the current
+	// one). Renaming avoids the (organization_id, name) UNIQUE index, and archiving avoids the
+	// Append-Only trigger on workflow_versions which correctly forbids DELETE.
+	if _, err := db.Exec(ctx,
+		`UPDATE workflow_templates SET status = 'archived', name = 'Legacy Flow' WHERE organization_id = ?`,
+		user.Bootstrap.DefaultOrganizationID); err != nil {
+		t.Fatalf("archive templates: %v", err)
+	}
+	empty := scoped.GetJSON("/api/v1/workflows").AssertOK()
+	if strings.Contains(empty.Body, `"id"`) {
+		t.Fatalf("expected empty workflow list, got %s", empty.Body)
+	}
+
+	// Login runs EnsureAutoProvision again -> idempotent backfill.
+	client.PostJSON("/api/v1/auth/login", map[string]string{
+		"email":    "backfill@mosaic.dev",
+		"password": "password123",
+	}).AssertOK()
+
+	after := scoped.GetJSON("/api/v1/workflows").AssertOK()
+	if !strings.Contains(after.Body, "Default Research Flow") {
+		t.Fatalf("backfill did not recreate the default workflow: %s", after.Body)
 	}
 }
