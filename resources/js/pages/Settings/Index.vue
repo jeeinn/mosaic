@@ -23,6 +23,8 @@ const secretName = ref('');
 const secretProvider = ref('openai');
 const secretValue = ref('');
 const providers = ref<ModelProviderSummary[]>([]);
+const providerTestingID = ref('');
+const providerTestResult = ref<Record<string, string>>({});
 const providerName = ref('');
 const providerType = ref('openai');
 const providerBaseURL = ref('');
@@ -94,6 +96,28 @@ async function load() {
     if (audit.code === 0 && audit.data) auditLogs.value = audit.data.items;
     if (wh.code === 0 && wh.data) webhooks.value = wh.data.items;
     if (chk.code === 0 && chk.data) integrityRuns.value = chk.data.items;
+}
+
+// U-13: a provider you cannot reach is worse than no provider — surface it before saving agents.
+async function testProvider(p: ModelProviderSummary) {
+    providerTestingID.value = p.id;
+    providerTestResult.value = { ...providerTestResult.value, [p.id]: '' };
+    try {
+        const json = await apiFetch<{ items: { id: string }[] }>(`/api/v1/model-providers/${p.id}/models`);
+        if (json.code !== 0 || !json.data) {
+            providerTestResult.value = { ...providerTestResult.value, [p.id]: `连接失败：${json.message || '未知错误'}` };
+            return;
+        }
+        const n = json.data.items.length;
+        providerTestResult.value = {
+            ...providerTestResult.value,
+            [p.id]: n > 0 ? `连接正常 · 可用模型 ${n} 个` : '连接正常，但网关未返回模型列表',
+        };
+    } catch {
+        providerTestResult.value = { ...providerTestResult.value, [p.id]: '连接失败：网络或凭据异常' };
+    } finally {
+        providerTestingID.value = '';
+    }
 }
 
 async function createSecret() {
@@ -322,7 +346,20 @@ function statusLabel(status: string): string {
                 <p v-if="errorMsg" class="mt-2 text-xs text-red-600">{{ errorMsg }}</p>
                 <ul class="mt-3 space-y-1.5 text-xs">
                     <li v-for="p in providers" :key="p.id" class="rounded bg-zinc-50 px-3 py-2">
-                        <strong>{{ p.name }}</strong> · {{ p.provider_type }} · {{ p.default_model }}
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span><strong>{{ p.name }}</strong> · {{ p.provider_type }} · {{ p.default_model }}</span>
+                            <button
+                                type="button"
+                                class="rounded border border-zinc-300 bg-white px-2 py-0.5 text-[11px] text-zinc-700 disabled:opacity-50"
+                                :disabled="providerTestingID === p.id"
+                                @click="testProvider(p)"
+                            >
+                                {{ providerTestingID === p.id ? '测试中…' : '测试连接' }}
+                            </button>
+                        </div>
+                        <p v-if="providerTestResult[p.id]" class="mt-1 text-[11px]" :class="providerTestResult[p.id].startsWith('连接正常') ? 'text-emerald-700' : 'text-red-600'">
+                            {{ providerTestResult[p.id] }}
+                        </p>
                     </li>
                 </ul>
             </section>

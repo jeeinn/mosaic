@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { apiFetch } from '@/lib/api';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import MarkdownView from '@/components/MarkdownView.vue';
 import type { RunDetail } from '@/lib/types';
 
@@ -13,6 +14,7 @@ const approvalNote = ref('');
 const decidingApproval = ref(false);
 const retryingWorkItemID = ref('');
 const pushingBranch = ref(false);
+const confirmCancelOpen = ref(false);
 const pushMsg = ref('');
 const previewArtifact = ref<{ artifact: { id: string; name: string }; content: string } | null>(null);
 let pollToken = 0;
@@ -217,8 +219,8 @@ defineExpose({ pollRun, loadFullRun });
                 <button
                     v-if="['queued', 'running', 'waiting_approval'].includes(activeRun.mission_run.status)"
                     type="button"
-                    class="rounded border border-red-300 bg-red-50 px-2 py-0.5 text-xs text-red-700"
-                    @click="cancelActiveRun"
+                    class="text-xs text-zinc-500 underline decoration-dotted hover:text-red-700"
+                    @click="confirmCancelOpen = true"
                 >
                     取消执行
                 </button>
@@ -364,6 +366,15 @@ defineExpose({ pollRun, loadFullRun });
                 </button>
             </div>
         </div>
+        <ConfirmDialog
+            :open="confirmCancelOpen"
+            title="取消执行"
+            message="取消后本次执行将终止，已完成阶段与产物保留，可在任务列表重新发起。"
+            confirm-label="取消执行"
+            danger
+            @cancel="confirmCancelOpen = false"
+            @confirm="confirmCancelOpen = false; cancelActiveRun()"
+        />
     </section>
     <p v-else class="text-xs text-zinc-400">加载任务详情…</p>
 </template>

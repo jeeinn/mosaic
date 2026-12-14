@@ -220,19 +220,23 @@ watch(currentPath, (path) => {
 
                 <template v-if="user">
                     <select
+                        v-if="orgs.length > 1"
                         v-model="selectedOrg"
                         class="max-w-[9rem] truncate rounded border border-zinc-300 bg-white px-2 py-1 text-xs sm:max-w-[12rem]"
                         @change="onOrgChange"
                     >
                         <option v-for="org in orgs" :key="org.id" :value="org.id">{{ org.name }}</option>
                     </select>
+                    <span v-else class="hidden max-w-[12rem] truncate text-xs text-zinc-500 sm:inline">{{ orgs[0]?.name }}</span>
                     <select
+                        v-if="workspaces.length > 1"
                         v-model="selectedWs"
                         class="max-w-[9rem] truncate rounded border border-zinc-300 bg-white px-2 py-1 text-xs sm:max-w-[12rem]"
                         @change="onWsChange"
                     >
                         <option v-for="ws in workspaces" :key="ws.id" :value="ws.id">{{ ws.name }}</option>
                     </select>
+                    <span v-else class="hidden max-w-[12rem] truncate text-xs text-zinc-500 sm:inline">{{ workspaces[0]?.name }}</span>
                     <button type="button" class="text-xs text-zinc-500 underline" @click="logout">退出</button>
                 </template>
                 <template v-else>
