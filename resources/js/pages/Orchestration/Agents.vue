@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import AppShell from '@/layouts/AppShell.vue';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
 import { apiFetch } from '@/lib/api';
-import type { AgentRow, AgentVersionRow, AppPageProps, ToolCatalogItem } from '@/lib/types';
+import type { AgentRow, AgentVersionRow, AppPageProps, ModelProviderSummary, ToolCatalogItem } from '@/lib/types';
 
 const props = defineProps<AppPageProps>();
 
@@ -12,11 +13,13 @@ const panel = ref<Panel>('agents');
 
 const agents = ref<AgentRow[]>([]);
 const catalog = ref<ToolCatalogItem[]>([]);
+const providers = ref<ModelProviderSummary[]>([]);
 const openID = ref('');
 const versions = ref<AgentVersionRow[]>([]);
 const msg = ref('');
 const createError = ref('');
 const showCreate = ref(false);
+const archiveTargetID = ref('');
 
 const DEFAULT_TOOLS = ['project.documents.search'];
 
@@ -24,14 +27,36 @@ const createForm = ref({
     name: '',
     description: '',
     instructions: '',
-    model_name: 'default',
+    model_name: '',
     allowed_tools: [...DEFAULT_TOOLS] as string[],
 });
 const editForm = ref({
     instructions: '',
-    model_name: 'default',
+    model_name: '',
     allowed_tools: [] as string[],
 });
+
+const activeProviders = computed(() => providers.value.filter((p) => p.status === 'active'));
+
+const modelOptions = computed(() => {
+    const seen = new Set<string>();
+    const opts: { value: string; label: string }[] = [];
+    for (const p of activeProviders.value) {
+        const model = (p.default_model || '').trim();
+        if (!model || seen.has(model)) continue;
+        seen.add(model);
+        opts.push({
+            value: model,
+            label: `${p.name} · ${model}${p.is_default ? '（默认）' : ''}`,
+        });
+    }
+    return opts;
+});
+
+function defaultModelName(): string {
+    const def = activeProviders.value.find((p) => p.is_default) || activeProviders.value[0];
+    return def?.default_model?.trim() || '';
+}
 
 function parseAllowedTools(policiesJSON: string): string[] {
     try {
@@ -63,7 +88,7 @@ function resetCreateForm() {
         name: '',
         description: '',
         instructions: '',
-        model_name: 'default',
+        model_name: defaultModelName(),
         allowed_tools: [...DEFAULT_TOOLS],
     };
 }
@@ -75,18 +100,24 @@ function openCreate() {
 }
 
 async function load() {
-    const [ag, tl] = await Promise.all([
+    const [ag, tl, mp] = await Promise.all([
         apiFetch<{ items: AgentRow[] }>('/api/v1/agents'),
         apiFetch<{ items: ToolCatalogItem[] }>('/api/v1/tools'),
+        apiFetch<{ items: ModelProviderSummary[] }>('/api/v1/model-providers'),
     ]);
     if (ag.code === 0 && ag.data) agents.value = ag.data.items;
     if (tl.code === 0 && tl.data) catalog.value = tl.data.items;
+    if (mp.code === 0 && mp.data) providers.value = mp.data.items;
 }
 
 async function createAgent() {
     createError.value = '';
     if (!createForm.value.name.trim() || !createForm.value.instructions.trim()) {
-        createError.value = '请填写名称与指令';
+        createError.value = '请填写名称与智能体角色提示词';
+        return;
+    }
+    if (!createForm.value.model_name.trim()) {
+        createError.value = '请选择模型（先在设置中添加模型提供商）';
         return;
     }
     const json = await apiFetch('/api/v1/agents', {
@@ -95,7 +126,7 @@ async function createAgent() {
             name: createForm.value.name.trim(),
             description: createForm.value.description.trim(),
             instructions: createForm.value.instructions.trim(),
-            model_name: createForm.value.model_name.trim() || 'default',
+            model_name: createForm.value.model_name.trim(),
             policies: { allowed_tools: [...createForm.value.allowed_tools] },
         }),
     });
@@ -117,9 +148,10 @@ async function toggle(agentID: string) {
     const json = await apiFetch<{ items: AgentVersionRow[] }>(`/api/v1/agents/${agentID}/versions`);
     versions.value = json.code === 0 && json.data ? json.data.items : [];
     const latest = versions.value[versions.value.length - 1];
+    const model = latest?.model_name || defaultModelName();
     editForm.value = {
         instructions: latest?.instructions || '',
-        model_name: latest?.model_name || 'default',
+        model_name: model,
         allowed_tools: latest ? parseAllowedTools(latest.policies_json) : [],
     };
     openID.value = agentID;
@@ -127,6 +159,10 @@ async function toggle(agentID: string) {
 
 async function publish(agentID: string) {
     msg.value = '';
+    if (!editForm.value.model_name.trim()) {
+        msg.value = '请选择模型';
+        return;
+    }
     const json = await apiFetch(`/api/v1/agents/${agentID}`, {
         method: 'PUT',
         body: JSON.stringify({
@@ -142,9 +178,15 @@ async function publish(agentID: string) {
     }
 }
 
-async function archive(agentID: string) {
+function requestArchive(agentID: string) {
+    archiveTargetID.value = agentID;
+}
+
+async function confirmArchive() {
+    const agentID = archiveTargetID.value;
+    archiveTargetID.value = '';
+    if (!agentID) return;
     msg.value = '';
-    if (!confirm('确认归档该 Agent？归档后向导与列表将不再显示。')) return;
     const json = await apiFetch(`/api/v1/agents/${agentID}/archive`, { method: 'POST' });
     msg.value = json.code === 0 ? '已归档' : json.message || '归档失败';
     if (json.code === 0) {
@@ -208,7 +250,7 @@ async function archive(agentID: string) {
                         </div>
                         <div class="flex gap-2">
                             <button type="button" class="underline" @click="toggle(agt.id)">版本</button>
-                            <button type="button" class="text-zinc-500 underline" @click="archive(agt.id)">归档</button>
+                            <button type="button" class="text-zinc-500 underline" @click="requestArchive(agt.id)">归档</button>
                         </div>
                     </div>
                     <div v-if="openID === agt.id" class="mt-3 space-y-2 border-t border-zinc-100 pt-3">
@@ -217,7 +259,19 @@ async function archive(agentID: string) {
                                 v{{ ver.version_number }} · {{ ver.model_name }} · {{ allowedToolsLabel(ver.policies_json) }}
                             </li>
                         </ul>
-                        <input v-model="editForm.model_name" class="w-full rounded border border-zinc-300 px-2 py-1" placeholder="模型" />
+                        <div>
+                            <p class="mb-1 text-[11px] font-medium text-zinc-700">模型</p>
+                            <select v-model="editForm.model_name" class="w-full rounded border border-zinc-300 px-2 py-1">
+                                <option v-if="!modelOptions.length" value="" disabled>请先在设置添加模型提供商</option>
+                                <option
+                                    v-if="editForm.model_name && !modelOptions.some((o) => o.value === editForm.model_name)"
+                                    :value="editForm.model_name"
+                                >
+                                    {{ editForm.model_name }}（当前版本，未在提供商列表）
+                                </option>
+                                <option v-for="o in modelOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+                            </select>
+                        </div>
                         <div>
                             <p class="mb-1 text-[11px] font-medium text-zinc-700">允许的工具</p>
                             <div class="grid gap-1 sm:grid-cols-2">
@@ -236,7 +290,15 @@ async function archive(agentID: string) {
                                 </label>
                             </div>
                         </div>
-                        <textarea v-model="editForm.instructions" rows="2" class="w-full rounded border border-zinc-300 px-2 py-1" />
+                        <div>
+                            <p class="mb-1 text-[11px] font-medium text-zinc-700">智能体角色提示词</p>
+                            <textarea
+                                v-model="editForm.instructions"
+                                rows="2"
+                                class="w-full rounded border border-zinc-300 px-2 py-1"
+                                placeholder="定义该 Agent 的角色、目标与行为约束…"
+                            />
+                        </div>
                         <button type="button" class="rounded bg-zinc-900 px-2.5 py-1 text-white" @click="publish(agt.id)">发布新版本</button>
                     </div>
                 </li>
@@ -251,9 +313,21 @@ async function archive(agentID: string) {
             @close="showCreate = false"
         >
             <form class="grid gap-2 sm:grid-cols-2" @submit.prevent="createAgent">
-                <input v-model="createForm.name" required placeholder="名称" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
-                <input v-model="createForm.model_name" placeholder="模型" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
-                <input v-model="createForm.description" placeholder="描述" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs sm:col-span-2" />
+                <input v-model="createForm.name" required placeholder="名称（列表展示用）" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                <select v-model="createForm.model_name" required class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                    <option value="" disabled>选择模型</option>
+                    <option v-for="o in modelOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+                </select>
+                <p v-if="!modelOptions.length" class="text-[11px] text-amber-700 sm:col-span-2">
+                    暂无可用模型。请先到
+                    <a href="/settings" class="underline">设置</a>
+                    添加模型提供商。
+                </p>
+                <input
+                    v-model="createForm.description"
+                    placeholder="描述（给人看的简介，不进模型提示词）"
+                    class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs sm:col-span-2"
+                />
                 <div class="sm:col-span-2">
                     <p class="mb-1.5 text-xs font-medium text-zinc-700">允许的工具</p>
                     <div class="grid gap-1.5 sm:grid-cols-2">
@@ -278,10 +352,35 @@ async function archive(agentID: string) {
                         另有未在目录中的项：{{ unknownSelected.join(', ') }}
                     </p>
                 </div>
-                <textarea v-model="createForm.instructions" required rows="3" placeholder="指令" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs sm:col-span-2" />
+                <div class="sm:col-span-2">
+                    <p class="mb-1 text-xs font-medium text-zinc-700">智能体角色提示词</p>
+                    <textarea
+                        v-model="createForm.instructions"
+                        required
+                        rows="3"
+                        placeholder="定义该 Agent 的角色、目标与行为约束（会作为系统提示词发给模型）"
+                        class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
+                    />
+                </div>
                 <p v-if="createError" class="text-xs text-red-600 sm:col-span-2">{{ createError }}</p>
-                <button type="submit" class="w-fit rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">创建</button>
+                <button
+                    type="submit"
+                    class="w-fit rounded bg-zinc-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
+                    :disabled="!modelOptions.length"
+                >
+                    创建
+                </button>
             </form>
         </ResourceCreateModal>
+
+        <ConfirmDialog
+            :open="!!archiveTargetID"
+            title="归档 Agent"
+            message="确认归档该 Agent？归档后向导与列表将不再显示，历史版本仍保留。"
+            confirm-label="归档"
+            danger
+            @cancel="archiveTargetID = ''"
+            @confirm="confirmArchive"
+        />
     </AppShell>
 </template>

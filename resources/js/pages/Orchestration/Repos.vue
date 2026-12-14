@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import AppShell from '@/layouts/AppShell.vue';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
 import { apiFetch } from '@/lib/api';
 import type { AppPageProps, ProjectRepoRow, ProjectSummary } from '@/lib/types';
@@ -15,6 +16,7 @@ const cloneURL = ref('');
 const msg = ref('');
 const createError = ref('');
 const showCreate = ref(false);
+const deleteTargetID = ref('');
 
 async function loadProjects() {
     const json = await apiFetch<{ items: ProjectSummary[] }>('/api/v1/projects');
@@ -74,9 +76,15 @@ async function addRepo() {
     createError.value = json.message || '登记失败';
 }
 
-async function removeRepo(repoID: string) {
+function requestDelete(repoID: string) {
+    deleteTargetID.value = repoID;
+}
+
+async function confirmDelete() {
+    const repoID = deleteTargetID.value;
+    deleteTargetID.value = '';
+    if (!repoID) return;
     msg.value = '';
-    if (!confirm('确认删除该仓库登记？')) return;
     const json = await apiFetch(`/api/v1/project-repos/${repoID}`, { method: 'DELETE' });
     msg.value = json.code === 0 ? '已删除' : json.message || '删除失败';
     if (json.code === 0) await loadRepos();
@@ -127,10 +135,20 @@ watch(selectedProjectID, () => {
                 class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs"
             >
                 <span class="break-all font-mono">{{ repo.clone_url }}</span>
-                <button type="button" class="text-zinc-500 underline" @click="removeRepo(repo.id)">删除</button>
+                <button type="button" class="text-zinc-500 underline" @click="requestDelete(repo.id)">删除</button>
             </li>
         </ul>
         <p v-if="selectedProjectID && repos.length === 0" class="text-xs text-zinc-500">该项目尚未登记仓库。点击「添加」登记。</p>
+
+        <ConfirmDialog
+            :open="!!deleteTargetID"
+            title="删除仓库登记"
+            message="确认删除该仓库登记？不会删除远端仓库，仅移除本项目中的登记。"
+            confirm-label="删除"
+            danger
+            @cancel="deleteTargetID = ''"
+            @confirm="confirmDelete"
+        />
 
         <ResourceCreateModal
             :open="showCreate"

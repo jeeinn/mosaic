@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import { apiFetch } from '@/lib/api';
 import type { AgentRow, AppPageProps, WorkflowRow, WorkflowVersionRow } from '@/lib/types';
 
@@ -32,6 +33,7 @@ const openID = ref('');
 const versions = ref<WorkflowVersionRow[]>([]);
 const msg = ref('');
 const editStages = ref<StageDraft[]>([]);
+const archiveTargetID = ref('');
 
 function toDraft(partial: Partial<StageDraft> & { name?: string }): StageDraft {
     const name = partial.name || '';
@@ -174,9 +176,15 @@ async function publish(workflowID: string) {
     }
 }
 
-async function archive(workflowID: string) {
+function requestArchive(workflowID: string) {
+    archiveTargetID.value = workflowID;
+}
+
+async function confirmArchive() {
+    const workflowID = archiveTargetID.value;
+    archiveTargetID.value = '';
+    if (!workflowID) return;
     msg.value = '';
-    if (!confirm('确认归档该 Workflow？归档后向导与列表将不再显示，历史版本仍保留（Append-Only）。')) return;
     const json = await apiFetch(`/api/v1/workflows/${workflowID}/archive`, { method: 'POST' });
     msg.value = json.code === 0 ? '已归档' : json.message || '归档失败';
     if (json.code === 0) {
@@ -213,7 +221,7 @@ async function archive(workflowID: string) {
                     </div>
                     <div class="flex gap-2">
                         <button type="button" class="underline" @click="toggle(wf.id)">阶段与版本</button>
-                        <button type="button" class="text-zinc-500 underline" @click="archive(wf.id)">归档</button>
+                        <button type="button" class="text-zinc-500 underline" @click="requestArchive(wf.id)">归档</button>
                     </div>
                 </div>
                 <div v-if="openID === wf.id" class="mt-3 space-y-2 border-t border-zinc-100 pt-3">
@@ -275,5 +283,15 @@ async function archive(workflowID: string) {
             </li>
         </ul>
         <p v-if="workflows.length === 0" class="text-xs text-zinc-500">暂无 Workflow。点击「添加」配置阶段。</p>
+
+        <ConfirmDialog
+            :open="!!archiveTargetID"
+            title="归档 Workflow"
+            message="确认归档该 Workflow？归档后向导与列表将不再显示，历史版本仍保留（Append-Only）。"
+            confirm-label="归档"
+            danger
+            @cancel="archiveTargetID = ''"
+            @confirm="confirmArchive"
+        />
     </AppShell>
 </template>

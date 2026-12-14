@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import AppShell from '@/layouts/AppShell.vue';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
 import { apiFetch } from '@/lib/api';
 import type { AgentRow, AppPageProps, TeamRow, TeamVersionRow, WorkspaceSummary } from '@/lib/types';
@@ -15,6 +16,7 @@ const versions = ref<TeamVersionRow[]>([]);
 const msg = ref('');
 const createError = ref('');
 const showCreate = ref(false);
+const archiveTargetID = ref('');
 
 type MemberDraft = { agent_id: string; responsibility: string; enabled: boolean };
 const createForm = ref({
@@ -153,9 +155,15 @@ async function publish(teamID: string) {
     }
 }
 
-async function archive(teamID: string) {
+function requestArchive(teamID: string) {
+    archiveTargetID.value = teamID;
+}
+
+async function confirmArchive() {
+    const teamID = archiveTargetID.value;
+    archiveTargetID.value = '';
+    if (!teamID) return;
     msg.value = '';
-    if (!confirm('确认归档该 Team？')) return;
     const json = await apiFetch(`/api/v1/teams/${teamID}/archive`, { method: 'POST' });
     msg.value = json.code === 0 ? '已归档' : json.message || '归档失败';
     if (json.code === 0) {
@@ -193,7 +201,7 @@ async function archive(teamID: string) {
                     <span class="font-medium">{{ tm.name }}</span>
                     <div class="flex gap-2">
                         <button type="button" class="underline" @click="toggle(tm.id)">职责与版本</button>
-                        <button type="button" class="text-zinc-500 underline" @click="archive(tm.id)">归档</button>
+                        <button type="button" class="text-zinc-500 underline" @click="requestArchive(tm.id)">归档</button>
                     </div>
                 </div>
                 <div v-if="openID === tm.id" class="mt-3 space-y-2 border-t border-zinc-100 pt-3 font-mono text-[11px]">
@@ -216,6 +224,16 @@ async function archive(teamID: string) {
             </li>
         </ul>
         <p v-if="teams.length === 0" class="text-xs text-zinc-500">暂无 Team。点击「添加」创建。</p>
+
+        <ConfirmDialog
+            :open="!!archiveTargetID"
+            title="归档 Team"
+            message="确认归档该 Team？归档后向导与列表将不再显示。"
+            confirm-label="归档"
+            danger
+            @cancel="archiveTargetID = ''"
+            @confirm="confirmArchive"
+        />
 
         <ResourceCreateModal
             :open="showCreate"
