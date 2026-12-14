@@ -101,6 +101,8 @@ async function submit() {
                     project_id: selectedProjectID.value,
                     workflow_template_id: selectedWorkflowID.value,
                     goal: goal.value.trim(),
+                    entry_source: 'wizard',
+                    scene_type: 'custom',
                 }),
             },
         );

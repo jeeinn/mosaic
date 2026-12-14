@@ -67,7 +67,7 @@ Initial public milestone release delivering the complete Mosaic MVP (`V1.0`, M0â
   - Versioned `Agent` / `AgentVersion` (Append-Only), `ToolRegistry`, `PolicyEngine`, built-in tools, `NativeRuntime` tool-use loop with guardrails, and zero-config homepage Quick Ask (`team_id = NULL`, no `Mission.mode`).
 - **Research Vertical Slice & Integrity Chain (M2.5)**:
   - Homepage Research scene card (`<= 3` steps, zero pre-configuration) delivering Markdown artifacts with tenant-isolated local storage and SHA-256 verification.
-  - Dual-snapshot + `run_snapshots` / `evidence_ledger` Canonical JSON SHA-256 hash chain with Append-Only database triggers and product telemetry (`scene_card_click`, `mission_submit`, `artifact_view`).
+  - Dual-snapshot + `run_snapshots` / `evidence_ledger` Canonical JSON SHA-256 hash chain with Append-Only database triggers and product telemetry (`mission_intent`, `mission_submit`, `artifact_view`; `scene_card_click` deprecated).
 - **Team Orchestration & Dual-DB Matrix (M3)**:
   - Versioned `Team`, `TeamVersion`, `WorkflowTemplate`, `WorkflowVersion`, Planner DAG validator, explicit state transition matrix with storage-layer CAS, and Durable Workflow `Orchestrator`.
   - SQLite + PostgreSQL dual-database CI test matrix (`AC-13`).

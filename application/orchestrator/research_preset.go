@@ -31,6 +31,7 @@ type presetRole struct {
 }
 
 type scenePreset struct {
+	SceneType       string
 	TeamName        string
 	TeamDescription string
 	WorkflowName    string
@@ -42,6 +43,7 @@ type scenePreset struct {
 
 func researchPreset() scenePreset {
 	return scenePreset{
+		SceneType:       "research",
 		TeamName:        "Mosaic Research Team (5 Agents)",
 		TeamDescription: "Auto-provisioned 5-Agent Research Team for Demo A (Planner, Researcher, Analyst, Writer, Reviewer).",
 		WorkflowName:    "Research 5-Agent + Human Approval",
@@ -146,6 +148,8 @@ func (s *Service) startScenePresetMission(ctx context.Context, tc tenancy.Tenant
 		WorkflowTemplateID: wfID,
 		Goal:               topic,
 		ModelProviderID:    in.ModelProviderID,
+		EntrySource:        "preset",
+		SceneType:          preset.SceneType,
 	})
 }
 

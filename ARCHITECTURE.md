@@ -398,7 +398,7 @@ Inertia 页面：`/orchestration` → `/orchestration/agents`；另有 `/orchest
 | **ADR-003** | 多租户前置 | 首版即建立多用户、`Organization`、`Workspace` 与 `organization_id` 隔离 | 已确认 |
 | **ADR-004** | Agent Runtime | 以内置 `NativeRuntime` Agent Loop 为主，外部 Harness 仅保留接口边界 | 已确认 |
 | **ADR-005** | Workflow 机制 | 采用“固定模板 + Planner 动态 DAG 规划”，由 Orchestrator 验证并调度 | 已确认 |
-| **ADR-006** | 业务场景收敛 | 通用协作内核；**V1.0 首页仅开放 Quick Ask + Research 单卡**；Content（V1.1 P1）与 Development 只读 Patch（V1.1 P2，不含远端 PR）后置 | **已修订（v0.2）** |
+| **ADR-006** | 业务场景收敛 | 通用协作内核；**首页仅 Quick Ask + 新建任务向导**；Research / Content / Development 经编排 Workflow + 向导或 preset API 发起（非首页场景入口卡）；Development 只读 Patch（不含远端 PR） | **已修订（v0.2）** |
 | **ADR-007** | 部署与分发形态 | **自部署开源优先 + 云端 SaaS 多租户架构就绪（Hybrid Ready）**：V1.0 默认 SQLite 单机自部署，底层前置多租户隔离、配额与 PG 兼容，MVP 不做云托管商业化运营与计费 | **已修订（v0.2）** |
 | **ADR-008** | 数据库与演进 | SQLite 作为 V1.0 默认库（WAL/FK/`busy_timeout>=5000ms`/Worker=1），严格遵守 `DOMAIN-MODEL.md §7` 跨库规范；**双库 CI 于 M3 前合入**；满足 10 并发锁等待 P95 > 200ms 或云端多 Worker 部署时切换 PostgreSQL | **已修订（v0.2）** |
 | **ADR-009** | Web 框架与隔离 | 首选 Laravel Go（固定版本），但必须通过 **ORM/Migration/Queue/Inertia 四层 Port+Adapter** 隔离且 `domain/`/`application/` 零框架依赖，并受 ADR-010 退路触发器约束 | **已修订（v0.2）** |

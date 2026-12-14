@@ -128,7 +128,7 @@ Organization (org_)
 | 维度 | `Event`（`events` 表） | `AuditLog`（`audit_logs` 表） |
 |---|---|---|
 | 核心语义 | 系统状态变化、异步流转信号、**产品行为埋点** | **谁在何时对何种敏感资源做了何种操作及结果** |
-| 典型记录 | `mission.started`、`work_item.succeeded`、**`scene_card_click`、`mission_submit`、`artifact_view`** | 登录/退出、成员权限变更、Secret 创建/轮换/撤销、Approval 审批决定、跨租户拒绝、Quota 变更 |
+| 典型记录 | `mission.started`、`work_item.succeeded`、**`mission_intent`、`mission_submit`、`artifact_view`** | 登录/退出、成员权限变更、Secret 创建/轮换/撤销、Approval 审批决定、跨租户拒绝、Quota 变更 |
 | 不可变保护 | 只追加写入（推荐），允许按保留策略归档 | **强制 Append-Only（数据库触发器硬拒绝 UPDATE/DELETE）** |
 | 必填上下文 | `organization_id`, `event_type`, `actor_user_id`(可空), `request_id`, `payload_json`, `occurred_at` | `organization_id`, `actor_user_id`, `action`, `target_type`, `target_id`, `result`, `request_id`, `payload_hash`, `created_at` |
 

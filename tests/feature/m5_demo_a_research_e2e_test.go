@@ -20,7 +20,7 @@ func TestM5DemoAFull5AgentResearchTeamE2E(t *testing.T) {
 
 	// 2. Click Research scene card (telemetry)
 	client.PostJSON("/api/v1/events", map[string]any{
-		"event_type": "scene_card_click",
+		"event_type": "mission_intent",
 		"payload":    map[string]any{"scene_type": "research"},
 	}).AssertStatus(http.StatusCreated)
 

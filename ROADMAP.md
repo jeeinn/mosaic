@@ -18,8 +18,8 @@
 [x] Week 6–7      │ M3: Team 与协作编排 + 合入 SQLite/PG 双库 CI 矩阵（Planner/DAG/CAS 状态机/Orchestrator/Durable WF）
 [x] Week 8–9      │ M4: 交付、可靠性与治理（Artifact/Approval/Lease 崩溃恢复/幂等重试/Quota/只读巡检限流）
 [x] Week 10–12    │ M5: 业务场景验证与 V1.0 收敛（多 Agent Demo A + Demo C + 全量 V1.0 AC 冻结发布）
-[x] V1.1          │ Content 场景卡（AC-12b：文章 Markdown + 标题备选 + 引用 + 人工审批）
-[x] V1.1          │ Development 只读 Patch 场景卡（Demo B / AC-12c）
+[x] V1.1          │ Content 场景（AC-12b：向导/preset；文章 Markdown + 标题备选 + 引用 + 人工审批）
+[x] V1.1          │ Development 只读 Patch（Demo B / AC-12c；向导/preset）
 [x] V1.2 (4w)     │ 可控配置与生产可用性（L3 版本编辑 + 实时执行流 + RBAC 管理 + 沙箱受控测试执行 + 全量回归）
 [x] V1.3 (3–4w)   │ 真实外部集成与执行引擎增强（MCP ToolProvider + 自定义 Team Mission + 沙箱测试接入 + Webhook/重试）
 [x] 编排中心     │ 侧栏「编排」二级（Agents/Teams/Workflows/仓库）；向导=目标→项目→工作流→开始；project-repos + archive；仍不做拖拽编辑器
@@ -121,10 +121,10 @@
 **目标**：**跳过 Team / Orchestrator / Durable Workflow**，提前跑通从“首登 → 调研报告交付 → 完整性验证”的真实产品闭环。
 
 **核心任务**：
-- [x] 上线首页唯一场景卡：**Research 场景卡**；
-- [x] 串联 M1 自动置备默认实体 + M2 单 Research Agent，支持从场景卡提交真实调研 Mission，异步产出 Markdown `Artifact`（含 `LocalStorageAdapter` 租户目录隔离与内容 SHA-256）；
+- [x] 上线 Research 场景能力（Quick Ask / 向导 / research preset）；
+- [x] 串联 M1 自动置备默认实体 + M2 单 Research Agent，支持提交真实调研 Mission，异步产出 Markdown `Artifact`（含 `LocalStorageAdapter` 租户目录隔离与内容 SHA-256）；
 - [x] **【技术前置 2】双快照 + SHA-256 闭环初版**：落地 `run_snapshots` 与 `evidence_ledger`（规范化 Canonical JSON + 按 `mission_run_id` 分片哈希链 + Append-Only 触发器），前端 Artifact/Mission 页展示“完整性校验通过”徽章；
-- [x] **【技术前置 3】三埋点落地**：`scene_card_click`、`mission_submit`、`artifact_view` 写入 **`events` 表**（非 `audit_logs`）并携带 `request_id`。
+- [x] **【技术前置 3】三埋点落地**：`mission_intent`、`mission_submit`、`artifact_view` 写入 **`events` 表**（非 `audit_logs`）并携带 `request_id`。
 
 **准出验收**：
 - [x] **核心产品体验指标**：全新用户打开系统 → 产出并下载第一份真实 Markdown 调研报告，**前置配置 = 0，操作步数 ≤ 3 步**；
@@ -195,8 +195,8 @@
 > - 前端 Vue 3 + TypeScript + Vite Plus：`vue-tsc --noEmit` 0 错误，`vp build` 通过。
 
 **V1.1 候选演进（待后续 Agent 接力推进）**：
-- [x] `AC-12b`：开放首页 **Content 场景卡**。零配置 5-Agent（Planner / Researcher / Writer / Editor / Reviewer）→ Human Approval → `article.md`（标题备选、正文、引用）。接口 `POST /api/v1/content/team-missions`。
-- [x] `AC-12c` & `Demo B`：开放首页 **Development 场景卡**。公开 HTTPS 只读克隆 → Planner / Developer / Tester / Reviewer → `change.patch` → Human Approval。仍不做远端 PR / deploy key / 自动 rebase，也不执行仓库内测试命令。接口 `POST /api/v1/development/team-missions`。
+- [x] `AC-12b`：Content 能力经向导或 **content preset API**。零配置 5-Agent（Planner / Researcher / Writer / Editor / Reviewer）→ Human Approval → `article.md`。接口 `POST /api/v1/content/team-missions`。
+- [x] `AC-12c` & `Demo B`：Development 经向导或 **development preset API**。只读克隆 → Planner / Developer / Tester / Reviewer → `change.patch` → Human Approval。仍不做远端 PR / 写入 deploy key / 自动 rebase。接口 `POST /api/v1/development/team-missions`。
 - [x] Provider 边界已落地：`VCSProvider` 只读克隆、`ExecutionHarness` 仅 `NativeRuntime`、`ToolProvider` 仅内置工具。不启动 MCP 进程、外部 Harness 可执行文件或云端多实例。
 - [x] Development 任务落在 `project.kind = development` 且 `project_repos >= 1`，不新增 `Mission.mode`。默认 Research 项目保持不变。
 - [x] 项目资料：首页可维护 `documents`，检索限定在当前租户与项目内（`PRD.md` §6.3）。
@@ -257,7 +257,7 @@
 | **单元测试** | 领域状态机（含每条非法迁移边负面测试）、DAG 成环校验、`PolicyEngine` 权限矩阵、Agent Loop 护栏、Canonical JSON 与 SHA-256 算法、Quota 计算、白名单 DTO 转换 | 每次提交必跑，纯内存零外部依赖 |
 | **集成测试** | 数据库迁移、复合外键跨租户拒绝、**存储层 CAS 并发竞争测试**、**Append-Only 触发器拒改测试**、Auto-Provision 并发幂等、ModelProvider(Mock) + Tool Call、Queue/Workflow 恢复、Artifact 租户鉴权下载、限流巡检 Job | M1 起每次 PR 必跑（SQLite） |
 | **双库矩阵测试** | 在 SQLite 与 PostgreSQL 上并行跑通全量 Migration、租户约束、触发器与核心 Repository 集成测试 | **M3 起强制纳入 CI 合并门禁** |
-| **端到端测试（E2E）** | 新用户首登自动置备 → Quick Ask → Research 场景卡（M2.5 单 Agent & M5 多 Agent）→ 人工审批 → Artifact 下载与完整性校验 → Worker 崩溃恢复 | M2.5、M4、M5 里程碑必跑 |
+| **端到端测试（E2E）** | 新用户首登自动置备 → Quick Ask → Research（M2.5 单 Agent & M5 多 Agent，向导/preset）→ 人工审批 → Artifact 下载与完整性校验 → Worker 崩溃恢复 | M2.5、M4、M5 里程碑必跑 |
 | **实机 HTTP 回归（可选）** | 对本地 Web + `queue:work` 跑 `scripts/live-e2e-v13.ps1`（V1.2/V1.3：版本编辑、stream、RBAC、自定义 Team Mission、Webhook HMAC、WorkItem retry、Development sandbox） | V1.3 收口与发版前建议跑；需 `MOSAIC_ALLOW_FILE_GIT=1` / `MOSAIC_ALLOW_PRIVATE_WEBHOOK=1`（仅本地） |
 
 ---

@@ -51,6 +51,8 @@ type SubmitTeamMissionInput struct {
 	WorkflowTemplateID string
 	Goal               string
 	ModelProviderID    string
+	EntrySource        string // wizard | preset (default wizard)
+	SceneType          string // research|content|development|custom
 	CandidatePlan      *domwf.MissionPlan // optional explicit/test plan still strictly validated by Orchestrator!
 }
 
@@ -570,12 +572,33 @@ func (s *Service) SubmitTeamMission(ctx context.Context, tc tenancy.TenantContex
 		UpdatedAt:         now,
 	}
 
+	entrySource := strings.TrimSpace(in.EntrySource)
+	switch entrySource {
+	case "preset":
+		entrySource = "preset"
+	default:
+		entrySource = "wizard"
+	}
+	sceneType := strings.TrimSpace(in.SceneType)
+	if sceneType == "" {
+		if entrySource == "preset" {
+			sceneType = "custom"
+		} else {
+			sceneType = "custom"
+		}
+	}
+
 	err = s.tx.WithinTx(ctx, func(txCtx context.Context) error {
 		if err := s.missions.CreateTeamMissionAndRun(txCtx, tc, msn, run); err != nil {
 			return err
 		}
+		if _, err := s.gov.RecordEvent(txCtx, tc, "mission_intent", map[string]any{
+			"scene_type": sceneType,
+		}); err != nil {
+			return err
+		}
 		_, err := s.gov.RecordEvent(txCtx, tc, "mission_submit", map[string]any{
-			"entry_source": "team_mission",
+			"entry_source": entrySource,
 			"mission_id":   msn.ID,
 			"has_team":     true,
 		})

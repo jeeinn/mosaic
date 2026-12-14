@@ -20,10 +20,10 @@ func TestM25ResearchVerticalSliceTamperDetectionAndTelemetry(t *testing.T) {
 	// Fresh user registers: zero-config auto-provision creates default Org/WS/Research Project/Team/Agent
 	user := registerUser(t, client, "NewUser", "m25@mosaic.dev", "password123")
 
-	// Step 1: User clicks Research scene card -> scene_card_click telemetry written to events
+	// Step 1: Structured intent -> mission_intent
 	client.WithHeader(inertiaadapter.HeaderRequestID, "req_m25_click_1").
 		PostJSON("/api/v1/events", map[string]any{
-			"event_type": "scene_card_click",
+			"event_type": "mission_intent",
 			"payload":    map[string]any{"scene_type": "research"},
 		}).AssertStatus(http.StatusCreated)
 
@@ -95,7 +95,7 @@ func TestM25ResearchVerticalSliceTamperDetectionAndTelemetry(t *testing.T) {
 	}
 
 	// Verify all 3 telemetry events landed in events table (with request_id) and ZERO leaked into audit_logs
-	for _, evType := range []string{"scene_card_click", "mission_submit", "artifact_view"} {
+	for _, evType := range []string{"mission_intent", "mission_submit", "artifact_view"} {
 		cnt, err := db.SelectOne[int64](ctx,
 			`SELECT COUNT(*) FROM events WHERE organization_id = ? AND event_type = ? AND request_id <> ''`,
 			user.Bootstrap.DefaultOrganizationID, evType)

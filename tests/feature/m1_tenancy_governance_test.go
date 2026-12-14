@@ -273,13 +273,13 @@ func TestM1AppendOnlyTriggersEventSeparationAndIdempotency(t *testing.T) {
 	// 1. Telemetry event goes to events (NOT audit_logs) with request_id
 	evtRes := client.WithHeader(inertiaadapter.HeaderRequestID, "req_custom_trace_001").
 		PostJSON("/api/v1/events", map[string]any{
-			"event_type": "scene_card_click",
+			"event_type": "mission_intent",
 			"payload":    map[string]any{"scene_type": "research"},
 		}).AssertStatus(http.StatusCreated)
 	if !strings.Contains(evtRes.Body, `"request_id":"req_custom_trace_001"`) {
 		t.Fatalf("expected propagated request_id in event response: %s", evtRes.Body)
 	}
-	evtCount, err := db.SelectOne[int64](ctx, `SELECT COUNT(*) FROM events WHERE organization_id = ? AND event_type = 'scene_card_click' AND request_id = 'req_custom_trace_001'`, user.Bootstrap.DefaultOrganizationID)
+	evtCount, err := db.SelectOne[int64](ctx, `SELECT COUNT(*) FROM events WHERE organization_id = ? AND event_type = 'mission_intent' AND request_id = 'req_custom_trace_001'`, user.Bootstrap.DefaultOrganizationID)
 	if err != nil || evtCount != 1 {
 		t.Fatalf("expected 1 telemetry event in events table, got %d (err=%v)", evtCount, err)
 	}

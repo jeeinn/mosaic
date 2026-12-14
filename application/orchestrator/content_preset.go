@@ -9,6 +9,7 @@ import (
 
 func contentPreset() scenePreset {
 	return scenePreset{
+		SceneType:       "content",
 		TeamName:        "Mosaic Content Team (5 Agents)",
 		TeamDescription: "Auto-provisioned 5-Agent Content Team (Planner, Researcher, Writer, Editor, Reviewer).",
 		WorkflowName:    "Content 5-Agent + Human Approval",

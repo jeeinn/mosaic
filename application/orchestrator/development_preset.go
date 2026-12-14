@@ -12,6 +12,7 @@ import (
 
 func developmentPreset() scenePreset {
 	return scenePreset{
+		SceneType:       "development",
 		TeamName:        "Mosaic Development Team (4 Agents + Sandbox)",
 		TeamDescription: "Auto-provisioned Development Team (Planner, Developer, Tester, Reviewer). Read-only clone, local patch, and whitelisted sandbox.test.run.",
 		WorkflowName:    "Development 4-Agent + Human Approval",

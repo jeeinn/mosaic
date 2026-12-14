@@ -203,6 +203,8 @@ type submitTeamMissionReq struct {
 	WorkflowTemplateID string             `json:"workflow_template_id"`
 	Goal               string             `json:"goal"`
 	ModelProviderID    string             `json:"model_provider_id"`
+	EntrySource        string             `json:"entry_source"`
+	SceneType          string             `json:"scene_type"`
 	CandidatePlan      *domwf.MissionPlan `json:"candidate_plan,omitempty"`
 }
 
@@ -221,6 +223,8 @@ func (h *OrchestratorHandlers) SubmitTeamMission(r *web.Request) *web.Response {
 		WorkflowTemplateID: req.WorkflowTemplateID,
 		Goal:               req.Goal,
 		ModelProviderID:    req.ModelProviderID,
+		EntrySource:        req.EntrySource,
+		SceneType:          req.SceneType,
 		CandidatePlan:      req.CandidatePlan,
 	})
 	if err != nil {

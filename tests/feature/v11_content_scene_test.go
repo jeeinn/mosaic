@@ -19,7 +19,7 @@ func TestV11ContentSceneAC12b(t *testing.T) {
 	client.PostJSON("/api/v1/content/team-missions", map[string]string{"topic": "  "}).AssertStatus(http.StatusBadRequest)
 
 	client.PostJSON("/api/v1/events", map[string]any{
-		"event_type": "scene_card_click",
+		"event_type": "mission_intent",
 		"payload":    map[string]any{"scene_type": "content"},
 	}).AssertStatus(http.StatusCreated)
 

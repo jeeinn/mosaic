@@ -61,7 +61,7 @@ Mosaic 将全部配置按使用频率与作用域划分为 **四层（L0–L3）
 | **L0 全局** | 实例 / 个人账户 | 用户账号、默认模型提供商 Key | 首次登录引导或一键配置 1 个 Model Provider Key 即可开干（本地调试支持 Mock Provider） |
 | **L1 组织** | Organization / Workspace | 成员与 RBAC、默认 Workspace、配额、审计设置 | **首登自动置备** `Default Organization` + `Default Workspace` |
 | **L2 项目与团队** | Project / Team / Agent / Workflow | 项目背景资料、多 Agent 团队、自定义 Workflow 模板 | **首登自动置备** `Default Project` + `Default Research Team` + `1 个内置默认 Agent` |
-| **L3 任务** | Mission / MissionRun | 用户目标描述、附加输入、人工审批决策 | **用户唯一必填层**：直接输入问题或点选场景卡提交目标 |
+| **L3 任务** | Mission / MissionRun | 用户目标描述、附加输入、人工审批决策 | **用户唯一必填层**：Quick Ask 或「新建任务」向导提交目标 |
 
 ### 3.1 首登自动置备（Auto-Provision）产品要求
 
@@ -72,8 +72,8 @@ Mosaic 将全部配置按使用频率与作用域划分为 **四层（L0–L3）
    - 1 个默认 `Team` 与至少 1 个可用的内置通用 `Agent`（含默认 `AgentVersion`）
 2. 置备过程必须幂等（唯一约束 + 事务，见 `DOMAIN-MODEL.md §4.3`），并发请求绝不能产生重复的默认实体。
 3. 新用户从打开首页到产出首份调研报告，**前置配置步骤 = 0（模型 Key 已就绪前提下），操作步数 ≤ 3 步**：
-   - 第 1 步：点击首页 **Research 场景卡**（或直接在 Quick Ask 输入目标）；
-   - 第 2 步：输入调研主题并提交 Mission；
+   - 第 1 步：在首页 **Quick Ask** 输入目标，或打开「新建任务」向导；
+   - 第 2 步：向导内选 Project / Workflow 并提交（Quick Ask 则直接提交）；
    - 第 3 步：查看并下载生成的 Markdown Artifact 报告。
 
 ---
@@ -100,11 +100,11 @@ Mosaic 将全部配置按使用频率与作用域划分为 **四层（L0–L3）
 | 场景 | 开放版本 | 优先级 | 范围说明 |
 |---|---|---|---|
 | **Quick Ask（快速提问）** | V1.0（首页默认输入态） | P0 | 复用单 Agent Runtime，零配置即问即答 |
-| **Research（研究与调研）** | **V1.0** | **P0** | M2.5 先行单 Agent 垂直切片；M5 交付完整多 Agent Research Team 协作闭环 |
-| **Content（内容生产）** | **V1.1 已开放** | P1 | 复用通用多 Agent 内核：Planner / Researcher / Writer / Editor / Reviewer，产物为文章 Markdown（标题备选、正文、引用） |
-| **Development（软件研发）** | **V1.1 已开放** | P2 | 项目须 `kind=development` 且已登记 `>=1` 仓库 → 只读克隆（公开 HTTPS 或绑定只读 Secret）→ 本地 `change.patch` → 人工审批。不接受向导内裸 `repo_url`；不做远端 PR / 写入类 deploy key / rebase |
+| **Research（研究与调研）** | **V1.0** | **P0** | 经向导选 Workflow / 或兼容 `POST /api/v1/research/*`；M2.5 单 Agent 切片 + M5 多 Agent Team |
+| **Content（内容生产）** | **V1.1 已开放** | P1 | 经向导或兼容 `POST /api/v1/content/team-missions`；5-Agent 产物为文章 Markdown |
+| **Development（软件研发）** | **V1.1 已开放** | P2 | 经向导或兼容 `POST /api/v1/development/team-missions`；`kind=development` + `>=1` 仓 → 只读克隆 → `change.patch`。不做远端 PR / 写入类 deploy key / rebase |
 
-> **一致性声明**：上述版本边界与第 8 节 Demo 验收、第 9 节 AC-12 拆分完全对齐。配置一律在编排页完成；首页不做多场景卡铺开。
+> **一致性声明**：上述版本边界与第 8 节 Demo 验收、第 9 节 AC-12 拆分对齐。配置一律在编排页完成；**首页仅 Quick Ask + 向导**（不做多场景入口铺开）。
 
 ### 4.3 产品主导航与核心页面
 
@@ -159,7 +159,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 - **典型用户目标**：“围绕 AI 编程工具的发展，生成一篇适合技术公众号发布的文章。”
 - **Agent Team**：Planner、Researcher、Writer、Editor、Reviewer。
 - **交付产物**：文章 Markdown、标题备选、素材与引用记录。
-- **交付路径**：首页 Content 卡提交主题 → `POST /api/v1/content/team-missions` → Writer 落盘 `article.md` → Human Approval → 下载与 SHA-256 校验。
+- **交付路径**：新建任务向导（项目 + Content 类 Workflow）或兼容 `POST /api/v1/content/team-missions` → Writer 落盘 `article.md` → Human Approval → 下载与 SHA-256 校验。
 
 ### 5.3 Development：软件研发（V1.1 P2，严格收敛）
 
@@ -208,15 +208,15 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 
 ## 7. 产品埋点规范
 
-为验证新用户零配置上手路径与场景卡转化，MVP 必须落地以下 3 个核心埋点：
+为验证新用户零配置上手路径与结构化发起转化，MVP 必须落地以下 3 个核心埋点：
 
 | 事件名 | 触发时机 | 必备属性 | 存储归属 |
 |---|---|---|---|
-| `scene_card_click` | 用户在首页点击场景卡（如 Research 卡） | `scene_type`, `organization_id`, `user_id`, `request_id` | **`events` 表** |
-| `mission_submit` | 用户提交 Quick Ask 或场景 Mission | `entry_source` (`quick_ask` \| `scene_card`), `mission_id`, `has_team`, `organization_id`, `user_id`, `request_id` | **`events` 表** |
+| `mission_intent` | 结构化发起意图（向导确认或兼容 preset API） | `scene_type` (`research`\|`content`\|`development`\|`custom`), `organization_id`, `user_id`, `request_id` | **`events` 表** |
+| `mission_submit` | 用户提交 Quick Ask / 向导 / preset Mission | `entry_source` (`quick_ask` \| `wizard` \| `preset`), `mission_id`, `has_team`, `organization_id`, `user_id`, `request_id` | **`events` 表** |
 | `artifact_view` | 用户打开或下载 Artifact 详情 | `artifact_id`, `artifact_type`, `action` (`view` \| `download`), `organization_id`, `user_id`, `request_id` | **`events` 表** |
 
-> **强制约束**：上述 3 个埋点属于业务/产品事件，**必须写入 `Event`（`events` 表）而非 `AuditLog`**，并纳入全局 `X-Request-ID` 链路规范（语义划分见 `DOMAIN-MODEL.md §4.2`，请求 ID 见 `ARCHITECTURE.md §8.5`）。
+> **强制约束**：上述埋点属于业务/产品事件，**必须写入 `Event`（`events` 表）而非 `AuditLog`**，并纳入全局 `X-Request-ID` 链路规范（见 `DOMAIN-MODEL.md §4.2`，`ARCHITECTURE.md §8.5`）。禁止写入已废弃事件名或 `entry_source` 值。
 
 ---
 
@@ -224,10 +224,10 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 
 ### Demo A：Research 场景闭环（V1.0 P0，核心必过）— ✅ 已完成
 
-> **起步路径统一修正**：从首页 Research 场景卡起步（不再从手动创建 Project/Team 起步），与 M2.5 垂直切片保持一致。
+> **起步路径**：Quick Ask 或新建任务向导 / 兼容 research preset API。
 
-- [x] **阶段 1（M2.5 单 Agent 切片）**：新用户注册首登（自动置备完成）→ 首页点击 Research 场景卡 → 输入调研主题提交（≤3 步、前置配置=0）→ 单 Agent 执行 → 生成并查看/下载首份 Markdown Artifact，验证三埋点写入 `events` 及配置/执行双快照 SHA-256 校验通过。
-- [x] **阶段 2（M5 多 Agent 团队完整版）**：用户在 Research 场景卡下选择（或默认使用）多 Agent Research Team（Planner / Researcher / Analyst / Writer / Reviewer）→ Planner 生成 DAG 计划 → Orchestrator 验证并按依赖调度各 Agent → 进入 Human Approval 人工审批 → 批准后交付最终 Markdown 报告 Artifact，且完整执行链通过 SHA-256 完整性校验。
+- [x] **阶段 1（M2.5 单 Agent 切片）**：新用户注册首登（自动置备完成）→ Quick Ask 或 research preset 提交调研主题（≤3 步、前置配置=0）→ 单 Agent 执行 → 生成并查看/下载首份 Markdown Artifact，验证埋点写入 `events` 及配置/执行双快照 SHA-256 校验通过。
+- [x] **阶段 2（M5 多 Agent 团队完整版）**：经向导或 research team preset 使用多 Agent Research Team（Planner / Researcher / Analyst / Writer / Reviewer）→ Planner 生成 DAG → Orchestrator 调度 → Human Approval → 最终 Markdown 报告 Artifact，完整性校验通过。
 
 ### Demo B：Development 只读 Patch 场景（V1.1 P2，非 V1.0 阻塞项）— ✅ 已完成
 
@@ -261,7 +261,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 | **AC-10** | 能够准确统计模型 Token/费用，并触发限额保护 | V1.0 | P1 | ✅ 已完成 | 整数最小单位计费 |
 | **AC-11** | Artifact 可查看、鉴权下载、追溯来源并校验内容 SHA-256 | V1.0 | P0 | ✅ 已完成 | 含租户路径隔离 |
 | **AC-12a** | Research 场景通过验证（M2.5 零配置 ≤3 步首报告 + M5 多 Agent Demo A） | V1.0 | **P0** | ✅ 已完成 | V1.0 核心业务闭环 |
-| **AC-12b** | Content 场景通过验证（首页开放 Content 卡） | V1.1 | P1 | ✅ 已完成 | 5-Agent 内容团队 + `article.md`（标题备选 / 正文 / 引用）+ 人工审批 |
+| **AC-12b** | Content 场景通过验证（向导或 content preset API） | V1.1 | P1 | ✅ 已完成 | 5-Agent 内容团队 + `article.md`（标题备选 / 正文 / 引用）+ 人工审批 |
 | **AC-12c** | Development 只读克隆 → 本地 Patch Artifact 场景通过验证（Demo B） | V1.1 | P2 | ✅ 已完成 | 公开 HTTPS 或绑定只读 Secret 的私仓只读克隆 + `change.patch`；不含远端 PR / push |
 | **AC-13** | SQLite 与 PostgreSQL 双数据库迁移及核心集成测试全部通过 | V1.0（M3 起） | P0 | ✅ 已完成 | 保障混合部署与 PG 演进 |
 | **AC-14** | 凭据接口严禁明文回显，仅返回白名单 DTO 字段 | V1.0 | **P0（不可妥协）** | ✅ 已完成 | 防范凭据泄露风险 |
@@ -273,7 +273,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 为了保证单人 + Coding Agent 在 8–12 周内稳定交付，V1.0 明确**不做**以下内容（非永久禁止，而是当前阶段不承担其复杂度）：
 
 1. **不做远端 Git 写入与 PR 自动化**：不做远端 `git push`、自动创建/更新 PR、任务级写入 deploy key、base 漂移检测与自动 rebase。**已允许**：私仓 HTTPS **只读** Token（组织 `Secret` + `project_repos.secret_id`）；明文不得进入快照/日志。SSH 私钥托管与远端 push/PR 列为下一专项。
-2. **不做多场景首页铺开**：首页仅 Quick Ask + 新建任务入口；场景能力经编排配置的 Workflow / Project 发起，禁止再堆未就绪的首页入口卡。
+2. **不做多场景首页铺开**：首页仅 Quick Ask + 新建任务入口；场景能力经编排配置的 Workflow / Project（向导或 preset API）发起，禁止再堆首页场景入口卡。
 3. **不做复杂可视化 Workflow 拖拽编辑器**：编排页仅提供阶段列表表单与列表/时间线视图；解除拖拽禁令须单独立里程碑改 SSOT。
 4. **不做重型基础设施**：不引入 Kubernetes、Kafka、NATS、向量数据库；无真实压测证据前不引入 Redis。
 5. **不做多种数据库隔离模式**：仅采用 Shared Database + Shared Schema + `organization_id`（PG RLS 留作云端 SaaS 阶段纵深防御）。

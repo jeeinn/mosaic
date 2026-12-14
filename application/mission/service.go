@@ -21,7 +21,8 @@ type QuickAskInput struct {
 	ProjectID       string // optional: defaults to user's auto-provisioned project
 	AgentID         string // optional: defaults to user's auto-provisioned default agent
 	ModelProviderID string // optional: defaults to org's default provider or mock fallback
-	EntrySource     string // "quick_ask" | "scene_card"
+	EntrySource     string // "quick_ask" | "wizard" | "preset"
+	SceneType       string // optional for mission_intent: research|content|development|custom
 }
 
 type ResearchMissionInput struct {
@@ -145,7 +146,8 @@ func (s *Service) SubmitResearchMission(ctx context.Context, tc tenancy.TenantCo
 		ProjectID:       in.ProjectID,
 		AgentID:         in.AgentID,
 		ModelProviderID: in.ModelProviderID,
-		EntrySource:     "scene_card",
+		EntrySource:     "preset",
+		SceneType:       "research",
 	})
 }
 
@@ -332,9 +334,10 @@ func (s *Service) SubmitQuickAsk(ctx context.Context, tc tenancy.TenantContext, 
 		CreatedAt:      now,
 	}
 
-	entrySource := strings.TrimSpace(in.EntrySource)
-	if entrySource == "" {
-		entrySource = "quick_ask"
+	entrySource := normalizeEntrySource(in.EntrySource)
+	sceneType := strings.TrimSpace(in.SceneType)
+	if sceneType == "" && entrySource == "preset" {
+		sceneType = "research"
 	}
 
 	err = s.tx.WithinTx(ctx, func(txCtx context.Context) error {
@@ -346,6 +349,17 @@ func (s *Service) SubmitQuickAsk(ctx context.Context, tc tenancy.TenantContext, 
 		}
 		if err := s.evidence.AppendEvidence(txCtx, tc, genesisEvidence); err != nil {
 			return err
+		}
+		if entrySource == "wizard" || entrySource == "preset" {
+			st := sceneType
+			if st == "" {
+				st = "custom"
+			}
+			if _, err := s.gov.RecordEvent(txCtx, tc, "mission_intent", map[string]any{
+				"scene_type": st,
+			}); err != nil {
+				return err
+			}
 		}
 		_, err := s.gov.RecordEvent(txCtx, tc, "mission_submit", map[string]any{
 			"entry_source": entrySource,
@@ -704,6 +718,21 @@ func (s *Service) FindLatestRunByMission(ctx context.Context, tc tenancy.TenantC
 		return dommsn.MissionRun{}, shared.ErrForbidden
 	}
 	return s.missions.FindLatestRunByMission(ctx, tc, missionID)
+}
+
+func normalizeEntrySource(raw string) string {
+	switch strings.TrimSpace(raw) {
+	case "", "quick_ask":
+		return "quick_ask"
+	case "wizard":
+		return "wizard"
+	case "preset":
+		return "preset"
+	case "team_mission":
+		return "wizard"
+	default:
+		return "quick_ask"
+	}
 }
 
 func (s *Service) CreateDocument(ctx context.Context, tc tenancy.TenantContext, projectID, title, content string) (dommsn.Document, error) {

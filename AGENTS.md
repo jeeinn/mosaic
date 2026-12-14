@@ -12,7 +12,7 @@
 
 | 文档 | 唯一负责范围（SSOT） | 触发同步更新的场景 |
 |---|---|---|
-| `PRD.md` | 产品目标、L0–L3 上手、Quick Ask、V1.0/V1.1 场景卡、Demo A/B/C、AC 矩阵、埋点语义、不做清单 | 调整用户路径、验收条件或版本范围时 |
+| `PRD.md` | 产品目标、L0–L3 上手、Quick Ask、向导/preset 场景能力、Demo A/B/C、AC 矩阵、埋点语义、不做清单 | 调整用户路径、验收条件或版本范围时 |
 | `DOMAIN-MODEL.md` | 实体与 ID 前缀、禁增 `Mission.mode`、`Event` vs `AuditLog`、状态迁移矩阵与 CAS、双快照/Append-Only/SHA-256、SQLite↔PG 跨库规范、凭据白名单 DTO | 新增/修改表结构、状态边、哈希规范或 DTO 契约时 |
 | `ARCHITECTURE.md` | 模块边界、四大 Port+Adapter、退路架构、Agent Runtime & 四类 Provider、Orchestrator、API 约定（`/api/v1`）、部署拓扑、ADR-001~011 | 变更模块依赖、接口信封/错误码、运行参数或新增 ADR 时 |
 | `ROADMAP.md` | Pre-M0 Spike 闸门、M0→M5 阶段排期、M2.5 垂直切片、双库 CI 接入节点、测试矩阵 | 里程碑验收变更、Spike 结论落地或排期调整时 |
@@ -59,7 +59,7 @@
    严禁使用 SQLite 独有语法、`SELECT FOR UPDATE`、数据库原生 `ENUM`、浮点数存费用、数据库自增 ID 或依赖 SQLite 宽松类型转换（完整十条见 `DOMAIN-MODEL.md §7.2`）。
 
 8. **红线 8 — `Event` 与 `AuditLog` 不混用**  
-   系统流转与产品埋点（`scene_card_click`、`mission_submit`、`artifact_view`）写入 `events` 表；安全/权限/凭据/审批敏感记录写入 `audit_logs` 表；两者均必须携带 `request_id`。
+   系统流转与产品埋点（`mission_intent`、`mission_submit`、`artifact_view`）写入 `events` 表；安全/权限/凭据/审批敏感记录写入 `audit_logs` 表；两者均必须携带 `request_id`。
 
 9. **红线 9 — 请求与执行严格隔离**  
    禁止在 HTTP / Inertia Handler 中同步运行 Agent Loop 或长耗时工具；Web 请求仅负责校验、建单与投递异步执行。
