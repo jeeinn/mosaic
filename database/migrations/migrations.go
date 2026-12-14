@@ -23,4 +23,5 @@ var All = []db.Migration{
 	{Name: "2026_12_14_000110_add_mission_workflow_template", Run: addMissionWorkflowTemplate},
 	{Name: "2026_12_14_000120_fix_sessions_user_id_text", Run: fixSessionsUserIDText},
 	{Name: "2026_12_14_000130_add_integrity_check_async_columns", Run: addIntegrityCheckAsyncColumns},
+	{Name: "2026_12_14_000140_add_work_item_stage_role", Run: addWorkItemStageRole},
 }

@@ -279,10 +279,10 @@ func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (t
 // configuration; the final stage is a Human Gate so the approval path is exercised on first use.
 func defaultWorkflowSeed(orgID, agentID string, now time.Time) (tenancy.DefaultWorkflowSeed, error) {
 	stages := []domwf.StageSpec{
-		{Name: "planning", Required: true, AgentID: agentID},
-		{Name: "research", Required: true, AgentID: agentID},
-		{Name: "report", Required: true, AgentID: agentID},
-		{Name: "human_approval", Required: true, RequiresApproval: true},
+		{Name: "planning", Required: true, AgentID: agentID, StageRole: domwf.RolePlanning},
+		{Name: "research", Required: true, AgentID: agentID, StageRole: domwf.RoleResearch},
+		{Name: "report", Required: true, AgentID: agentID, StageRole: domwf.RoleReport},
+		{Name: "human_approval", Required: true, RequiresApproval: true, StageRole: domwf.RoleReview},
 	}
 	payloadHash, stagesJSON, err := shared.PayloadHash(stages)
 	if err != nil {

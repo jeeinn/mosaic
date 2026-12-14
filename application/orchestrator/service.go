@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	appgov "mosaic/application/governance"
 	"mosaic/application/ports"
@@ -88,6 +89,7 @@ type PlannedWorkItem struct {
 	WorkItemID string `json:"work_item_id"`
 	NodeKey    string `json:"node_key"`
 	StageName  string `json:"stage_name"`
+	StageRole  string `json:"stage_role,omitempty"`
 }
 
 type PlanFreezeResult struct {
@@ -357,12 +359,22 @@ func normalizeStages(stages []domwf.StageSpec) ([]domwf.StageSpec, error) {
 		if name == "" {
 			return nil, fmt.Errorf("%w: stage name cannot be empty", shared.ErrInvalidArgument)
 		}
+		// stage_role is resolved ONCE at creation/version time and persisted, so renaming a stage
+		// later cannot change execution semantics (ARCHITECTURE.md §4.3a, P2-2).
+		role := strings.ToLower(strings.TrimSpace(st.StageRole))
+		if !domwf.IsValidStageRole(role) {
+			return nil, fmt.Errorf("%w: unsupported stage_role %q", shared.ErrInvalidArgument, st.StageRole)
+		}
+		if role == "" {
+			role = domwf.ResolveStageRole("", name)
+		}
 		out = append(out, domwf.StageSpec{
 			Name:             name,
 			Required:         st.Required,
-			RequiresApproval: st.RequiresApproval,
+			RequiresApproval: st.RequiresApproval || domwf.IsApprovalStage(st),
 			AgentID:          strings.TrimSpace(st.AgentID),
 			Responsibility:   strings.TrimSpace(st.Responsibility),
+			StageRole:        role,
 		})
 	}
 	return out, nil
@@ -894,8 +906,7 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 	requiresApproval := false
 	approvalStage := ""
 	for _, st := range stages {
-		low := strings.ToLower(strings.TrimSpace(st.Name))
-		if st.RequiresApproval || low == "human_approval" || low == "approval" {
+		if domwf.IsApprovalStage(st) {
 			requiresApproval = true
 			approvalStage = st.Name
 		}
@@ -938,6 +949,7 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 			MissionRunID:   run.ID,
 			NodeKey:        node.Key,
 			StageName:      node.Stage,
+			StageRole:      node.Role,
 			Title:          node.Title,
 			Description:    node.Description,
 			AgentID:        node.AgentID,
@@ -954,6 +966,7 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 			WorkItemID: wi.ID,
 			NodeKey:    wi.NodeKey,
 			StageName:  wi.StageName,
+			StageRole:  wi.StageRole,
 		})
 	}
 
@@ -1120,12 +1133,12 @@ func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantCont
 	}
 
 	promptText := fmt.Sprintf("Mission Goal: %s\nStage: %s\nTask: %s%s", msn.Goal, wi.StageName, wi.Description, upstreamBuf.String())
-	switch strings.ToLower(wi.StageName) {
-	case "report":
+	switch domwf.ResolveStageRole(wi.StageRole, wi.StageName) {
+	case domwf.RoleReport:
 		promptText = "[Research] " + msn.Goal + upstreamBuf.String()
-	case "writing":
+	case domwf.RoleWriting:
 		promptText = "[Content] " + msn.Goal + upstreamBuf.String()
-	case "develop":
+	case domwf.RoleDevelop:
 		listing, primaryDir, err := s.ensureProjectReposCloned(ctx, tc, msn.ProjectID, run.ID)
 		if err != nil {
 			return failRunningWI(err)
@@ -1133,7 +1146,7 @@ func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantCont
 		promptText = "[Development] " + msn.Goal + upstreamBuf.String() +
 			"\n\n### Read-only clones\n" + listing +
 			"\n\n### Primary workdir (sandbox default)\n" + primaryDir
-	case "test":
+	case domwf.RoleTest:
 		listing, primaryDir, err := s.ensureProjectReposCloned(ctx, tc, msn.ProjectID, run.ID)
 		if err != nil {
 			return failRunningWI(err)
@@ -1467,8 +1480,7 @@ func (s *Service) validatePlanWithMembers(ctx context.Context, tc tenancy.Tenant
 	}
 	var agentStages []domwf.StageSpec
 	for _, st := range stages {
-		low := strings.ToLower(strings.TrimSpace(st.Name))
-		if low == "human_approval" || low == "approval" {
+		if domwf.IsApprovalStage(st) {
 			continue
 		}
 		agentStages = append(agentStages, st)
@@ -1566,8 +1578,7 @@ func (s *Service) validateCandidatePlan(ctx context.Context, tc tenancy.TenantCo
 
 	var agentStages []domwf.StageSpec
 	for _, st := range stages {
-		low := strings.ToLower(strings.TrimSpace(st.Name))
-		if low == "human_approval" || low == "approval" {
+		if domwf.IsApprovalStage(st) {
 			continue
 		}
 		agentStages = append(agentStages, st)
@@ -1879,6 +1890,20 @@ func memberActive(m domtm.MemberSpec) bool {
 	return strings.TrimSpace(m.AgentID) != "" && strings.TrimSpace(m.AgentVersionID) != ""
 }
 
+// stageTitle upper-cases the first character only when it is a single-byte ASCII letter.
+// Slicing stageName[:1] on a multi-byte name (e.g. Chinese) produced invalid UTF-8 and made the
+// run-detail JSON encoder fail with 500 (found by the P2-2 rename test).
+func stageTitle(name string) string {
+	if name == "" {
+		return name
+	}
+	r, size := utf8.DecodeRuneInString(name)
+	if r < utf8.RuneSelf && r >= 'a' && r <= 'z' {
+		return strings.ToUpper(name[:size]) + name[size:]
+	}
+	return name
+}
+
 func buildDefaultDAGPlan(goal string, members []domtm.MemberSpec, stages []domwf.StageSpec) domwf.MissionPlan {
 	enabled := make([]domtm.MemberSpec, 0, len(members))
 	byResp := make(map[string]string, len(members))
@@ -1893,7 +1918,7 @@ func buildDefaultDAGPlan(goal string, members []domtm.MemberSpec, stages []domwf
 	var prevKey string
 	for idx, st := range stages {
 		stageName := strings.ToLower(strings.TrimSpace(st.Name))
-		if stageName == "" || stageName == "human_approval" || stageName == "approval" {
+		if stageName == "" || domwf.IsApprovalStage(st) {
 			continue
 		}
 		agentID := strings.TrimSpace(st.AgentID)
@@ -1915,9 +1940,10 @@ func buildDefaultDAGPlan(goal string, members []domtm.MemberSpec, stages []domwf
 		}
 		nodes = append(nodes, domwf.PlanNode{
 			Key:         key,
-			Title:       fmt.Sprintf("%s: %s", strings.ToUpper(stageName[:1])+stageName[1:], goal),
+			Title:       fmt.Sprintf("%s: %s", stageTitle(stageName), goal),
 			Description: fmt.Sprintf("Execute stage %q for mission goal: %s", stageName, goal),
 			Stage:       stageName,
+			Role:        domwf.ResolveStageRole(st.StageRole, st.Name),
 			AgentID:     agentID,
 			DependsOn:   deps,
 			Priority:    len(stages) - idx,

@@ -48,11 +48,11 @@ func contentPreset() scenePreset {
 			},
 		},
 		Stages: []domwf.StageSpec{
-			{Name: "planning", Required: true},
-			{Name: "research", Required: true},
-			{Name: "writing", Required: true},
-			{Name: "editing", Required: true},
-			{Name: "review", Required: true},
+			{Name: "planning", Required: true, StageRole: domwf.RolePlanning},
+			{Name: "research", Required: true, StageRole: domwf.RoleResearch},
+			{Name: "writing", Required: true, StageRole: domwf.RoleWriting},
+			{Name: "editing", Required: true, StageRole: domwf.RoleWriting},
+			{Name: "review", Required: true, StageRole: domwf.RoleReview},
 			{Name: "human_approval", Required: true, RequiresApproval: true},
 		},
 	}

@@ -40,9 +40,9 @@ func (MissionRepository) CreateMissionBundle(ctx context.Context, tc tenancy.Ten
 		return err
 	}
 	if _, err := db.Exec(ctx,
-		`INSERT INTO work_items (id, organization_id, mission_run_id, node_key, stage_name, title, description, agent_id, agent_version_id, depends_on_json, status, version, priority, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		wi.ID, tc.OrganizationID, wi.MissionRunID, wi.NodeKey, wi.StageName, wi.Title, wi.Description, wi.AgentID, wi.AgentVersionID, wi.DependsOnJSON, string(wi.Status), wi.Version, wi.Priority, wi.CreatedAt.UTC(), wi.UpdatedAt.UTC()); err != nil {
+		`INSERT INTO work_items (id, organization_id, mission_run_id, node_key, stage_name, stage_role, title, description, agent_id, agent_version_id, depends_on_json, status, version, priority, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		wi.ID, tc.OrganizationID, wi.MissionRunID, wi.NodeKey, wi.StageName, wi.StageRole, wi.Title, wi.Description, wi.AgentID, wi.AgentVersionID, wi.DependsOnJSON, string(wi.Status), wi.Version, wi.Priority, wi.CreatedAt.UTC(), wi.UpdatedAt.UTC()); err != nil {
 		return err
 	}
 	_, err := db.Exec(ctx,
@@ -96,9 +96,9 @@ func (MissionRepository) CreateWorkItems(ctx context.Context, tc tenancy.TenantC
 			return shared.ErrCrossTenantAccess
 		}
 		if _, err := db.Exec(ctx,
-			`INSERT INTO work_items (id, organization_id, mission_run_id, node_key, stage_name, title, description, agent_id, agent_version_id, depends_on_json, status, version, priority, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			wi.ID, tc.OrganizationID, wi.MissionRunID, wi.NodeKey, wi.StageName, wi.Title, wi.Description, wi.AgentID, wi.AgentVersionID, wi.DependsOnJSON, string(wi.Status), wi.Version, wi.Priority, wi.CreatedAt.UTC(), wi.UpdatedAt.UTC()); err != nil {
+			`INSERT INTO work_items (id, organization_id, mission_run_id, node_key, stage_name, stage_role, title, description, agent_id, agent_version_id, depends_on_json, status, version, priority, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			wi.ID, tc.OrganizationID, wi.MissionRunID, wi.NodeKey, wi.StageName, wi.StageRole, wi.Title, wi.Description, wi.AgentID, wi.AgentVersionID, wi.DependsOnJSON, string(wi.Status), wi.Version, wi.Priority, wi.CreatedAt.UTC(), wi.UpdatedAt.UTC()); err != nil {
 			return err
 		}
 	}
@@ -324,6 +324,7 @@ type workItemRow struct {
 	MissionRunID   string    `db:"mission_run_id"`
 	NodeKey        string    `db:"node_key"`
 	StageName      string    `db:"stage_name"`
+	StageRole      string    `db:"stage_role"`
 	Title          string    `db:"title"`
 	Description    string    `db:"description"`
 	AgentID        string    `db:"agent_id"`
@@ -343,6 +344,7 @@ func (r workItemRow) toDomain() mission.WorkItem {
 		MissionRunID:   r.MissionRunID,
 		NodeKey:        r.NodeKey,
 		StageName:      r.StageName,
+		StageRole:      r.StageRole,
 		Title:          r.Title,
 		Description:    r.Description,
 		AgentID:        r.AgentID,
@@ -358,7 +360,7 @@ func (r workItemRow) toDomain() mission.WorkItem {
 
 func (MissionRepository) FindWorkItem(ctx context.Context, tc tenancy.TenantContext, workItemID string) (mission.WorkItem, error) {
 	row, err := db.SelectOne[workItemRow](ctx,
-		`SELECT id, organization_id, mission_run_id, node_key, stage_name, title, description, agent_id, agent_version_id, depends_on_json, status, version, priority, created_at, updated_at
+		`SELECT id, organization_id, mission_run_id, node_key, stage_name, stage_role, title, description, agent_id, agent_version_id, depends_on_json, status, version, priority, created_at, updated_at
 		 FROM work_items WHERE organization_id = ? AND id = ?`, tc.OrganizationID, workItemID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
@@ -371,7 +373,7 @@ func (MissionRepository) FindWorkItem(ctx context.Context, tc tenancy.TenantCont
 
 func (MissionRepository) ListWorkItemsByRun(ctx context.Context, tc tenancy.TenantContext, runID string) ([]mission.WorkItem, error) {
 	rows, err := db.Select[workItemRow](ctx,
-		`SELECT id, organization_id, mission_run_id, node_key, stage_name, title, description, agent_id, agent_version_id, depends_on_json, status, version, priority, created_at, updated_at
+		`SELECT id, organization_id, mission_run_id, node_key, stage_name, stage_role, title, description, agent_id, agent_version_id, depends_on_json, status, version, priority, created_at, updated_at
 		 FROM work_items WHERE organization_id = ? AND mission_run_id = ? ORDER BY priority DESC, id ASC`, tc.OrganizationID, runID)
 	if err != nil {
 		return nil, err

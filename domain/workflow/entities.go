@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"mosaic/domain/tenancy"
@@ -13,6 +14,67 @@ type StageSpec struct {
 	RequiresApproval bool   `json:"requires_approval"`
 	AgentID          string `json:"agent_id,omitempty"`
 	Responsibility   string `json:"responsibility,omitempty"`
+	// StageRole drives execution semantics; Name is display-only (ARCHITECTURE.md §4.3a, P2-2).
+	StageRole string `json:"stage_role,omitempty"`
+}
+
+// Stage roles: the single source of stage semantics. Renaming a stage must never change behaviour.
+const (
+	RolePlanning = "planning"
+	RoleResearch = "research"
+	RoleReport   = "report"
+	RoleWriting  = "writing"
+	RoleDevelop  = "develop"
+	RoleTest     = "test"
+	RoleReview   = "review"
+	RoleOther    = "other"
+)
+
+// IsValidStageRole reports whether role is one of the supported values ("" is allowed as legacy).
+func IsValidStageRole(role string) bool {
+	switch role {
+	case "", RolePlanning, RoleResearch, RoleReport, RoleWriting, RoleDevelop, RoleTest, RoleReview, RoleOther:
+		return true
+	}
+	return false
+}
+
+// ResolveStageRole prefers the explicit role and only falls back to the legacy name mapping when
+// the role is empty (historical workflow versions). New versions must set stage_role.
+func ResolveStageRole(role, stageName string) string {
+	if r := strings.ToLower(strings.TrimSpace(role)); r != "" {
+		return r
+	}
+	switch strings.ToLower(strings.TrimSpace(stageName)) {
+	case RoleReport:
+		return RoleReport
+	case RoleWriting:
+		return RoleWriting
+	case RoleDevelop:
+		return RoleDevelop
+	case RoleTest:
+		return RoleTest
+	case RoleReview:
+		return RoleReview
+	case RolePlanning:
+		return RolePlanning
+	case RoleResearch:
+		return RoleResearch
+	}
+	return RoleOther
+}
+
+// IsApprovalStage reports whether a stage is a Human Gate; requires_approval wins over the
+// legacy human_approval/approval name convention.
+func IsApprovalStage(st StageSpec) bool {
+	if st.RequiresApproval {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(st.Name)) {
+	case "human_approval", "approval":
+		return true
+	}
+	return false
 }
 
 const (
@@ -47,6 +109,7 @@ type PlanNode struct {
 	Title       string   `json:"title"`
 	Description string   `json:"description"`
 	Stage       string   `json:"stage"`
+	Role        string   `json:"role,omitempty"`
 	AgentID     string   `json:"agent_id"`
 	DependsOn   []string `json:"depends_on"`
 	Priority    int      `json:"priority"`

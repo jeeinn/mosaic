@@ -17,12 +17,42 @@ const STAGE_PRESETS = [
     'human_approval',
 ] as const;
 
+// stage_role is the source of execution semantics; renaming a stage must not change behaviour
+// (ARCHITECTURE.md §4.3a / P2-2).
+const STAGE_ROLES = [
+    { value: 'planning', label: '规划' },
+    { value: 'research', label: '调研' },
+    { value: 'report', label: '成文报告' },
+    { value: 'writing', label: '写作' },
+    { value: 'develop', label: '编码（克隆仓库）' },
+    { value: 'test', label: '测试（沙箱运行）' },
+    { value: 'review', label: '评审' },
+    { value: 'other', label: '其他（无特殊行为）' },
+] as const;
+
+const ROLE_BY_STAGE_NAME: Record<string, string> = {
+    planning: 'planning',
+    research: 'research',
+    report: 'report',
+    writing: 'writing',
+    develop: 'develop',
+    test: 'test',
+    review: 'review',
+    human_approval: 'review',
+};
+
+function deriveRole(name: string, explicit?: string): string {
+    if (explicit) return explicit;
+    return ROLE_BY_STAGE_NAME[name] || 'other';
+}
+
 type StageDraft = {
     name: string;
     required: boolean;
     requires_approval: boolean;
     agent_id: string;
     responsibility: string;
+    stage_role: string;
     nameMode: 'preset' | 'custom';
 };
 
@@ -35,6 +65,7 @@ function toDraft(partial: Partial<StageDraft> & { name?: string }): StageDraft {
         requires_approval: !!partial.requires_approval,
         agent_id: partial.agent_id || '',
         responsibility: partial.responsibility || '',
+        stage_role: deriveRole(name, partial.stage_role),
         nameMode: name && !isPreset ? 'custom' : 'preset',
     };
 }
@@ -52,7 +83,8 @@ function stageSummary(stagesJSON: string): string {
             .map((s) => {
                 const who = s.agent_id || s.responsibility || '';
                 const gate = s.requires_approval ? ' [审批]' : '';
-                return `${s.name}${who ? `(${who})` : ''}${gate}`;
+                const role = s.stage_role ? `{${s.stage_role}}` : '';
+                return `${s.name}${role}${who ? `(${who})` : ''}${gate}`;
             })
             .join(' → ');
     } catch {
@@ -103,6 +135,7 @@ function onPresetSelect(st: StageDraft, value: string) {
 function onApprovalToggle(st: StageDraft) {
     if (st.requires_approval && !st.name.trim()) {
         st.name = 'human_approval';
+        st.stage_role = 'review';
         st.nameMode = 'preset';
     }
 }
@@ -116,6 +149,7 @@ function normalizeStages(stages: StageDraft[]) {
             requires_approval: !!s.requires_approval,
             agent_id: s.agent_id || undefined,
             responsibility: s.responsibility.trim() || undefined,
+            stage_role: s.stage_role || undefined,
         }));
 }
 
@@ -209,6 +243,9 @@ async function publish() {
                             </button>
                         </template>
                     </div>
+                    <select v-model="st.stage_role" class="rounded border border-zinc-300 px-2 py-1 text-xs" title="执行语义（改名不影响）">
+                        <option v-for="r in STAGE_ROLES" :key="r.value" :value="r.value">{{ r.label }}</option>
+                    </select>
                     <select v-model="st.agent_id" class="rounded border border-zinc-300 px-2 py-1 text-xs">
                         <option value="">（按职责匹配）</option>
                         <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>

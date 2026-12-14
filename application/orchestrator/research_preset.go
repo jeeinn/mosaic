@@ -82,11 +82,11 @@ func researchPreset() scenePreset {
 			},
 		},
 		Stages: []domwf.StageSpec{
-			{Name: "planning", Required: true},
-			{Name: "research", Required: true},
-			{Name: "analysis", Required: true},
-			{Name: "report", Required: true},
-			{Name: "review", Required: true},
+			{Name: "planning", Required: true, StageRole: domwf.RolePlanning},
+			{Name: "research", Required: true, StageRole: domwf.RoleResearch},
+			{Name: "analysis", Required: true, StageRole: domwf.RoleResearch},
+			{Name: "report", Required: true, StageRole: domwf.RoleReport},
+			{Name: "review", Required: true, StageRole: domwf.RoleReview},
 			{Name: "human_approval", Required: true, RequiresApproval: true},
 		},
 	}

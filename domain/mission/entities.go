@@ -48,6 +48,7 @@ type WorkItem struct {
 	MissionRunID   string         `json:"mission_run_id"`
 	NodeKey        string         `json:"node_key,omitempty"`
 	StageName      string         `json:"stage_name,omitempty"`
+	StageRole      string         `json:"stage_role,omitempty"`
 	Title          string         `json:"title"`
 	Description    string         `json:"description"`
 	AgentID        string         `json:"agent_id"`

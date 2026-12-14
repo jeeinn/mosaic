@@ -45,10 +45,10 @@ func developmentPreset() scenePreset {
 			},
 		},
 		Stages: []domwf.StageSpec{
-			{Name: "planning", Required: true},
-			{Name: "develop", Required: true},
-			{Name: "test", Required: true},
-			{Name: "review", Required: true},
+			{Name: "planning", Required: true, StageRole: domwf.RolePlanning},
+			{Name: "develop", Required: true, StageRole: domwf.RoleDevelop},
+			{Name: "test", Required: true, StageRole: domwf.RoleTest},
+			{Name: "review", Required: true, StageRole: domwf.RoleReview},
 			{Name: "human_approval", Required: true, RequiresApproval: true},
 		},
 	}
