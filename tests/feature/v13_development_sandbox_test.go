@@ -54,9 +54,27 @@ func TestV13DevelopmentSandboxTestRun(t *testing.T) {
 
 	foundSandbox := false
 	for _, ex := range paused.Executions {
-		if strings.Contains(ex.ToolCallsJSON, `"tool_name":"sandbox.test.run"`) ||
-			strings.Contains(ex.ToolCallsJSON, `"name":"sandbox.test.run"`) {
-			foundSandbox = true
+		var calls []map[string]any
+		if err := json.Unmarshal([]byte(ex.ToolCallsJSON), &calls); err != nil {
+			// PG jsonb / compact SQLite may wrap differently; fall back to raw scan of unmarshaled object.
+			var one map[string]any
+			if err2 := json.Unmarshal([]byte(ex.ToolCallsJSON), &one); err2 == nil {
+				calls = []map[string]any{one}
+			} else {
+				continue
+			}
+		}
+		for _, c := range calls {
+			name, _ := c["tool_name"].(string)
+			if name == "" {
+				name, _ = c["name"].(string)
+			}
+			if name == "sandbox.test.run" {
+				foundSandbox = true
+				break
+			}
+		}
+		if foundSandbox {
 			break
 		}
 	}

@@ -2,6 +2,7 @@ package tests
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"go.laravel.com/laraveltest"
@@ -15,13 +16,29 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 		dbURL = "sqlite::memory:"
 	}
 
+	sessionDriver := os.Getenv("MOSAIC_TEST_SESSION_DRIVER")
+	if sessionDriver == "" {
+		sessionDriver = "memory"
+	}
+	workflowStore := os.Getenv("MOSAIC_TEST_WORKFLOW_STORE")
+	if workflowStore == "" {
+		workflowStore = "memory"
+	}
+	dbMaxConn := "1"
+	if strings.HasPrefix(dbURL, "postgres") {
+		dbMaxConn = "4"
+	}
+	if v := os.Getenv("MOSAIC_TEST_DB_MAX_CONNECTIONS"); v != "" {
+		dbMaxConn = v
+	}
+
 	with = append([]laraveltest.Option{
 		laraveltest.Env(map[string]string{
 			"APP_ENV":              "testing",
 			"APP_DEBUG":            "true",
 			"ARTIFACT_STORAGE_DIR": t.TempDir(),
 			"DATABASE_URL":         dbURL,
-			"DB_MAX_CONNECTIONS":   "1",
+			"DB_MAX_CONNECTIONS":   dbMaxConn,
 			"BCRYPT_ROUNDS":        "4",
 			"BROADCAST_CONNECTION": "discard",
 			"CACHE_STORE":          "memory",
@@ -31,9 +48,9 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 			"OTEL_SDK_DISABLED":    "true",
 			"QUEUE_CONNECTION":     "sync",
 			"SEARCH_ENGINE":        "database",
-			"SESSION_DRIVER":       "memory",
+			"SESSION_DRIVER":       sessionDriver,
 			"SMS_SENDER":           "log",
-			"WORKFLOW_STORE":       "memory",
+			"WORKFLOW_STORE":       workflowStore,
 		}),
 		laraveltest.RefreshDatabase,
 	}, with...)
