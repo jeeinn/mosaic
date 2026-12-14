@@ -10,7 +10,6 @@ import (
 	domgov "mosaic/domain/governance"
 	"mosaic/domain/shared"
 	"mosaic/domain/tenancy"
-	"mosaic/providers/webhook"
 )
 
 type CreateSecretInput struct {
@@ -29,6 +28,7 @@ type Service struct {
 	quotas    domgov.QuotaRepository
 	inspector domgov.IntegrityCheckRepository
 	webhooks  domgov.WebhookRepository
+	webhookIO domgov.WebhookSender
 }
 
 func NewService(
@@ -304,7 +304,7 @@ func (s *Service) CreateWebhookEndpoint(ctx context.Context, tc tenancy.TenantCo
 	if url == "" || secretID == "" || len(in.Events) == 0 {
 		return domgov.WebhookEndpointDTO{}, fmt.Errorf("%w: url, secret_id, and events are required", shared.ErrInvalidArgument)
 	}
-	if err := webhook.ValidatePublicURL(url, in.AllowPrivate); err != nil {
+	if err := s.webhookIO.ValidatePublicURL(url, in.AllowPrivate); err != nil {
 		return domgov.WebhookEndpointDTO{}, fmt.Errorf("%w: %v", shared.ErrForbidden, err)
 	}
 	sec, err := s.secrets.FindByID(ctx, tc, secretID)
@@ -418,3 +418,6 @@ func (s *Service) DecryptSecretPlain(ctx context.Context, tc tenancy.TenantConte
 	}
 	return s.cipher.Decrypt(sec.CiphertextB64, sec.NonceB64, sec.KeyVersion)
 }
+
+// WithWebhookSender injects the outbound webhook Port (ARCHITECTURE.md §3.4).
+func (s *Service) WithWebhookSender(sender domgov.WebhookSender) { s.webhookIO = sender }

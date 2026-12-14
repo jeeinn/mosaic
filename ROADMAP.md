@@ -283,7 +283,7 @@
 
 ---
 
-## 3.8 V1.5 演进规划：结构收敛（Port 化 → 后台巡检）— 🔲 进行中
+## 3.8 V1.5 演进规划：结构收敛（Port 化 → 后台巡检）— 🔧 S1/S2 完成 · S3/S4 待做
 
 > **规划目标**：修复审计发现的「声明已隔离、实现仍穿透」问题，让 `application/` 真正零基础设施依赖，从而可脱离真实文件系统/网络做单测；并把同步巡检移出请求链路。  
 > **约束**：不改任何业务语义、不改 API 契约、不改红线 10；每个任务必须带回归测试并保持双库矩阵绿。
@@ -292,8 +292,10 @@
 
 | 周期 | 任务编号 | 任务名称 | 核心交付 | 验收标准与必补测试 |
 |---|---|---|---|---|
-| **Week 1** | **V1.5-S1** | **VCS / Webhook / 模型目录 Port 化** | `domain/vcs.RepoProvider`、`domain/governance.WebhookSender`、`domain/agent.ModelCatalog` 接口落地；`providers/*` 提供实现；`services/services.go` 组合根注入；`application/` 全部改为接口调用（含克隆目录布局 `RunDir/RepoDir/MarkPrimary` 与 `IsCloned`） | 1) `application/**` 零 `mosaic/providers` 引用；2) 现有 SQLite + PG 双库 `tests/feature` 全绿；3) 新增应用层单测：用 fake `RepoProvider` 覆盖「无仓库 / SSH 缺密钥 / 克隆失败 / push 前置校验」四条分支 |
-| **Week 1** | **V1.5-S2** | **archcheck 扩展** | `scripts/archcheck` 新增 `application` 禁止 `mosaic/providers`、`os/exec`、`path/filepath`；保留既有框架/SQL 驱动禁令 | `go run ./scripts/archcheck` 在这些违规出现时非零退出；CI 调用不变 |
+| **Week 1** | **V1.5-S1** ✅ | **VCS / Webhook / 模型目录 Port 化** | `domain/vcs.RepoProvider`、`domain/governance.WebhookSender`、`domain/agent.ModelCatalog` 接口落地；`providers/*` 提供实现；`services/services.go` 组合根注入；`application/` 全部改为接口调用（含克隆目录布局 `RunDir/RepoDir/MarkPrimary` 与 `IsCloned`） | 1) `application/**` 零 `mosaic/providers` 引用；2) 现有 SQLite + PG 双库 `tests/feature` 全绿；3) 新增应用层单测：用 fake `RepoProvider` 覆盖「无仓库 / SSH 缺密钥 / 克隆失败 / push 前置校验」四条分支 |
+| **Week 1** | **V1.5-S2** ✅ | **archcheck 扩展** | `scripts/archcheck` 新增 `application` 禁止 `mosaic/providers`、`os/exec`、`path/filepath`；保留既有框架/SQL 驱动禁令 | `go run ./scripts/archcheck` 在这些违规出现时非零退出；CI 调用不变 |
+> **S1/S2 落地记录（2026-12-14）**：`domain/vcs.RepoProvider`（含 `RunDir/RepoDir/MarkPrimary/IsCloned`）、`domain/agent.ModelCatalog`、`domain/governance.WebhookSender` 已落地；实现分别位于 `providers/vcs|llm|webhook`，由 `services/services.go` 注入；`application/` 已零 `mosaic/providers` 引用，`os/exec`、`path/filepath` 亦清零（`os` 仅剩 env 读取且已迁入 provider）。`archcheck` 新增 application 专属三条禁令并补单测；`application/tenancy` 首次拥有 5 个无基础设施单测（fake `RepoProvider`）。双库 `tests/feature` 全绿。
+
 | **Week 2** | **V1.5-S3** | **巡检 Job 化**（P1-7 完整版） | `POST /integrity-checks` 只投递 Job 并返回 `check_id`；Worker 后台执行；补 `max_duration` 上限与 `sleep_ms` 默认 200 | 请求不再同步扫描；超时后 `status=aborted` 且已检查数落库；`GET /integrity-checks/{id}` 可轮询 |
 | **Week 2** | **V1.5-S4** | **克隆目录回收** | `storage/clones` TTL 清理 Job（保留最近 N 次运行 + 按 `created_at` 过期），配合 P1-4 凭据不落盘 | 过期目录被删除；运行中的克隆不被误删；有审计记录 |
 

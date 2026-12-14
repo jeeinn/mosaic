@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -20,8 +18,8 @@ import (
 	"mosaic/domain/shared"
 	domtm "mosaic/domain/team"
 	"mosaic/domain/tenancy"
+	domvcs "mosaic/domain/vcs"
 	domwf "mosaic/domain/workflow"
-	"mosaic/providers/vcs"
 )
 
 type CreateTeamInput struct {
@@ -122,6 +120,8 @@ type Service struct {
 	leases      dommsn.LeaseRepository
 	sideEffects dommsn.SideEffectRepository
 	storage     domrt.ArtifactStorage
+	repo        domvcs.RepoProvider
+	webhooks    domgov.WebhookSender
 	gov         *appgov.Service
 }
 
@@ -1585,6 +1585,9 @@ func (s *Service) ensureProjectReposCloned(ctx context.Context, tc tenancy.Tenan
 	if s.tenancy == nil || strings.TrimSpace(projectID) == "" {
 		return "", "", fmt.Errorf("%w: project_id is required for development clone", shared.ErrInvalidArgument)
 	}
+	if s.repo == nil {
+		return "", "", fmt.Errorf("%w: vcs provider not configured", shared.ErrInvalidArgument)
+	}
 	repos, err := s.tenancy.ListProjectRepos(ctx, tc, projectID)
 	if err != nil {
 		return "", "", err
@@ -1592,17 +1595,17 @@ func (s *Service) ensureProjectReposCloned(ctx context.Context, tc tenancy.Tenan
 	if len(repos) == 0 {
 		return "", "", fmt.Errorf("%w: project has no registered repositories", shared.ErrInvalidArgument)
 	}
-	root := vcs.CloneDir(tc.WorkspaceID, projectID, missionRunID)
+	root := s.repo.RunDir(tc.WorkspaceID, projectID, missionRunID)
 	primary := repos[0]
-	if err := vcs.WritePrimaryMarker(root, primary.ID); err != nil {
+	if err := s.repo.MarkPrimary(root, primary.ID); err != nil {
 		return "", "", err
 	}
 	var b strings.Builder
 	for i, repo := range repos {
-		dest := vcs.RepoCloneDir(tc.WorkspaceID, projectID, missionRunID, repo.ID)
+		dest := s.repo.RepoDir(tc.WorkspaceID, projectID, missionRunID, repo.ID)
 		var files string
 		var cloneErr error
-		if vcs.IsSSHRepoURL(repo.CloneURL) {
+		if s.repo.IsSSHURL(repo.CloneURL) {
 			pem, pemErr := s.resolveDeployPrivateKey(ctx, tc, repo)
 			if pemErr != nil {
 				return "", "", pemErr
@@ -1610,13 +1613,13 @@ func (s *Service) ensureProjectReposCloned(ctx context.Context, tc tenancy.Tenan
 			if pem == "" {
 				return "", "", fmt.Errorf("%w: SSH repo requires an active deploy credential", shared.ErrInvalidArgument)
 			}
-			files, cloneErr = vcs.EnsureCloneSSH(ctx, repo.CloneURL, dest, pem)
+			files, cloneErr = s.repo.CloneSSH(ctx, repo.CloneURL, dest, pem)
 		} else {
 			token, tokErr := s.resolveRepoReadTokenByURL(ctx, tc, repo)
 			if tokErr != nil {
 				return "", "", tokErr
 			}
-			files, cloneErr = vcs.EnsureCloneURL(ctx, repo.CloneURL, dest, token)
+			files, cloneErr = s.repo.CloneHTTPS(ctx, repo.CloneURL, dest, token)
 		}
 		if cloneErr != nil {
 			return "", "", cloneErr
@@ -1640,6 +1643,9 @@ func (s *Service) PushMissionBranch(ctx context.Context, tc tenancy.TenantContex
 	if s.tenancy == nil {
 		return "", fmt.Errorf("%w: tenancy not configured", shared.ErrInvalidArgument)
 	}
+	if s.repo == nil {
+		return "", fmt.Errorf("%w: vcs provider not configured", shared.ErrInvalidArgument)
+	}
 	run, err := s.missions.FindRun(ctx, tc, runID)
 	if err != nil {
 		return "", err
@@ -1659,7 +1665,7 @@ func (s *Service) PushMissionBranch(ctx context.Context, tc tenancy.TenantContex
 		return "", fmt.Errorf("%w: project has no repositories", shared.ErrInvalidArgument)
 	}
 	primary := repos[0]
-	if !vcs.IsSSHRepoURL(primary.CloneURL) {
+	if !s.repo.IsSSHURL(primary.CloneURL) {
 		return "", fmt.Errorf("%w: primary repo must use SSH for push", shared.ErrInvalidArgument)
 	}
 	pem, err := s.resolveDeployPrivateKey(ctx, tc, primary)
@@ -1673,14 +1679,14 @@ func (s *Service) PushMissionBranch(ctx context.Context, tc tenancy.TenantContex
 	if err != nil {
 		return "", err
 	}
-	dest := vcs.RepoCloneDir(tc.WorkspaceID, msn.ProjectID, run.ID, primary.ID)
-	if _, err := os.Stat(filepath.Join(dest, ".git")); err != nil {
+	dest := s.repo.RepoDir(tc.WorkspaceID, msn.ProjectID, run.ID, primary.ID)
+	if !s.repo.IsCloned(dest) {
 		if _, _, err := s.ensureProjectReposCloned(ctx, tc, msn.ProjectID, run.ID); err != nil {
 			return "", err
 		}
 	}
 	branch := "ai/task-" + run.ID
-	if err := vcs.PushBranch(ctx, dest, pem, branch, vcs.PushBranchOpts{UnifiedDiff: patchText}); err != nil {
+	if err := s.repo.Push(ctx, dest, pem, branch, domvcs.PushOptions{UnifiedDiff: patchText}); err != nil {
 		return "", err
 	}
 	_ = s.gov.AppendAuditLog(ctx, tc.OrganizationID, tc.UserID, "vcs.branch_pushed", "mission_run", run.ID, "success", tc.RequestID, map[string]any{

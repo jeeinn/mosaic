@@ -10,16 +10,21 @@ import (
 	"mosaic/application/ports"
 	"mosaic/domain/shared"
 	domten "mosaic/domain/tenancy"
-	"mosaic/providers/vcs"
+	domvcs "mosaic/domain/vcs"
 )
 
 type Service struct {
-	tx    ports.TxManager
-	clock ports.Clock
-	repo  domten.TenancyRepository
-	users domten.UserRepository
-	gov   *appgov.Service
+	tx      ports.TxManager
+	clock   ports.Clock
+	repo    domten.TenancyRepository
+	users   domten.UserRepository
+	gov     *appgov.Service
+	vcsRepo domvcs.RepoProvider
 }
+
+// WithRepoProvider injects the VCS Port used for repo URL validation, deploy keys and probes
+// (ARCHITECTURE.md §3.4). Without it, repo/deploy-credential endpoints fail fast.
+func (s *Service) WithRepoProvider(repo domvcs.RepoProvider) { s.vcsRepo = repo }
 
 func NewService(tx ports.TxManager, clock ports.Clock, repo domten.TenancyRepository, users domten.UserRepository, gov *appgov.Service) *Service {
 	return &Service{tx: tx, clock: clock, repo: repo, users: users, gov: gov}
@@ -322,6 +327,9 @@ func (s *Service) CreateProjectRepo(ctx context.Context, tc domten.TenantContext
 	if !tc.Role.CanWriteResources() {
 		return domten.ProjectRepo{}, shared.ErrForbidden
 	}
+	if s.vcsRepo == nil {
+		return domten.ProjectRepo{}, fmt.Errorf("%w: vcs provider not configured", shared.ErrInvalidArgument)
+	}
 	proj, err := s.repo.FindProject(ctx, tc, projectID)
 	if err != nil {
 		return domten.ProjectRepo{}, err
@@ -331,8 +339,8 @@ func (s *Service) CreateProjectRepo(ctx context.Context, tc domten.TenantContext
 	secretID = strings.TrimSpace(secretID)
 
 	var repo string
-	if vcs.IsSSHRepoURL(cloneURL) {
-		repo, err = vcs.ValidateSSHRepoURL(cloneURL)
+	if s.vcsRepo.IsSSHURL(cloneURL) {
+		repo, err = s.vcsRepo.NormalizeSSHURL(cloneURL)
 		if err != nil {
 			return domten.ProjectRepo{}, err
 		}
@@ -343,7 +351,7 @@ func (s *Service) CreateProjectRepo(ctx context.Context, tc domten.TenantContext
 		}
 	} else {
 		// Legacy HTTPS read-only path (compatibility).
-		repo, err = vcs.ValidatePublicRepoURL(cloneURL)
+		repo, err = s.vcsRepo.NormalizeHTTPSURL(cloneURL)
 		if err != nil {
 			return domten.ProjectRepo{}, err
 		}
@@ -411,7 +419,7 @@ func (s *Service) CreateDeployCredential(ctx context.Context, tc domten.TenantCo
 	default:
 		return domten.DeployCredentialDTO{}, fmt.Errorf("%w: scope_type must be project or workspace", shared.ErrInvalidArgument)
 	}
-	pair, err := vcs.GenerateEd25519DeployKey()
+	pair, err := s.vcsRepo.GenerateDeployKey()
 	if err != nil {
 		return domten.DeployCredentialDTO{}, err
 	}
@@ -493,6 +501,9 @@ func (s *Service) ProbeProjectRepo(ctx context.Context, tc domten.TenantContext,
 	if !tc.Role.CanWriteResources() {
 		return shared.ErrForbidden
 	}
+	if s.vcsRepo == nil {
+		return fmt.Errorf("%w: vcs provider not configured", shared.ErrInvalidArgument)
+	}
 	repo, err := s.repo.FindProjectRepo(ctx, tc, repoID)
 	if err != nil {
 		return err
@@ -504,12 +515,15 @@ func (s *Service) ProbeProjectRepo(ctx context.Context, tc domten.TenantContext,
 	if priv == "" {
 		return fmt.Errorf("%w: bind a deploy credential before probing SSH repo", shared.ErrInvalidArgument)
 	}
-	return vcs.ProbeSSH(ctx, repo.CloneURL, priv)
+	return s.vcsRepo.Probe(ctx, repo.CloneURL, priv)
 }
 
 // ResolveRepoAuth returns SSH private key PEM and whether the URL is SSH.
 func (s *Service) ResolveRepoAuth(ctx context.Context, tc domten.TenantContext, repo domten.ProjectRepo) (privatePEM string, isSSH bool, err error) {
-	if vcs.IsSSHRepoURL(repo.CloneURL) {
+	if s.vcsRepo == nil {
+		return "", false, fmt.Errorf("%w: vcs provider not configured", shared.ErrInvalidArgument)
+	}
+	if s.vcsRepo.IsSSHURL(repo.CloneURL) {
 		pem, err := s.resolveRepoPrivateKey(ctx, tc, repo)
 		return pem, true, err
 	}

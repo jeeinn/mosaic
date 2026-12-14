@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -13,8 +12,8 @@ import (
 	domrt "mosaic/domain/runtime"
 	"mosaic/domain/shared"
 	"mosaic/domain/tenancy"
+	domvcs "mosaic/domain/vcs"
 	domwf "mosaic/domain/workflow"
-	"mosaic/providers/webhook"
 )
 
 type DecideApprovalInput struct {
@@ -39,6 +38,16 @@ func (s *Service) WithSideEffects(repo dommsn.SideEffectRepository) {
 
 func (s *Service) WithArtifactStorage(store domrt.ArtifactStorage) {
 	s.storage = store
+}
+
+// WithWebhookSender injects the outbound webhook Port (ARCHITECTURE.md §3.4).
+func (s *Service) WithWebhookSender(sender domgov.WebhookSender) {
+	s.webhooks = sender
+}
+
+// WithRepoProvider injects the VCS Port (ARCHITECTURE.md §3.4).
+func (s *Service) WithRepoProvider(repo domvcs.RepoProvider) {
+	s.repo = repo
 }
 
 // RequestApproval creates a pending Human Gate Approval bound to RunSnapshot and pauses
@@ -447,7 +456,6 @@ func (s *Service) dispatchWebhooks(ctx context.Context, tc tenancy.TenantContext
 	if err != nil {
 		return
 	}
-	allowPrivate := os.Getenv("MOSAIC_ALLOW_PRIVATE_WEBHOOK") == "1"
 	for _, ep := range endpoints {
 		var events []string
 		_ = json.Unmarshal([]byte(ep.EventsJSON), &events)
@@ -474,7 +482,7 @@ func (s *Service) dispatchWebhooks(ctx context.Context, tc tenancy.TenantContext
 			})
 			continue
 		}
-		err = webhook.Dispatch(ctx, ep.URL, plain, event, idemKey, body, allowPrivate)
+		err = s.webhooks.Dispatch(ctx, ep.URL, plain, event, idemKey, body, false)
 		if s.sideEffects != nil {
 			status := "confirmed"
 			out := "ok"

@@ -17,6 +17,26 @@ func TestCheckImportsClean(t *testing.T) {
 	}
 }
 
+func TestCheckImportsRejectsProviderAndInfraDepsInApplication(t *testing.T) {
+	violations := CheckImports(map[string][]string{
+		"mosaic/application/orchestrator": {"mosaic/providers/vcs", "os/exec", "path/filepath", "os"},
+		// providers/ itself may import domain and stdlib infra — only application/ is restricted.
+		"mosaic/domain/vcs": {"context"},
+	})
+	if len(violations) != 3 {
+		t.Fatalf("expected 3 violations, got %d: %v", len(violations), violations)
+	}
+	joined := strings.Join(violations, "\n")
+	for _, want := range []string{"mosaic/providers/vcs", "os/exec", "path/filepath"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("expected violation mentioning %q, got:\n%s", want, joined)
+		}
+	}
+	if strings.Contains(joined, `"os"`) {
+		t.Errorf("os must stay allowed for env reads, got:\n%s", joined)
+	}
+}
+
 func TestCheckImportsRejectsFrameworkAndUpwardDeps(t *testing.T) {
 	violations := CheckImports(map[string][]string{
 		"mosaic/domain/mission":     {"go.laravel.com/db", "mosaic/application/ports"},

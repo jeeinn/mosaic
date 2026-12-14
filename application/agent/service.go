@@ -11,7 +11,6 @@ import (
 	domgov "mosaic/domain/governance"
 	"mosaic/domain/shared"
 	"mosaic/domain/tenancy"
-	"mosaic/providers/llm"
 )
 
 type CreateModelProviderInput struct {
@@ -51,6 +50,7 @@ type Service struct {
 	agents    domagt.AgentRepository
 	secrets   domgov.SecretRepository
 	usage     domagt.UsageRepository
+	catalog   domagt.ModelCatalog
 	gov       *appgov.Service
 }
 
@@ -108,7 +108,7 @@ func (s *Service) ListProviderModels(ctx context.Context, tc tenancy.TenantConte
 			return nil, err
 		}
 	}
-	items, err := llm.ListModels(ctx, &cfg, apiKey)
+	items, err := s.catalog.ListModels(ctx, &cfg, apiKey)
 	if err != nil {
 		return []ModelCatalogItem{}, nil
 	}
@@ -401,3 +401,6 @@ func (s *Service) UsageSummary(ctx context.Context, tc tenancy.TenantContext) (d
 	}
 	return s.usage.Summarize(ctx, tc)
 }
+
+// WithModelCatalog injects the model catalog Port (ARCHITECTURE.md §3.4).
+func (s *Service) WithModelCatalog(catalog domagt.ModelCatalog) { s.catalog = catalog }

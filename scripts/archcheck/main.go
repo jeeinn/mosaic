@@ -25,6 +25,14 @@ var forbiddenPrefixesCommon = []string{
 	"mosaic/services",
 }
 
+// Forbidden for application/ only: external systems must go through domain/ Ports, and process
+// execution / filesystem layout belong to adapters or providers (ARCHITECTURE.md §3.2, ADR-012).
+var forbiddenPrefixesAppOnly = []string{
+	"mosaic/providers",
+	"os/exec",
+	"path/filepath",
+}
+
 type goListPkg struct {
 	ImportPath string   `json:"ImportPath"`
 	Imports    []string `json:"Imports"`
@@ -46,6 +54,13 @@ func CheckImports(pkgImports map[string][]string) []string {
 			}
 			if isDomain && (imp == "mosaic/application" || strings.HasPrefix(imp, "mosaic/application/")) {
 				violations = append(violations, fmt.Sprintf("%s (domain layer) must not import application layer %s", pkg, imp))
+			}
+			if isApp {
+				for _, bad := range forbiddenPrefixesAppOnly {
+					if imp == bad || strings.HasPrefix(imp, bad+"/") {
+						violations = append(violations, fmt.Sprintf("%s (application layer) must use a domain Port instead of %s", pkg, imp))
+					}
+				}
 			}
 		}
 	}

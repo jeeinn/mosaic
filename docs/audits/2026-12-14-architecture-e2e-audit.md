@@ -381,12 +381,42 @@ if o, err := runOut("apply", "--check", patchPath); err != nil {
 
 ### 仍未做（按优先级）
 
-1. `VCSProvider` Port 抽离 + archcheck 扩展（P1-5，结构项）。
-2. 完整性巡检 Job 化 + `max_duration`（P1-7 完整版）。
-3. `storage/clones` TTL 清理 Job（P1-4 配套）。
-4. `Planner` 真 DAG / `stage_role` 显式字段（P2-1/P2-2）。
-5. U-10（取消执行降级）、U-13（设置页测试连接）、U-14（单租户收起下拉）。
-6. 浏览器截图在长轮询页面多次 `Page.captureScreenshot` 超时 —— 本轮以 DOM 断言替代；若需视觉回归建议接入 Playwright 截图用例。
+0. ~~`VCSProvider` Port 抽离 + archcheck 扩展（P1-5）~~ **已落地，见 §5.9**。
+1. 完整性巡检 Job 化 + `max_duration`（P1-7 完整版）。
+2. `storage/clones` TTL 清理 Job（P1-4 配套）。
+3. `Planner` 真 DAG / `stage_role` 显式字段（P2-1/P2-2）。
+4. U-10（取消执行降级）、U-13（设置页测试连接）、U-14（单租户收起下拉）。
+5. 浏览器截图在长轮询页面多次 `Page.captureScreenshot` 超时 —— 本轮以 DOM 断言替代；若需视觉回归建议接入 Playwright 截图用例。
+
+---
+
+## 5.9 P1-5 落地记录（2026-12-14 19:4x · V1.5-S1/S2）
+
+**先契约后实现**：`ARCHITECTURE.md §3.2` 收紧禁令、新增 §3.4「外部系统 Port」、§4.3 标注 `VCSProvider` 的 Port 位置、补 **ADR-012**；`ROADMAP.md §3.8` 立 V1.5 四项任务与验收口径。契约提交 `5ec2759`，实现随后。
+
+### 交付
+
+| 项 | 内容 |
+|---|---|
+| `domain/vcs.RepoProvider` | `IsSSHURL` / `NormalizeSSHURL` / `NormalizeHTTPSURL` / `HostPort` / `GenerateDeployKey` / `Probe` / `CloneSSH` / `CloneHTTPS` / `IsCloned` / `Push` / `RunDir` / `RepoDir` / `MarkPrimary` |
+| `domain/agent.ModelCatalog` | `ListModels`（→ `ModelCatalogEntry`） |
+| `domain/governance.WebhookSender` | `ValidatePublicURL` / `Dispatch` |
+| 实现与装配 | `providers/vcs.Provider`、`providers/llm.Catalog`、`providers/webhook.Sender`；`services/services.go` 注入 `WithRepoProvider` / `WithModelCatalog` / `WithWebhookSender` |
+| 应用层改造 | orchestrator 与 tenancy 全面改用 Port；`os.Stat + filepath.Join(dest,".git")` 收敛为 `IsCloned`；克隆目录布局改由 `RunDir/RepoDir/MarkPrimary` 提供；`MOSAIC_ALLOW_PRIVATE_WEBHOOK` 下沉到 provider 内部 |
+| 门禁 | `scripts/archcheck` 对 `application/**` 新增禁止 `mosaic/providers`、`os/exec`、`path/filepath`（`os` 保留用于 env），并补 `TestCheckImportsRejectsProviderAndInfraDepsInApplication` |
+| 单测 | `application/tenancy/ports_test.go`：5 个无基础设施用例（缺 Port 快速失败、非法 SSH URL 不落库、Port 归一化结果落库、HTTPS 不需要 SSH 鉴权、无凭据不发起 probe） |
+
+### 验证
+
+- `go run ./scripts/archcheck` → `OK: checked 17 packages … zero forbidden imports`（新增 `domain/vcs` 后由 16 → 17）。
+- `grep -rn "mosaic/providers" application/` → 空；`application/` 中 `os/exec`、`path/filepath` 清零。
+- `go build` / `go vet` / `gofmt -l` 干净；`application/tenancy` 从 `[no test files]` 变为有测试通过。
+- SQLite 全量绿；**PostgreSQL 16 `tests/feature` 强制重跑绿（17.4s，`-count=1`）**。
+
+### 说明
+
+- `providers/vcs` 仍保留包级函数供 provider 自身单测使用（§3.4「过渡约定」），但 `application/` 已无包级调用。
+- 剩余 S3（巡检 Job 化）/ S4（clones GC）在 `ROADMAP §3.8` 待做。
 
 ---
 

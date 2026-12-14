@@ -22,6 +22,7 @@ import (
 	domrt "mosaic/domain/runtime"
 	"mosaic/providers/llm"
 	"mosaic/providers/storage"
+	"mosaic/providers/webhook"
 	"mosaic/providers/vcs"
 	"mosaic/runtime/loop"
 	"mosaic/runtime/policy"
@@ -147,13 +148,21 @@ func New(env *config.Env, app *laravel.App) Services {
 	jobDispatcher := queueadapter.JobDispatcher{}
 	wfEngine := queueadapter.WorkflowEngine{}
 
+	// External-system Ports (ARCHITECTURE.md §3.4): application/ only sees these interfaces.
+	repoProvider := vcs.NewProvider()
+	modelCatalog := llm.NewCatalog()
+	webhookSender := webhook.NewSender()
+
 	webhookRepo := orm.WebhookRepository{}
 	govSvc := appgov.NewService(tx, clock, cipher, secretRepo, eventRepo, auditRepo)
 	govSvc.WithQuotaAndInspector(quotaRepo, inspectorRepo)
 	govSvc.WithWebhooks(webhookRepo)
+	govSvc.WithWebhookSender(webhookSender)
 	idSvc := appid.NewService(tx, clock, hasher, userRepo, tenancyRepo, govSvc)
 	tenSvc := appten.NewService(tx, clock, tenancyRepo, userRepo, govSvc)
+	tenSvc.WithRepoProvider(repoProvider)
 	agtSvc := appagt.NewService(tx, clock, cipher, providerRepo, agentRepo, secretRepo, usageRepo, govSvc)
+	agtSvc.WithModelCatalog(modelCatalog)
 	msnSvc := appmsn.NewService(
 		tx,
 		clock,
@@ -199,6 +208,8 @@ func New(env *config.Env, app *laravel.App) Services {
 	orchSvc.WithReliabilityRepos(approvalRepo, leaseRepo, tenancyRepo)
 	orchSvc.WithSideEffects(sideEffectRepo)
 	orchSvc.WithArtifactStorage(localStore)
+	orchSvc.WithRepoProvider(repoProvider)
+	orchSvc.WithWebhookSender(webhookSender)
 
 	return Services{
 		Tx:           tx,
