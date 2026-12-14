@@ -317,7 +317,22 @@ V1.0 自部署默认使用 SQLite，必须配置：
   - 进度按批幂等 upsert 到 `integrity_check_runs`（`ON CONFLICT(id) DO UPDATE`），结束时写汇总结果；发现篡改立即写入高优先级 `AuditLog` 与告警事件（`integrity.tampering_detected`）；
   - 使用独立只读连接（SQLite `mode=ro` 或读连接池）。
 
-### 7.3 成本与配额控制
+### 7.3 只读克隆目录回收 Job（V1.5-S4）
+
+`storage/clones/<workspace>/<project>/<run>/<repo>/` 是 Development 场景的临时工作区，长期累积会撑爆磁盘，且与「凭据不落盘」互补（P1-4）。回收必须是**保守删除**，宁可少删不可误删：
+
+- **触发**：`POST /api/v1/maintenance/clone-gc`（需 `CanManageMembers`），只校验参数并投递 Job，返回 `202 {dispatched, dry_run, retention_hours, keep_per_project}`；请求内不做文件遍历。
+- **Job**：`mosaic.clone_gc`（注册于 `jobs.All`，`Tries=1`、`Timeout=10m`），租户上下文随 payload 还原。
+- **删除判定（全部满足才删）**：
+  1. 目录形如 `<ws>/<prj>/<run>` 且 `ws` 属于当前租户（`ListWorkspaces` 白名单），符号链接与越界路径一律跳过；
+  2. 对应 `MissionRun` 处于终态（`completed｜failed｜cancelled`）——`queued｜running｜waiting_approval｜paused` 永不删除；
+  3. 同一 `project` 内保留最近 `keep_per_project`（默认 20，按目录 mtime）个 run 目录，其余才进入候选；
+  4. 候选目录 mtime 早于 `retention_hours`（默认 168h）。
+- **dry_run**：默认 `false`；为 `true` 时只统计不删除，用于首次上线核对。
+- **审计**：`clones.reclaimed`（`scanned/eligible/deleted/kept_active/kept_recent/bytes_freed`）；单目录失败记 `clones.reclaim_failed` 并继续，不中断整批。
+- **Port**：`vcs.CloneReclaimer`（`ScanClones` / `RemoveClone`），实现位于 `providers/vcs`；`application/` 不得自行 `os.RemoveAll` 或拼接路径。
+
+### 7.4 成本与配额控制
 
 - 每次 LLM 响应后立即落库 `UsageRecord`（`input_tokens`、`output_tokens`、`cost_micro_usd`）。
 - 调度与 Loop 启动前检查组织级/任务级 `Quota`（日调用上限、并发上限、单 Mission 最大费用），超限直接拒绝或安全终止并记录原因。
