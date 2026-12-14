@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **V1.3 UI surfaces**: Settings「Webhook / MCP」子页（Webhook Secret/端点 CRUD）；Run 详情失败 WorkItem「受控重试」；MCP ToolProvider 只读接入说明。
+
 ## [0.3.0] - 2026-12-13
 
 Product milestone **V1.3**: MCP ToolProvider, custom Team Mission, Development sandbox integration, organization webhooks, and controlled WorkItem retry.

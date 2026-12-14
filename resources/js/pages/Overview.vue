@@ -335,15 +335,35 @@ const workspaceMsg = ref('');
 const projectForm = ref({ workspace_id: '', name: '', kind: 'general', description: '' });
 const projectMsg = ref('');
 
-type SettingsTabKey = 'workspace' | 'model' | 'versions' | 'governance' | 'integrity';
+type SettingsTabKey = 'workspace' | 'model' | 'versions' | 'governance' | 'integrations' | 'integrity';
 const settingsTab = ref<SettingsTabKey>('workspace');
 const settingsTabs: Array<{ key: SettingsTabKey; label: string }> = [
     { key: 'workspace', label: '工作区与项目' },
     { key: 'model', label: '模型与凭据' },
     { key: 'versions', label: 'Agent / Team / Workflow' },
     { key: 'governance', label: '成员与治理' },
+    { key: 'integrations', label: 'Webhook / MCP' },
     { key: 'integrity', label: '完整性巡检' },
 ];
+
+interface WebhookRow {
+    id: string;
+    url: string;
+    secret_id: string;
+    events: string[];
+    status: string;
+}
+const webhooks = ref<WebhookRow[]>([]);
+const webhookForm = ref({
+    url: '',
+    secret_id: '',
+    events: 'mission_run.failed,mission_run.completed',
+    allow_private: false,
+});
+const webhookSecretName = ref('');
+const webhookSecretValue = ref('');
+const webhookMsg = ref('');
+const retryingWorkItemID = ref('');
 
 async function loadWorkspaces() {
     const res = await fetch('/api/v1/workspaces');
@@ -455,7 +475,7 @@ async function loadArtifacts() {
 
 async function loadSettings() {
     if (!props.user) return;
-    const [secRes, provRes, chkRes, memRes, quotaRes, auditRes, agentRes, teamRes, wfRes] = await Promise.all([
+    const [secRes, provRes, chkRes, memRes, quotaRes, auditRes, agentRes, teamRes, wfRes, whRes] = await Promise.all([
         fetch('/api/v1/secrets'),
         fetch('/api/v1/model-providers'),
         fetch('/api/v1/integrity-checks'),
@@ -465,12 +485,17 @@ async function loadSettings() {
         fetch('/api/v1/agents'),
         fetch('/api/v1/teams'),
         fetch('/api/v1/workflows'),
+        fetch('/api/v1/webhooks'),
     ]);
     const secJson = (await secRes.json()) as { code: number; data?: { items: SecretSummary[] } };
     if (secJson.code === 0 && secJson.data) {
         secrets.value = secJson.data.items;
         if (!providerSecretID.value && secrets.value.length > 0) {
             providerSecretID.value = secrets.value[0].secret_id;
+        }
+        const webhookSecrets = secrets.value.filter((s) => s.provider_type === 'webhook' && s.status === 'active');
+        if (!webhookForm.value.secret_id && webhookSecrets.length > 0) {
+            webhookForm.value.secret_id = webhookSecrets[0].secret_id;
         }
     }
     const provJson = (await provRes.json()) as { code: number; data?: { items: ModelProviderSummary[] } };
@@ -489,6 +514,86 @@ async function loadSettings() {
     if (teamJson.code === 0 && teamJson.data) teams.value = teamJson.data.items;
     const wfJson = (await wfRes.json()) as { code: number; data?: { items: WorkflowRow[] } };
     if (wfJson.code === 0 && wfJson.data) workflows.value = wfJson.data.items;
+    const whJson = (await whRes.json()) as { code: number; data?: { items: WebhookRow[] } };
+    if (whJson.code === 0 && whJson.data) webhooks.value = whJson.data.items;
+}
+
+const webhookSecrets = () => secrets.value.filter((s) => s.provider_type === 'webhook' && s.status === 'active');
+
+async function createWebhookSecret() {
+    webhookMsg.value = '';
+    if (!webhookSecretName.value.trim() || !webhookSecretValue.value.trim()) return;
+    const res = await fetch('/api/v1/secrets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            name: webhookSecretName.value,
+            provider_type: 'webhook',
+            value: webhookSecretValue.value,
+        }),
+    });
+    const json = (await res.json()) as { code: number; message?: string; data?: { secret_id?: string } };
+    if (json.code !== 0) {
+        webhookMsg.value = json.message || '创建签名密钥失败';
+        return;
+    }
+    webhookSecretName.value = '';
+    webhookSecretValue.value = '';
+    webhookMsg.value = 'Webhook 签名密钥已加密保存';
+    await loadSettings();
+    if (json.data?.secret_id) webhookForm.value.secret_id = json.data.secret_id;
+}
+
+async function createWebhook() {
+    webhookMsg.value = '';
+    if (!webhookForm.value.url.trim() || !webhookForm.value.secret_id) return;
+    const events = webhookForm.value.events
+        .split(',')
+        .map((e) => e.trim())
+        .filter(Boolean);
+    const res = await fetch('/api/v1/webhooks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            url: webhookForm.value.url.trim(),
+            secret_id: webhookForm.value.secret_id,
+            events,
+            allow_private: webhookForm.value.allow_private,
+        }),
+    });
+    const json = (await res.json()) as { code: number; message?: string };
+    if (json.code !== 0) {
+        webhookMsg.value = json.message || '创建 Webhook 失败';
+        return;
+    }
+    webhookForm.value.url = '';
+    webhookMsg.value = 'Webhook 已创建（投递使用 HMAC-SHA256 签名）';
+    await loadSettings();
+}
+
+async function deleteWebhook(id: string) {
+    webhookMsg.value = '';
+    const res = await fetch(`/api/v1/webhooks/${id}`, { method: 'DELETE' });
+    const json = (await res.json()) as { code: number; message?: string };
+    webhookMsg.value = json.code === 0 ? 'Webhook 已删除' : json.message || '删除失败';
+    if (json.code === 0) await loadSettings();
+}
+
+async function retryFailedWorkItem(workItemID: string) {
+    if (!activeRun.value) return;
+    errorMsg.value = '';
+    retryingWorkItemID.value = workItemID;
+    try {
+        const res = await fetch(`/api/v1/work-items/${workItemID}/retry`, { method: 'POST' });
+        const json = (await res.json()) as { code: number; message?: string };
+        if (json.code !== 0) {
+            errorMsg.value = json.message || '重试失败';
+            return;
+        }
+        await pollRun(activeRun.value.mission_run.id);
+    } finally {
+        retryingWorkItemID.value = '';
+    }
 }
 
 async function toggleAgent(agentID: string) {
@@ -1431,16 +1536,25 @@ onMounted(() => {
                 </div>
 
                 <!-- DAG WorkItem 列表 -->
-                <div v-if="activeRun.work_items && activeRun.work_items.length > 1" class="mt-4">
+                <div v-if="activeRun.work_items && activeRun.work_items.length > 0" class="mt-4">
                     <p class="text-xs font-medium text-zinc-600">协作阶段（{{ activeRun.work_items.length }} 步 DAG）</p>
                     <div class="mt-2 flex flex-wrap gap-2">
                         <span
                             v-for="wi in activeRun.work_items"
                             :key="wi.id"
-                            class="rounded border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] text-zinc-700"
+                            class="inline-flex items-center gap-1.5 rounded border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] text-zinc-700"
                         >
                             <span class="font-medium">{{ wi.stage_name || wi.title }}</span>
-                            <span class="ml-1.5 font-mono text-emerald-700">{{ wi.status }}</span>
+                            <span class="font-mono" :class="wi.status === 'failed' ? 'text-red-700' : 'text-emerald-700'">{{ wi.status }}</span>
+                            <button
+                                v-if="wi.status === 'failed'"
+                                type="button"
+                                class="rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[10px] font-medium text-amber-800 hover:bg-amber-50 disabled:opacity-50"
+                                :disabled="retryingWorkItemID === wi.id"
+                                @click="retryFailedWorkItem(wi.id)"
+                            >
+                                {{ retryingWorkItemID === wi.id ? '重试中…' : '受控重试' }}
+                            </button>
                         </span>
                     </div>
                 </div>
@@ -1684,6 +1798,57 @@ onMounted(() => {
                         </ul>
                     </li>
                 </ul>
+            </div>
+
+            <div v-if="settingsTab === 'integrations'" class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+                <h2 class="text-sm font-semibold text-zinc-900">Webhook 出站通知</h2>
+                <p class="mt-1 text-xs text-zinc-500">
+                    组织级 HMAC-SHA256 签名投递（Secret 白名单 DTO，永不回明文）。事件：
+                    <code class="font-mono">mission_run.completed|failed|waiting_approval|cancelled</code>。
+                </p>
+                <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <input v-model="webhookSecretName" type="text" placeholder="签名密钥名称" class="rounded border border-zinc-300 bg-white px-2.5 py-1 text-xs" />
+                    <input v-model="webhookSecretValue" type="password" placeholder="签名密钥明文（加密存储）" class="rounded border border-zinc-300 bg-white px-2.5 py-1 text-xs" />
+                    <button type="button" class="rounded bg-zinc-900 px-2.5 py-1 text-xs text-white" @click="createWebhookSecret">保存 Webhook Secret</button>
+                </div>
+                <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input v-model="webhookForm.url" type="url" placeholder="https://example.com/hooks/mosaic" class="rounded border border-zinc-300 bg-white px-2.5 py-1 text-xs" />
+                    <select v-model="webhookForm.secret_id" class="rounded border border-zinc-300 bg-white px-2.5 py-1 text-xs">
+                        <option value="" disabled>选择 webhook 类型 Secret</option>
+                        <option v-for="sec in webhookSecrets()" :key="sec.secret_id" :value="sec.secret_id">
+                            {{ sec.name }} ({{ sec.masked_preview }})
+                        </option>
+                    </select>
+                    <input v-model="webhookForm.events" type="text" placeholder="事件（逗号分隔）" class="rounded border border-zinc-300 bg-white px-2.5 py-1 text-xs sm:col-span-2" />
+                    <label class="flex items-center gap-1.5 text-xs text-zinc-600">
+                        <input v-model="webhookForm.allow_private" type="checkbox" />
+                        允许私网 URL（仅本地/测试；生产默认 SSRF 拦截）
+                    </label>
+                    <button type="button" class="rounded bg-zinc-900 px-2.5 py-1 text-xs text-white" @click="createWebhook">创建 Webhook</button>
+                </div>
+                <p v-if="webhookMsg" class="mt-2 text-xs text-emerald-700">{{ webhookMsg }}</p>
+                <ul class="mt-3 space-y-1 text-xs">
+                    <li v-for="wh in webhooks" :key="wh.id" class="flex items-center justify-between gap-2 rounded bg-zinc-50 px-3 py-1.5">
+                        <span class="min-w-0 truncate font-mono text-[11px]">{{ wh.url }} · {{ (wh.events || []).join(',') }} · {{ wh.status }}</span>
+                        <button type="button" class="shrink-0 text-[11px] text-red-600 underline" @click="deleteWebhook(wh.id)">删除</button>
+                    </li>
+                    <li v-if="webhooks.length === 0" class="text-zinc-400">暂无 Webhook</li>
+                </ul>
+            </div>
+
+            <div v-if="settingsTab === 'integrations'" class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
+                <h2 class="text-sm font-semibold text-zinc-900">MCP ToolProvider（只读说明）</h2>
+                <p class="mt-1 text-xs leading-relaxed text-zinc-600">
+                    V1.3 已提供 HTTP JSON-RPC MCP 适配（<code class="font-mono">providers/mcp</code>）：
+                    <code class="font-mono">tools/list</code> 发现与 <code class="font-mono">tools/call</code> 代理，受 PolicyEngine 白名单、超时与 SSRF 护栏约束。
+                    工具名形如 <code class="font-mono">mcp.SERVER.TOOL</code>，须写入对应 Agent 版本的
+                    <code class="font-mono">allowed_tools</code>（在「Agent / Team / Workflow」子页发布新版本）。
+                    当前不提供进程式 MCP SDK，也不在此页持久化远端 endpoint——运行时由部署配置注入；Bearer Token 走 Secret 加密存储。
+                </p>
+                <p class="mt-2 text-[11px] text-zinc-500">
+                    提示：在 Agent 编辑框的 allowed_tools 中加入例如
+                    <code class="font-mono">mcp.demo.lookup</code> 后发布新版本，即可在受策略允许时调用。
+                </p>
             </div>
 
             <div v-if="settingsTab === 'governance'" class="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs">
