@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import AppShell from '@/layouts/AppShell.vue';
 import { apiFetch } from '@/lib/api';
 import type {
@@ -51,6 +51,11 @@ const webhookMsg = ref('');
 const integrityRuns = ref<IntegrityCheckSummary[]>([]);
 const inspecting = ref(false);
 
+/** LLM API keys only — ssh_deploy_key / webhook live elsewhere. */
+const modelSecrets = computed(() =>
+    secrets.value.filter((s) => s.provider_type === 'openai' || s.provider_type === 'anthropic'),
+);
+
 function parseIssues(raw?: string): Array<{ mission_run_id: string; issues: string[] }> {
     if (!raw) return [];
     try {
@@ -77,7 +82,8 @@ async function load() {
     ]);
     if (sec.code === 0 && sec.data) {
         secrets.value = sec.data.items;
-        if (!providerSecretID.value && secrets.value.length) providerSecretID.value = secrets.value[0].secret_id;
+        const model = modelSecrets.value;
+        if (!providerSecretID.value && model.length) providerSecretID.value = model[0].secret_id;
         const whSec = webhookSecrets();
         if (!webhookForm.value.secret_id && whSec.length) webhookForm.value.secret_id = whSec[0].secret_id;
     }
@@ -257,10 +263,11 @@ async function triggerInspection() {
                     <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">加密保存</button>
                 </form>
                 <ul class="mt-3 space-y-1.5 text-xs">
-                    <li v-for="sec in secrets" :key="sec.secret_id" class="flex justify-between rounded bg-zinc-50 px-3 py-2">
+                    <li v-for="sec in modelSecrets" :key="sec.secret_id" class="flex justify-between rounded bg-zinc-50 px-3 py-2">
                         <span>{{ sec.name }} ({{ sec.provider_type }})</span>
                         <span class="font-mono text-zinc-500">{{ sec.masked_preview }}</span>
                     </li>
+                    <li v-if="modelSecrets.length === 0" class="text-zinc-500">暂无模型 API Key，先上方加密保存。</li>
                 </ul>
             </section>
             <section class="mt-4 rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
@@ -275,7 +282,7 @@ async function triggerInspection() {
                     <input v-model="providerBaseURL" placeholder="Base URL（可选）" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
                     <input v-model="providerModel" placeholder="默认模型" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
                     <select v-if="providerType !== 'mock'" v-model="providerSecretID" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
-                        <option v-for="sec in secrets" :key="sec.secret_id" :value="sec.secret_id">{{ sec.name }}</option>
+                        <option v-for="sec in modelSecrets" :key="sec.secret_id" :value="sec.secret_id">{{ sec.name }}</option>
                     </select>
                     <label class="flex items-center gap-1.5 text-xs">
                         <input v-model="providerIsDefault" type="checkbox" />
