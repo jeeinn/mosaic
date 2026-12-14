@@ -159,8 +159,12 @@ type TenancyRepository interface {
 	CreateWorkspace(ctx context.Context, tc TenantContext, ws Workspace) error
 	ListWorkspaces(ctx context.Context, tc TenantContext) ([]Workspace, error)
 	CreateProject(ctx context.Context, tc TenantContext, proj Project) error
+	FindProject(ctx context.Context, tc TenantContext, projectID string) (Project, error)
 	ListProjects(ctx context.Context, tc TenantContext, workspaceID string) ([]Project, error)
 	EnsureProjectRepo(ctx context.Context, tc TenantContext, repo ProjectRepo) (ProjectRepo, error)
+	ListProjectRepos(ctx context.Context, tc TenantContext, projectID string) ([]ProjectRepo, error)
+	FindProjectRepo(ctx context.Context, tc TenantContext, repoID string) (ProjectRepo, error)
+	DeleteProjectRepo(ctx context.Context, tc TenantContext, repoID string) error
 }
 
 // Ensure shared is referenced cleanly for future helpers.

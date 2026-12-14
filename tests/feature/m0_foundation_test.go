@@ -20,7 +20,7 @@ func TestM0OverviewPageAndRequestID(t *testing.T) {
 		t.Fatalf("expected generated req_ X-Request-ID header, got %q", reqID)
 	}
 
-	res.AssertInertia("Overview")
+	res.AssertInertia("Home")
 }
 
 func TestM0APIv1EnvelopeAndRequestIDPropagation(t *testing.T) {

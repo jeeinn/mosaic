@@ -693,6 +693,13 @@ func (s *Service) ListMissions(ctx context.Context, tc tenancy.TenantContext, li
 	return s.missions.ListMissions(ctx, tc, limit)
 }
 
+func (s *Service) FindLatestRunByMission(ctx context.Context, tc tenancy.TenantContext, missionID string) (dommsn.MissionRun, error) {
+	if !tc.Role.CanRead() {
+		return dommsn.MissionRun{}, shared.ErrForbidden
+	}
+	return s.missions.FindLatestRunByMission(ctx, tc, missionID)
+}
+
 func (s *Service) CreateDocument(ctx context.Context, tc tenancy.TenantContext, projectID, title, content string) (dommsn.Document, error) {
 	if !tc.Role.CanWriteResources() {
 		return dommsn.Document{}, shared.ErrForbidden

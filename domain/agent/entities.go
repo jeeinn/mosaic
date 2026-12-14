@@ -91,12 +91,18 @@ func (p Policies) WithDefaults() Policies {
 	return out
 }
 
+const (
+	StatusActive   = "active"
+	StatusArchived = "archived"
+)
+
 type Agent struct {
 	ID               string    `json:"id"`
 	OrganizationID   string    `json:"organization_id"`
 	Name             string    `json:"name"`
 	Description      string    `json:"description"`
 	CurrentVersionID string    `json:"current_version_id"`
+	Status           string    `json:"status"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
 }
@@ -145,6 +151,7 @@ type ModelProviderRepository interface {
 type AgentRepository interface {
 	CreateWithVersion(ctx context.Context, tc tenancy.TenantContext, a Agent, v AgentVersion) error
 	AppendVersion(ctx context.Context, tc tenancy.TenantContext, agentID string, name, description string, v AgentVersion, updatedAt time.Time) error
+	SetStatus(ctx context.Context, tc tenancy.TenantContext, agentID, status string, updatedAt time.Time) error
 	FindByID(ctx context.Context, tc tenancy.TenantContext, agentID string) (Agent, error)
 	List(ctx context.Context, tc tenancy.TenantContext) ([]Agent, error)
 	FindVersionByID(ctx context.Context, tc tenancy.TenantContext, versionID string) (AgentVersion, error)

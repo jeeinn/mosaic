@@ -38,12 +38,12 @@
 | Project & Knowledge | `ProjectRepo` | `project_repos` | `rep_` | 项目关联的只读代码仓（V1.1 Development 用） |
 | Project & Knowledge | `Artifact` | `artifacts` | `art_` | 独立可追溯的交付成果对象 |
 | Agent & Capability | `ModelProvider` | `model_providers` | `mpv_` | 组织级模型提供商配置 |
-| Agent & Capability | `Agent` | `agents` | `agt_` | 智能体逻辑标识 |
+| Agent & Capability | `Agent` | `agents` | `agt_` | 智能体逻辑标识（`status`: `active` / `archived`） |
 | Agent & Capability | `AgentVersion` | `agent_versions` | `agv_` | 不可变的 Agent 配置快照（指令/模型/策略） |
 | Agent & Capability | `ToolPermission` | `tool_permissions` | `tpm_` | Agent/策略级工具授权声明 |
-| Team & Workflow | `Team` | `teams` | `tm_` | 多 Agent 协作组织 |
+| Team & Workflow | `Team` | `teams` | `tm_` | 多 Agent 协作组织（`status`: `active` / `archived`） |
 | Team & Workflow | `TeamVersion` | `team_versions` | `tmv_` | 不可变的 Team 成员与职责快照 |
-| Team & Workflow | `WorkflowTemplate` | `workflow_templates` | `wft_` | 协作流程模板定义 |
+| Team & Workflow | `WorkflowTemplate` | `workflow_templates` | `wft_` | 协作流程模板定义（`status`: `active` / `archived`） |
 | Team & Workflow | `WorkflowVersion` | `workflow_versions` | `wfv_` | 不可变的 Workflow 模板快照 |
 | Mission & Execution | `Mission` | `missions` | `msn_` | 用户提交的目标定义 |
 | Mission & Execution | `MissionRun` | `mission_runs` | `run_` | Mission 的一次实际运行实例（绑定四版本快照） |
@@ -112,9 +112,16 @@ Organization (org_)
 | **Quick Ask（快速提问）** | `NULL`（业务语义等价 `team_id=0`，无团队绑定） | `general` / 任意 | `0` | 直连单 Agent `NativeRuntime`（跳过 Planner/Orchestrator） |
 | **M2.5 单 Agent Research 切片** | `NULL`（指定 `default_agent_id`） | `research` | `0` | 单 Research Agent + 工具，生成 Markdown Artifact |
 | **多 Agent 协作 Mission** | 非空 `tm_...` | `research` / `content` | `0` | Planner 生成 DAG → Orchestrator 调度多 Agent |
-| **Development 只读 Patch（V1.1）** | 非空 `tm_...`（或单 Agent） | `development` | `>= 1` | 只读克隆仓库 → 本地生成 Patch Artifact → 人工审批 |
+| **Development 只读 Patch（V1.1）** | 非空 `tm_...`（或单 Agent） | `development` | `>= 1` | 只读克隆**项目已登记**仓库 → 本地生成 Patch Artifact → 人工审批 |
 
 > 注：因主键采用带前缀字符串 ULID，`team_id` 外键列允许为 `NULL` 表示“无 Team 绑定”（与评估建议中的 `team_id=0` 语义完全一致，同时满足 SQLite/PostgreSQL 外键约束，无需伪造 `id='0'` 的脏记录）。
+
+### 4.1a 编排配置与发起路径
+
+- **`project_repos`**：归属 Project；经 `GET/POST/DELETE /api/v1/project-repos` 管理。不做 Agent↔Repo ACL。
+- **归档**：Agent / Team / WorkflowTemplate 的产品「删除」= `status=archived`；列表与向导下拉仅显 `active`；版本表仍 Append-Only（禁止物理删 version 行）。
+- **结构化发起**：`POST /api/v1/team-missions` 以 `project_id` + `workflow_template_id` + `goal` 为主；`team_id` 可空，服务端优先 `project_teams` 再回退任意 `active` Team。Development preset 入参为 `project_id`（+ topic），拒绝裸 `repo_url` 成功路径；`<1` 仓则明确错误。
+- **StageSpec**：可选 `agent_id` / `responsibility`；Planner 优先显式 `agent_id`，否则回退职责匹配。
 
 ### 4.2 `Event` 与 `AuditLog` 严格边界
 

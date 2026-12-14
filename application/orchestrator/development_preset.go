@@ -8,7 +8,6 @@ import (
 	"mosaic/domain/shared"
 	"mosaic/domain/tenancy"
 	domwf "mosaic/domain/workflow"
-	"mosaic/providers/vcs"
 )
 
 func developmentPreset() scenePreset {
@@ -55,7 +54,7 @@ func developmentPreset() scenePreset {
 }
 
 // StartDefaultDevelopmentTeamMission implements PRD.md AC-12c / Demo B.
-// The web request only records the public repository URL. The worker clones it during the develop stage.
+// Repositories must already be registered on the project (project_repos); bare repo_url is rejected.
 func (s *Service) StartDefaultDevelopmentTeamMission(ctx context.Context, tc tenancy.TenantContext, in StartPresetMissionInput) (SubmitTeamMissionResult, error) {
 	task := strings.TrimSpace(in.Topic)
 	if i := strings.Index(task, "\n"); i >= 0 {
@@ -64,76 +63,31 @@ func (s *Service) StartDefaultDevelopmentTeamMission(ctx context.Context, tc ten
 	if task == "" {
 		return SubmitTeamMissionResult{}, fmt.Errorf("%w: development topic is required", shared.ErrInvalidArgument)
 	}
-	repo, err := vcs.ValidatePublicRepoURL(in.RepoURL)
-	if err != nil {
-		return SubmitTeamMissionResult{}, err
+	if strings.TrimSpace(in.RepoURL) != "" {
+		return SubmitTeamMissionResult{}, fmt.Errorf("%w: repo_url is no longer accepted; register the repository on the project then pass project_id", shared.ErrInvalidArgument)
 	}
 	if !tc.Role.CanWriteResources() {
 		return SubmitTeamMissionResult{}, shared.ErrForbidden
 	}
-	workspaceID, err := s.developmentWorkspaceID(ctx, tc)
+	projectID := strings.TrimSpace(in.ProjectID)
+	if projectID == "" {
+		return SubmitTeamMissionResult{}, fmt.Errorf("%w: project_id is required", shared.ErrInvalidArgument)
+	}
+	proj, err := s.tenancy.FindProject(ctx, tc, projectID)
 	if err != nil {
 		return SubmitTeamMissionResult{}, err
 	}
-	projectID, err := s.ensureDevelopmentProject(ctx, tc, workspaceID)
+	if proj.Kind != tenancy.ProjectKindDevelopment {
+		return SubmitTeamMissionResult{}, fmt.Errorf("%w: development missions require project.kind=development", shared.ErrInvalidArgument)
+	}
+	repos, err := s.tenancy.ListProjectRepos(ctx, tc, projectID)
 	if err != nil {
 		return SubmitTeamMissionResult{}, err
 	}
-	if _, err := s.tenancy.EnsureProjectRepo(ctx, tc, tenancy.ProjectRepo{
-		ID:             shared.NewID(shared.PrefixProjectRepo),
-		OrganizationID: tc.OrganizationID,
-		ProjectID:      projectID,
-		CloneURL:       repo,
-		CreatedAt:      s.clock.NowUTC(),
-	}); err != nil {
-		return SubmitTeamMissionResult{}, err
+	if len(repos) == 0 {
+		return SubmitTeamMissionResult{}, fmt.Errorf("%w: project has no registered repositories; add one under orchestration/repos", shared.ErrInvalidArgument)
 	}
 	in.ProjectID = projectID
-	in.Topic = task + "\nrepo: " + repo
+	in.Topic = task + "\nrepo: " + repos[0].CloneURL
 	return s.startScenePresetMission(ctx, tc, in, developmentPreset(), "development topic is required")
-}
-
-func (s *Service) developmentWorkspaceID(ctx context.Context, tc tenancy.TenantContext) (string, error) {
-	if tc.WorkspaceID != "" {
-		return tc.WorkspaceID, nil
-	}
-	boot, ok, err := s.tenancy.FindBootstrapState(ctx, tc.UserID)
-	if err != nil {
-		return "", err
-	}
-	if ok && boot.DefaultOrganizationID == tc.OrganizationID && boot.DefaultWorkspaceID != "" {
-		return boot.DefaultWorkspaceID, nil
-	}
-	projs, err := s.tenancy.ListProjects(ctx, tc, "")
-	if err != nil || len(projs) == 0 {
-		return "", fmt.Errorf("%w: no workspace available in organization", shared.ErrNotFound)
-	}
-	return projs[0].WorkspaceID, nil
-}
-
-func (s *Service) ensureDevelopmentProject(ctx context.Context, tc tenancy.TenantContext, workspaceID string) (string, error) {
-	projs, err := s.tenancy.ListProjects(ctx, tc, workspaceID)
-	if err != nil {
-		return "", err
-	}
-	for _, proj := range projs {
-		if proj.Kind == tenancy.ProjectKindDevelopment {
-			return proj.ID, nil
-		}
-	}
-	now := s.clock.NowUTC()
-	proj := tenancy.Project{
-		ID:             shared.NewID(shared.PrefixProject),
-		OrganizationID: tc.OrganizationID,
-		WorkspaceID:    workspaceID,
-		Kind:           tenancy.ProjectKindDevelopment,
-		Name:           "Development",
-		Description:    "Read-only repositories and local patches.",
-		CreatedAt:      now,
-		UpdatedAt:      now,
-	}
-	if err := s.tenancy.CreateProject(ctx, tc, proj); err != nil {
-		return "", err
-	}
-	return proj.ID, nil
 }

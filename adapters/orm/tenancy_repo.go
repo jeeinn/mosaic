@@ -171,7 +171,7 @@ func (r TenancyRepository) InsertBootstrapBundle(
 			return err
 		}
 		if _, err := db.Exec(txCtx,
-			`INSERT INTO agents (id, organization_id, name, description, current_version_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO agents (id, organization_id, name, description, current_version_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
 			agent.AgentID, agent.OrganizationID, agent.Name, agent.Description, agent.VersionID, formatUTC(agent.CreatedAt), formatUTC(agent.CreatedAt)); err != nil {
 			return err
 		}
@@ -182,7 +182,7 @@ func (r TenancyRepository) InsertBootstrapBundle(
 			return err
 		}
 		if _, err := db.Exec(txCtx,
-			`INSERT INTO teams (id, organization_id, workspace_id, name, description, current_version_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO teams (id, organization_id, workspace_id, name, description, current_version_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
 			team.TeamID, team.OrganizationID, team.WorkspaceID, team.Name, team.Description, team.VersionID, formatUTC(team.CreatedAt), formatUTC(team.CreatedAt)); err != nil {
 			return err
 		}
@@ -431,6 +431,32 @@ func (TenancyRepository) CreateProject(ctx context.Context, tc tenancy.TenantCon
 	return err
 }
 
+func projectFromRow(r projectRow) tenancy.Project {
+	return tenancy.Project{
+		ID:             r.ID,
+		OrganizationID: r.OrganizationID,
+		WorkspaceID:    r.WorkspaceID,
+		Kind:           tenancy.ProjectKind(r.Kind),
+		Name:           r.Name,
+		Description:    r.Description,
+		CreatedAt:      r.CreatedAt.UTC(),
+		UpdatedAt:      r.UpdatedAt.UTC(),
+	}
+}
+
+func (TenancyRepository) FindProject(ctx context.Context, tc tenancy.TenantContext, projectID string) (tenancy.Project, error) {
+	row, err := db.SelectOne[projectRow](ctx,
+		`SELECT id, organization_id, workspace_id, kind, name, description, created_at, updated_at
+		 FROM projects WHERE organization_id = ? AND id = ?`, tc.OrganizationID, projectID)
+	if err != nil {
+		if isNotFound(err) || errors.Is(err, sql.ErrNoRows) {
+			return tenancy.Project{}, shared.ErrNotFound
+		}
+		return tenancy.Project{}, err
+	}
+	return projectFromRow(row), nil
+}
+
 func (TenancyRepository) ListProjects(ctx context.Context, tc tenancy.TenantContext, workspaceID string) ([]tenancy.Project, error) {
 	var (
 		rows []projectRow
@@ -450,16 +476,7 @@ func (TenancyRepository) ListProjects(ctx context.Context, tc tenancy.TenantCont
 	}
 	out := make([]tenancy.Project, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, tenancy.Project{
-			ID:             r.ID,
-			OrganizationID: r.OrganizationID,
-			WorkspaceID:    r.WorkspaceID,
-			Kind:           tenancy.ProjectKind(r.Kind),
-			Name:           r.Name,
-			Description:    r.Description,
-			CreatedAt:      r.CreatedAt.UTC(),
-			UpdatedAt:      r.UpdatedAt.UTC(),
-		})
+		out = append(out, projectFromRow(r))
 	}
 	return out, nil
 }
@@ -513,6 +530,57 @@ func (TenancyRepository) EnsureProjectRepo(ctx context.Context, tc tenancy.Tenan
 	}
 	repo.OrganizationID = tc.OrganizationID
 	return repo, nil
+}
+
+func projectRepoFromRow(row projectRepoRow) tenancy.ProjectRepo {
+	return tenancy.ProjectRepo{
+		ID:             row.ID,
+		OrganizationID: row.OrganizationID,
+		ProjectID:      row.ProjectID,
+		CloneURL:       row.CloneURL,
+		CreatedAt:      row.CreatedAt.UTC(),
+	}
+}
+
+func (TenancyRepository) ListProjectRepos(ctx context.Context, tc tenancy.TenantContext, projectID string) ([]tenancy.ProjectRepo, error) {
+	rows, err := db.Select[projectRepoRow](ctx,
+		`SELECT id, organization_id, project_id, clone_url, created_at
+		 FROM project_repos WHERE organization_id = ? AND project_id = ? ORDER BY id ASC`,
+		tc.OrganizationID, projectID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]tenancy.ProjectRepo, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, projectRepoFromRow(r))
+	}
+	return out, nil
+}
+
+func (TenancyRepository) FindProjectRepo(ctx context.Context, tc tenancy.TenantContext, repoID string) (tenancy.ProjectRepo, error) {
+	row, err := db.SelectOne[projectRepoRow](ctx,
+		`SELECT id, organization_id, project_id, clone_url, created_at
+		 FROM project_repos WHERE organization_id = ? AND id = ?`, tc.OrganizationID, repoID)
+	if err != nil {
+		if isNotFound(err) || errors.Is(err, sql.ErrNoRows) {
+			return tenancy.ProjectRepo{}, shared.ErrNotFound
+		}
+		return tenancy.ProjectRepo{}, err
+	}
+	return projectRepoFromRow(row), nil
+}
+
+func (TenancyRepository) DeleteProjectRepo(ctx context.Context, tc tenancy.TenantContext, repoID string) error {
+	res, err := db.Exec(ctx,
+		`DELETE FROM project_repos WHERE organization_id = ? AND id = ?`, tc.OrganizationID, repoID)
+	if err != nil {
+		return err
+	}
+	aff, _ := res.RowsAffected()
+	if aff == 0 {
+		return shared.ErrNotFound
+	}
+	return nil
 }
 
 func isNotFound(err error) bool {

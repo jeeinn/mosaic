@@ -186,6 +186,7 @@ func (s *Service) CreateAgent(ctx context.Context, tc tenancy.TenantContext, in 
 		Name:             name,
 		Description:      strings.TrimSpace(in.Description),
 		CurrentVersionID: verID,
+		Status:           domagt.StatusActive,
 		CreatedAt:        now,
 		UpdatedAt:        now,
 	}
@@ -303,6 +304,16 @@ func (s *Service) ListAgents(ctx context.Context, tc tenancy.TenantContext) ([]d
 		return nil, shared.ErrForbidden
 	}
 	return s.agents.List(ctx, tc)
+}
+
+func (s *Service) ArchiveAgent(ctx context.Context, tc tenancy.TenantContext, agentID string) (domagt.Agent, error) {
+	if !tc.Role.CanWriteResources() {
+		return domagt.Agent{}, shared.ErrForbidden
+	}
+	if err := s.agents.SetStatus(ctx, tc, agentID, domagt.StatusArchived, s.clock.NowUTC()); err != nil {
+		return domagt.Agent{}, err
+	}
+	return s.agents.FindByID(ctx, tc, agentID)
 }
 
 func (s *Service) ListAgentVersions(ctx context.Context, tc tenancy.TenantContext, agentID string) ([]domagt.AgentVersion, error) {

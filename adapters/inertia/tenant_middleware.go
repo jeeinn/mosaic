@@ -16,10 +16,11 @@ import (
 )
 
 const (
-	HeaderOrganizationID = "X-Organization-ID"
-	HeaderWorkspaceID    = "X-Workspace-ID"
-	HeaderIdempotencyKey = "Idempotency-Key"
-	SessionActiveOrgKey  = "active_organization_id"
+	HeaderOrganizationID     = "X-Organization-ID"
+	HeaderWorkspaceID        = "X-Workspace-ID"
+	HeaderIdempotencyKey     = "Idempotency-Key"
+	SessionActiveOrgKey      = "active_organization_id"
+	SessionActiveWorkspaceKey = "active_workspace_id"
 )
 
 // RequireAuthMiddleware ensures a valid authenticated session user exists on /api/v1 endpoints.
@@ -49,12 +50,19 @@ func (m TenantContextMiddleware) Handle(r *web.Request, next web.Next) *web.Resp
 	}
 
 	reqOrgID := strings.TrimSpace(r.Header.Get(HeaderOrganizationID))
-	if reqOrgID == "" && r.HasSession() {
-		if v, ok := r.Session().Get(SessionActiveOrgKey).(string); ok {
-			reqOrgID = strings.TrimSpace(v)
+	reqWSID := strings.TrimSpace(r.Header.Get(HeaderWorkspaceID))
+	if r.HasSession() {
+		if reqOrgID == "" {
+			if v, ok := r.Session().Get(SessionActiveOrgKey).(string); ok {
+				reqOrgID = strings.TrimSpace(v)
+			}
+		}
+		if reqWSID == "" {
+			if v, ok := r.Session().Get(SessionActiveWorkspaceKey).(string); ok {
+				reqWSID = strings.TrimSpace(v)
+			}
 		}
 	}
-	reqWSID := strings.TrimSpace(r.Header.Get(HeaderWorkspaceID))
 	reqID := tenancy.RequestIDFromContext(r)
 
 	tc, err := m.Resolve(r).ResolveTenantContext(r, user.ID, reqOrgID, reqWSID, reqID)

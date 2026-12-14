@@ -42,7 +42,7 @@ func TestV13WebhookAndControlledWorkItemRetry(t *testing.T) {
 	defer srv.Close()
 
 	client := tests.New(t)
-	_ = registerUser(t, client, "HookOwner", "hook-owner@mosaic.dev", "password123")
+	user := registerUser(t, client, "HookOwner", "hook-owner@mosaic.dev", "password123")
 
 	secretPlain := "whsec_integration_signing_key_xyz"
 	secRes := client.PostJSON("/api/v1/secrets", map[string]string{
@@ -71,9 +71,14 @@ func TestV13WebhookAndControlledWorkItemRetry(t *testing.T) {
 	}).AssertStatus(http.StatusForbidden)
 	t.Setenv("MOSAIC_ALLOW_PRIVATE_WEBHOOK", "1")
 
+	devProj := createDevelopmentProject(t, client, user.Bootstrap.DefaultWorkspaceID)
+	client.PostJSON("/api/v1/project-repos", map[string]string{
+		"project_id": devProj,
+		"clone_url":  "file:///C:/no-such-mosaic-repo-v13-t4",
+	}).AssertStatus(http.StatusCreated)
 	badRes := client.PostJSON("/api/v1/development/team-missions", map[string]string{
-		"topic":    "trigger failure for webhook",
-		"repo_url": "file:///C:/no-such-mosaic-repo-v13-t4",
+		"topic":      "trigger failure for webhook",
+		"project_id": devProj,
 	}).AssertStatus(http.StatusAccepted)
 	var badOut struct {
 		MissionRun struct {

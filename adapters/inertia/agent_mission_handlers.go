@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"go.laravel.com/web"
 
@@ -12,6 +13,7 @@ import (
 	appmsn "mosaic/application/mission"
 	domagt "mosaic/domain/agent"
 	"mosaic/domain/tenancy"
+	"mosaic/runtime/tools"
 )
 
 // --- Agent & ModelProvider Handlers ---
@@ -124,6 +126,18 @@ func (h *AgentHandlers) UpdateAgent(r *web.Request) *web.Response {
 	return OK(r, map[string]any{"agent": agt, "version": ver})
 }
 
+func (h *AgentHandlers) ArchiveAgent(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	agt, err := h.svc.ArchiveAgent(r, tc, r.PathValue("agent"))
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, agt)
+}
+
 func (h *AgentHandlers) ListAgents(r *web.Request) *web.Response {
 	tc, err := tenancy.FromContext(r)
 	if err != nil {
@@ -132,6 +146,32 @@ func (h *AgentHandlers) ListAgents(r *web.Request) *web.Response {
 	items, err := h.svc.ListAgents(r, tc)
 	if err != nil {
 		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"items": items})
+}
+
+// ListTools returns the read-only builtin tool catalog for Agent allowed_tools pickers.
+func (h *AgentHandlers) ListTools(r *web.Request) *web.Response {
+	if _, err := tenancy.FromContext(r); err != nil {
+		return MapDomainError(r, err)
+	}
+	type toolItem struct {
+		Name               string `json:"name"`
+		Description        string `json:"description"`
+		RequiredPermission string `json:"required_permission,omitempty"`
+		HasSideEffect      bool   `json:"has_side_effect"`
+		RequiresApproval   bool   `json:"requires_approval"`
+	}
+	specs := tools.BuiltinCatalog()
+	items := make([]toolItem, 0, len(specs))
+	for _, s := range specs {
+		items = append(items, toolItem{
+			Name:               s.Name,
+			Description:        s.Description,
+			RequiredPermission: s.RequiredPermission,
+			HasSideEffect:      s.HasSideEffect,
+			RequiresApproval:   s.RequiresApproval,
+		})
 	}
 	return OK(r, map[string]any{"items": items})
 }
@@ -212,11 +252,43 @@ func (h *MissionHandlers) ListMissions(r *web.Request) *web.Response {
 		return MapDomainError(r, err)
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	statusFilter := strings.TrimSpace(r.URL.Query().Get("status"))
 	items, err := h.svc.ListMissions(r, tc, limit)
 	if err != nil {
 		return MapDomainError(r, err)
 	}
-	return OK(r, map[string]any{"items": items})
+	type missionListItem struct {
+		ID              string `json:"id"`
+		ProjectID       string `json:"project_id"`
+		Title           string `json:"title"`
+		Goal            string `json:"goal"`
+		Status          string `json:"status"`
+		CreatedAt       any    `json:"created_at"`
+		UpdatedAt       any    `json:"updated_at"`
+		LatestRunID     string `json:"latest_run_id,omitempty"`
+		LatestRunStatus string `json:"latest_run_status,omitempty"`
+	}
+	out := make([]missionListItem, 0, len(items))
+	for _, m := range items {
+		if statusFilter != "" && string(m.Status) != statusFilter {
+			continue
+		}
+		item := missionListItem{
+			ID:        m.ID,
+			ProjectID: m.ProjectID,
+			Title:     m.Title,
+			Goal:      m.Goal,
+			Status:    string(m.Status),
+			CreatedAt: m.CreatedAt,
+			UpdatedAt: m.UpdatedAt,
+		}
+		if run, err := h.svc.FindLatestRunByMission(r, tc, m.ID); err == nil {
+			item.LatestRunID = run.ID
+			item.LatestRunStatus = string(run.Status)
+		}
+		out = append(out, item)
+	}
+	return OK(r, map[string]any{"items": out})
 }
 
 func (h *MissionHandlers) GetRunDetail(r *web.Request) *web.Response {

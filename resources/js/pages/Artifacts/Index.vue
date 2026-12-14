@@ -1,0 +1,65 @@
+<script setup lang="ts">
+import { ref } from 'vue';
+import AppShell from '@/layouts/AppShell.vue';
+import { apiFetch } from '@/lib/api';
+import type { AppPageProps, ArtifactSummary } from '@/lib/types';
+
+const props = defineProps<AppPageProps>();
+
+const items = ref<ArtifactSummary[]>([]);
+const preview = ref<{ artifact: ArtifactSummary; content: string } | null>(null);
+
+async function load() {
+    const json = await apiFetch<{ items: ArtifactSummary[] }>('/api/v1/artifacts');
+    if (json.code === 0 && json.data) items.value = json.data.items;
+}
+
+async function openArtifact(id: string) {
+    const json = await apiFetch<{ artifact: ArtifactSummary; content: string }>(`/api/v1/artifacts/${id}`);
+    if (json.code === 0 && json.data) preview.value = json.data;
+}
+</script>
+
+<template>
+    <AppShell v-bind="props" title="成果库" @ready="load" @context-changed="load">
+        <section class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs sm:p-6">
+            <h2 class="text-sm font-semibold">组织成果库</h2>
+            <p class="mt-1 text-xs text-zinc-500">交付产物受租户隔离，并附带内容 SHA-256。</p>
+            <ul v-if="items.length" class="mt-4 space-y-2">
+                <li
+                    v-for="art in items"
+                    :key="art.id"
+                    class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs"
+                >
+                    <div>
+                        <span class="font-medium">{{ art.name }}</span>
+                        <span class="ml-2 font-mono text-[11px] text-zinc-500">{{ art.content_sha256.slice(0, 16) }}…</span>
+                    </div>
+                    <div class="flex gap-2">
+                        <button
+                            type="button"
+                            class="rounded border border-zinc-300 bg-white px-2.5 py-1"
+                            @click="openArtifact(art.id)"
+                        >
+                            预览
+                        </button>
+                        <a :href="`/api/v1/artifacts/${art.id}/download`" class="rounded bg-zinc-900 px-2.5 py-1 text-white">
+                            下载
+                        </a>
+                    </div>
+                </li>
+            </ul>
+            <p v-else class="mt-4 text-xs text-zinc-400">暂无 Artifact。</p>
+
+            <div v-if="preview" class="mt-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4">
+                <div class="mb-2 flex items-center justify-between">
+                    <span class="text-xs font-semibold">{{ preview.artifact.name }}</span>
+                    <button type="button" class="text-xs text-zinc-500 underline" @click="preview = null">关闭</button>
+                </div>
+                <pre class="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed">{{
+                    preview.content
+                }}</pre>
+            </div>
+        </section>
+    </AppShell>
+</template>

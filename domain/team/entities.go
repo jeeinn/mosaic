@@ -14,6 +14,11 @@ type MemberSpec struct {
 	Enabled        bool   `json:"enabled"`
 }
 
+const (
+	StatusActive   = "active"
+	StatusArchived = "archived"
+)
+
 type Team struct {
 	ID               string    `json:"id"`
 	OrganizationID   string    `json:"organization_id"`
@@ -21,6 +26,7 @@ type Team struct {
 	Name             string    `json:"name"`
 	Description      string    `json:"description"`
 	CurrentVersionID string    `json:"current_version_id"`
+	Status           string    `json:"status"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
 }
@@ -39,8 +45,10 @@ type TeamVersion struct {
 type TeamRepository interface {
 	CreateWithVersion(ctx context.Context, tc tenancy.TenantContext, t Team, v TeamVersion) error
 	AppendVersion(ctx context.Context, tc tenancy.TenantContext, teamID, name, description string, v TeamVersion, updatedAt time.Time) error
+	SetStatus(ctx context.Context, tc tenancy.TenantContext, teamID, status string, updatedAt time.Time) error
 	FindByID(ctx context.Context, tc tenancy.TenantContext, teamID string) (Team, error)
 	List(ctx context.Context, tc tenancy.TenantContext) ([]Team, error)
+	ListByProject(ctx context.Context, tc tenancy.TenantContext, projectID string) ([]Team, error)
 	FindVersionByID(ctx context.Context, tc tenancy.TenantContext, versionID string) (TeamVersion, error)
 	ListVersions(ctx context.Context, tc tenancy.TenantContext, teamID string) ([]TeamVersion, error)
 	LinkProject(ctx context.Context, tc tenancy.TenantContext, projectID, teamID string, createdAt time.Time) error

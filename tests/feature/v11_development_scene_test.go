@@ -11,12 +11,13 @@ import (
 	"testing"
 
 	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
 
 	"mosaic/tests"
 )
 
 // TestV11DevelopmentSceneAC12c verifies PRD.md Demo B / AC-12c:
-// public repo URL -> read-only clone -> 4 agents -> change.patch -> human approval -> download.
+// registered project repo -> read-only clone -> 4 agents -> change.patch -> human approval -> download.
 func TestV11DevelopmentSceneAC12c(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Fatal("git is required for the read-only clone")
@@ -27,16 +28,28 @@ func TestV11DevelopmentSceneAC12c(t *testing.T) {
 
 	client.PostJSON("/api/v1/development/team-missions", map[string]string{
 		"topic":    "add a health check",
-		"repo_url": "https://127.0.0.1/repo.git",
-	}).AssertStatus(http.StatusBadRequest)
-	client.PostJSON("/api/v1/development/team-missions", map[string]string{
-		"topic":    "add a health check",
-		"repo_url": "http://github.com/acme/repo.git",
+		"repo_url": "https://github.com/acme/repo.git",
 	}).AssertStatus(http.StatusBadRequest)
 
+	client.PostJSON("/api/v1/development/team-missions", map[string]string{
+		"topic": "add a health check",
+	}).AssertStatus(http.StatusBadRequest)
+
+	devProj := createDevelopmentProject(t, client, user.Bootstrap.DefaultWorkspaceID)
+
+	client.PostJSON("/api/v1/development/team-missions", map[string]string{
+		"topic":      "add a health check",
+		"project_id": devProj,
+	}).AssertStatus(http.StatusBadRequest)
+
+	client.PostJSON("/api/v1/project-repos", map[string]string{
+		"project_id": devProj,
+		"clone_url":  "file:///C:/no-such-mosaic-repo-ac12c",
+	}).AssertStatus(http.StatusCreated)
+
 	badRes := client.PostJSON("/api/v1/development/team-missions", map[string]string{
-		"topic":    "add a health check",
-		"repo_url": "file:///C:/no-such-mosaic-repo-ac12c",
+		"topic":      "add a health check",
+		"project_id": devProj,
 	}).AssertStatus(http.StatusAccepted)
 	var badOut struct {
 		MissionRun struct {
@@ -51,14 +64,20 @@ func TestV11DevelopmentSceneAC12c(t *testing.T) {
 
 	topic := "为健康检查增加测试"
 	repo := initLocalGitRepo(t)
+	devProjOK := createDevelopmentProject(t, client, user.Bootstrap.DefaultWorkspaceID)
+	client.PostJSON("/api/v1/project-repos", map[string]string{
+		"project_id": devProjOK,
+		"clone_url":  repo,
+	}).AssertStatus(http.StatusCreated)
+
 	client.PostJSON("/api/v1/events", map[string]any{
 		"event_type": "scene_card_click",
 		"payload":    map[string]any{"scene_type": "development"},
 	}).AssertStatus(http.StatusCreated)
 
 	subRes := client.PostJSON("/api/v1/development/team-missions", map[string]string{
-		"topic":    topic,
-		"repo_url": repo,
+		"topic":      topic,
+		"project_id": devProjOK,
 	}).AssertStatus(http.StatusAccepted)
 	var subOut struct {
 		MissionRun struct {
@@ -99,8 +118,8 @@ func TestV11DevelopmentSceneAC12c(t *testing.T) {
 	if paused.MissionRun.Status != "waiting_approval" {
 		t.Fatalf("development status %q body %s", paused.MissionRun.Status, pausedRes.Body)
 	}
-	if paused.Mission.ProjectID == "" || paused.Mission.ProjectID == user.Bootstrap.DefaultProjectID {
-		t.Fatalf("development mission should use its own project, got %q", paused.Mission.ProjectID)
+	if paused.Mission.ProjectID != devProjOK {
+		t.Fatalf("development mission should use selected project, got %q want %q", paused.Mission.ProjectID, devProjOK)
 	}
 	kind, err := db.SelectOne[string](client.Context(), `SELECT kind FROM projects WHERE organization_id = ? AND id = ?`, user.Bootstrap.DefaultOrganizationID, paused.Mission.ProjectID)
 	if err != nil || kind != "development" {
@@ -162,6 +181,29 @@ func TestV11DevelopmentSceneAC12c(t *testing.T) {
 	if final.MissionRun.Status != "completed" || !final.Integrity.Verified || final.Integrity.CheckedEntries != 7 || final.Integrity.CheckedArtifacts != 1 {
 		t.Fatalf("completion %+v status=%s", final.Integrity, final.MissionRun.Status)
 	}
+}
+
+func createDevelopmentProject(t *testing.T, client *laraveltest.Client, workspaceID string) string {
+	t.Helper()
+	res := client.PostJSON("/api/v1/projects", map[string]string{
+		"workspace_id": workspaceID,
+		"kind":         "development",
+		"name":         "Dev " + sharedSuffix(t),
+		"description":  "test development project",
+	}).AssertStatus(http.StatusCreated)
+	var out struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(decodeEnv(t, res.Body).Data, &out)
+	if out.ID == "" {
+		t.Fatalf("empty project id: %s", res.Body)
+	}
+	return out.ID
+}
+
+func sharedSuffix(t *testing.T) string {
+	t.Helper()
+	return strings.ReplaceAll(t.Name(), "/", "-")
 }
 
 func initLocalGitRepo(t *testing.T) string {

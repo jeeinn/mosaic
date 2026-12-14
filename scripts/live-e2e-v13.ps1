@@ -265,9 +265,22 @@ if ($sec.Status -eq 201) {
     }
     if ($ssrf.Status -in 403, 400) { Ok "webhook private SSRF blocked ($($ssrf.Status))" } else { Ok "webhook private SSRF soft ($($ssrf.Status)) — ALLOW_PRIVATE may be on" }
 
+    $devProjBad = Invoke-Api POST '/projects' -Session $session -ExtraHeaders (OrgHeaders $orgId) -Body @{
+      workspace_id = $wsId
+      kind = 'development'
+      name = "E2E Dev Bad $suffix"
+      description = 'webhook fail path'
+    }
+    if ($devProjBad.Status -ne 201) { Bad 'create development project (bad)' $devProjBad.Raw }
+    $devProjBadId = [string]$devProjBad.Json.data.id
+    $regBad = Invoke-Api POST '/project-repos' -Session $session -ExtraHeaders (OrgHeaders $orgId) -Body @{
+      project_id = $devProjBadId
+      clone_url = 'file:///C:/no-such-mosaic-repo-live-e2e'
+    }
+    if ($regBad.Status -ne 201) { Bad 'register bad project repo' $regBad.Raw }
     $dev = Invoke-Api POST '/development/team-missions' -Session $session -ExtraHeaders (OrgHeaders $orgId) -Body @{
       topic = "force fail for webhook $suffix"
-      repo_url = 'file:///C:/no-such-mosaic-repo-live-e2e'
+      project_id = $devProjBadId
     }
     if ($dev.Status -eq 202) {
       Ok 'development mission (bad repo) accepted'
@@ -305,9 +318,22 @@ if ($sec.Status -eq 201) {
     }
 
     # --- 11. Sandbox happy path ---
+    $devProjOk = Invoke-Api POST '/projects' -Session $session -ExtraHeaders (OrgHeaders $orgId) -Body @{
+      workspace_id = $wsId
+      kind = 'development'
+      name = "E2E Dev Sandbox $suffix"
+      description = 'sandbox path'
+    }
+    if ($devProjOk.Status -ne 201) { Bad 'create development project (sandbox)' $devProjOk.Raw }
+    $devProjOkId = [string]$devProjOk.Json.data.id
+    $regOk = Invoke-Api POST '/project-repos' -Session $session -ExtraHeaders (OrgHeaders $orgId) -Body @{
+      project_id = $devProjOkId
+      clone_url = $repoUrl
+    }
+    if ($regOk.Status -ne 201) { Bad 'register sandbox project repo' $regOk.Raw }
     $sand = Invoke-Api POST '/development/team-missions' -Session $session -ExtraHeaders (OrgHeaders $orgId) -Body @{
       topic = "sandbox e2e $suffix"
-      repo_url = $repoUrl
+      project_id = $devProjOkId
     }
     if ($sand.Status -eq 202) {
       Ok 'sandbox development submit'

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
@@ -25,7 +26,7 @@ func NewSystemHandlers(sys *system.Service) *SystemHandlers {
 	return &SystemHandlers{sys: sys}
 }
 
-func (h *SystemHandlers) Overview(r *web.Request) *web.Response {
+func (h *SystemHandlers) pageProps(r *web.Request) inertia.Props {
 	info := h.sys.Info(r)
 	props := inertia.Props{
 		"system": info,
@@ -37,7 +38,95 @@ func (h *SystemHandlers) Overview(r *web.Request) *web.Response {
 			"email": u.Email,
 		}
 	}
-	return inertia.Render("Overview", props)
+	if r.HasSession() {
+		if v, ok := r.Session().Get(SessionActiveOrgKey).(string); ok && strings.TrimSpace(v) != "" {
+			props["active_organization_id"] = strings.TrimSpace(v)
+		}
+		if v, ok := r.Session().Get(SessionActiveWorkspaceKey).(string); ok && strings.TrimSpace(v) != "" {
+			props["active_workspace_id"] = strings.TrimSpace(v)
+		}
+	}
+	return props
+}
+
+func (h *SystemHandlers) renderAppPage(r *web.Request, component string) *web.Response {
+	return inertia.Render(component, h.pageProps(r))
+}
+
+func (h *SystemHandlers) requireUser(r *web.Request) *web.Response {
+	if models.CurrentUser(r) == nil {
+		return web.Redirect("/login")
+	}
+	return nil
+}
+
+func (h *SystemHandlers) Home(r *web.Request) *web.Response {
+	return h.renderAppPage(r, "Home")
+}
+
+func (h *SystemHandlers) MissionsIndex(r *web.Request) *web.Response {
+	if res := h.requireUser(r); res != nil {
+		return res
+	}
+	return h.renderAppPage(r, "Missions/Index")
+}
+
+func (h *SystemHandlers) MissionsShow(r *web.Request) *web.Response {
+	if res := h.requireUser(r); res != nil {
+		return res
+	}
+	props := h.pageProps(r)
+	props["mission_id"] = r.PathValue("mission")
+	return inertia.Render("Missions/Show", props)
+}
+
+func (h *SystemHandlers) ArtifactsIndex(r *web.Request) *web.Response {
+	if res := h.requireUser(r); res != nil {
+		return res
+	}
+	return h.renderAppPage(r, "Artifacts/Index")
+}
+
+func (h *SystemHandlers) WorkspaceIndex(r *web.Request) *web.Response {
+	if res := h.requireUser(r); res != nil {
+		return res
+	}
+	return h.renderAppPage(r, "Workspace/Index")
+}
+
+func (h *SystemHandlers) OrchestrationAgents(r *web.Request) *web.Response {
+	if res := h.requireUser(r); res != nil {
+		return res
+	}
+	return h.renderAppPage(r, "Orchestration/Agents")
+}
+
+func (h *SystemHandlers) OrchestrationTeams(r *web.Request) *web.Response {
+	if res := h.requireUser(r); res != nil {
+		return res
+	}
+	return h.renderAppPage(r, "Orchestration/Teams")
+}
+
+func (h *SystemHandlers) OrchestrationWorkflows(r *web.Request) *web.Response {
+	if res := h.requireUser(r); res != nil {
+		return res
+	}
+	return h.renderAppPage(r, "Orchestration/Workflows")
+}
+
+func (h *SystemHandlers) OrchestrationRepos(r *web.Request) *web.Response {
+	if res := h.requireUser(r); res != nil {
+		return res
+	}
+	return h.renderAppPage(r, "Orchestration/Repos")
+}
+
+func (h *SystemHandlers) SettingsIndex(r *web.Request) *web.Response {
+	if res := h.requireUser(r); res != nil {
+		return res
+	}
+	return h.renderAppPage(r, "Settings/Index")
 }
 
 func (h *SystemHandlers) Health(r *web.Request) *web.Response {
@@ -167,6 +256,57 @@ func (h *TenancyHandlers) ListOrganizations(r *web.Request) *web.Response {
 		return MapDomainError(r, err)
 	}
 	return OK(r, map[string]any{"items": orgs})
+}
+
+type activeContextReq struct {
+	OrganizationID string `json:"organization_id"`
+	WorkspaceID    string `json:"workspace_id"`
+}
+
+func (h *TenancyHandlers) SetActiveContext(r *web.Request) *web.Response {
+	u := models.CurrentUser(r)
+	req, err := r.JSON[activeContextReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	orgID := strings.TrimSpace(req.OrganizationID)
+	wsID := strings.TrimSpace(req.WorkspaceID)
+	if orgID == "" {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "organization_id is required", nil)
+	}
+	tc, err := h.ten.ResolveTenantContext(r, u.ID, orgID, wsID, tenancy.RequestIDFromContext(r))
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	if wsID != "" {
+		workspaces, err := h.ten.ListWorkspaces(r, tc)
+		if err != nil {
+			return MapDomainError(r, err)
+		}
+		found := false
+		for _, ws := range workspaces {
+			if ws.ID == wsID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return Fail(r, http.StatusBadRequest, CodeInvalidParam, "workspace not found in organization", nil)
+		}
+	}
+	if r.HasSession() {
+		r.Session().Put(SessionActiveOrgKey, tc.OrganizationID)
+		if wsID != "" {
+			r.Session().Put(SessionActiveWorkspaceKey, wsID)
+		} else {
+			r.Session().Forget(SessionActiveWorkspaceKey)
+		}
+	}
+	return OK(r, map[string]any{
+		"organization_id": tc.OrganizationID,
+		"workspace_id":    wsID,
+		"role":            tc.Role,
+	})
 }
 
 type createOrgReq struct {
@@ -316,6 +456,51 @@ func (h *TenancyHandlers) ListProjects(r *web.Request) *web.Response {
 		return MapDomainError(r, err)
 	}
 	return OK(r, map[string]any{"items": list})
+}
+
+func (h *TenancyHandlers) ListProjectRepos(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	projectID := strings.TrimSpace(r.URL.Query().Get("project_id"))
+	list, err := h.ten.ListProjectRepos(r, tc, projectID)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"items": list})
+}
+
+type createProjectRepoReq struct {
+	ProjectID string `json:"project_id"`
+	CloneURL  string `json:"clone_url"`
+}
+
+func (h *TenancyHandlers) CreateProjectRepo(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[createProjectRepoReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	repo, err := h.ten.CreateProjectRepo(r, tc, req.ProjectID, req.CloneURL)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return Created(r, repo)
+}
+
+func (h *TenancyHandlers) DeleteProjectRepo(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	if err := h.ten.DeleteProjectRepo(r, tc, r.PathValue("repo")); err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"deleted": true})
 }
 
 // --- Governance Handlers (Secrets whitelist DTO, Events, AuditLogs) ---

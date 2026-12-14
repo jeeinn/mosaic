@@ -1,0 +1,292 @@
+<script setup lang="ts">
+import { ref, watch } from 'vue';
+import { apiFetch } from '@/lib/api';
+import type { RunDetail } from '@/lib/types';
+
+const props = defineProps<{ runId: string }>();
+
+const activeRun = ref<RunDetail | null>(null);
+const errorMsg = ref('');
+const approvalNote = ref('');
+const decidingApproval = ref(false);
+const retryingWorkItemID = ref('');
+const previewArtifact = ref<{ artifact: { id: string; name: string }; content: string } | null>(null);
+let pollToken = 0;
+
+async function loadFullRun(runID: string) {
+    const json = await apiFetch<RunDetail>(`/api/v1/mission-runs/${runID}`);
+    if (json.code === 0 && json.data) {
+        activeRun.value = json.data;
+    }
+}
+
+async function pollRun(runID: string) {
+    const token = ++pollToken;
+    await loadFullRun(runID);
+    let cursor = '';
+    for (let i = 0; i < 60; i++) {
+        if (token !== pollToken) return;
+        const qs = cursor ? `?since=${encodeURIComponent(cursor)}` : '';
+        const json = await apiFetch<{
+            cursor: string;
+            changed: boolean;
+            is_terminal: boolean;
+            mission_run?: RunDetail['mission_run'];
+            work_items?: RunDetail['work_items'];
+            executions?: RunDetail['executions'];
+            approvals?: RunDetail['approvals'];
+        }>(`/api/v1/mission-runs/${runID}/stream${qs}`);
+        if (json.code === 0 && json.data) {
+            cursor = json.data.cursor;
+            if (json.data.changed && activeRun.value && json.data.mission_run) {
+                activeRun.value = {
+                    ...activeRun.value,
+                    mission_run: json.data.mission_run,
+                    work_items: json.data.work_items ?? activeRun.value.work_items,
+                    executions: json.data.executions ?? activeRun.value.executions,
+                    approvals: json.data.approvals ?? activeRun.value.approvals,
+                };
+            }
+            if (json.data.is_terminal) {
+                await loadFullRun(runID);
+                return;
+            }
+        }
+        await new Promise((resolve) => setTimeout(resolve, 450));
+    }
+}
+
+async function cancelActiveRun() {
+    if (!activeRun.value) return;
+    const runID = activeRun.value.mission_run.id;
+    const json = await apiFetch(`/api/v1/mission-runs/${runID}/cancel`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: 'cancelled by user' }),
+    });
+    if (json.code !== 0) {
+        errorMsg.value = json.message || '取消失败';
+        return;
+    }
+    await loadFullRun(runID);
+}
+
+async function decideApproval(approvalID: string, decision: 'approved' | 'rejected') {
+    if (!activeRun.value) return;
+    decidingApproval.value = true;
+    try {
+        const json = await apiFetch(`/api/v1/approvals/${approvalID}/decide`, {
+            method: 'POST',
+            body: JSON.stringify({ decision, note: approvalNote.value }),
+        });
+        if (json.code !== 0) {
+            errorMsg.value = json.message || '审批提交失败';
+            return;
+        }
+        approvalNote.value = '';
+        await pollRun(activeRun.value.mission_run.id);
+    } finally {
+        decidingApproval.value = false;
+    }
+}
+
+async function retryFailedWorkItem(workItemID: string) {
+    if (!activeRun.value) return;
+    errorMsg.value = '';
+    retryingWorkItemID.value = workItemID;
+    try {
+        const json = await apiFetch(`/api/v1/work-items/${workItemID}/retry`, { method: 'POST' });
+        if (json.code !== 0) {
+            errorMsg.value = json.message || '重试失败';
+            return;
+        }
+        await pollRun(activeRun.value.mission_run.id);
+    } finally {
+        retryingWorkItemID.value = '';
+    }
+}
+
+async function openArtifact(artifactID: string) {
+    const json = await apiFetch<{ artifact: { id: string; name: string }; content: string }>(
+        `/api/v1/artifacts/${artifactID}`,
+    );
+    if (json.code === 0 && json.data) {
+        previewArtifact.value = json.data;
+    }
+}
+
+watch(
+    () => props.runId,
+    (id) => {
+        if (id) void pollRun(id);
+    },
+    { immediate: true },
+);
+
+defineExpose({ pollRun, loadFullRun });
+</script>
+
+<template>
+    <section v-if="activeRun" class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs sm:p-6">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-semibold text-zinc-900">{{ activeRun.mission.title }}</h3>
+            <div class="flex flex-wrap items-center gap-2">
+                <span
+                    v-if="activeRun.integrity"
+                    :class="
+                        activeRun.integrity.verified
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                            : 'border-red-200 bg-red-50 text-red-700'
+                    "
+                    class="rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+                >
+                    {{
+                        activeRun.integrity.verified
+                            ? `✓ SHA-256 通过 (${activeRun.integrity.checked_entries})`
+                            : '✕ 完整性异常'
+                    }}
+                </span>
+                <span
+                    :class="
+                        activeRun.mission_run.status === 'waiting_approval'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-zinc-100 text-zinc-700'
+                    "
+                    class="rounded px-2 py-0.5 font-mono text-xs"
+                >
+                    {{ activeRun.mission_run.status }}
+                </span>
+                <button
+                    v-if="['queued', 'running', 'waiting_approval'].includes(activeRun.mission_run.status)"
+                    type="button"
+                    class="rounded border border-red-300 bg-red-50 px-2 py-0.5 text-xs text-red-700"
+                    @click="cancelActiveRun"
+                >
+                    取消执行
+                </button>
+            </div>
+        </div>
+
+        <p v-if="errorMsg" class="mt-2 text-xs text-red-600">{{ errorMsg }}</p>
+        <p
+            v-if="activeRun.mission_run.error_message"
+            class="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+        >
+            {{ activeRun.mission_run.error_message }}
+        </p>
+
+        <div
+            v-for="apr in (activeRun.approvals || []).filter((a) => a.status === 'pending')"
+            :key="apr.id"
+            class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4"
+        >
+            <p class="text-xs font-semibold text-amber-900">等待人工审批 · {{ apr.stage_name }}</p>
+            <p class="mt-1 text-xs text-amber-800">{{ apr.requested_reason }}</p>
+            <input
+                v-model="approvalNote"
+                type="text"
+                placeholder="审批备注（可选）"
+                class="mt-2.5 w-full rounded border border-amber-300 bg-white px-3 py-1.5 text-xs"
+            />
+            <div class="mt-3 flex flex-wrap gap-2">
+                <button
+                    type="button"
+                    :disabled="decidingApproval"
+                    class="rounded bg-emerald-700 px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+                    @click="decideApproval(apr.id, 'approved')"
+                >
+                    批准
+                </button>
+                <button
+                    type="button"
+                    :disabled="decidingApproval"
+                    class="rounded border border-red-300 bg-white px-3.5 py-1.5 text-xs font-medium text-red-700 disabled:opacity-50"
+                    @click="decideApproval(apr.id, 'rejected')"
+                >
+                    驳回
+                </button>
+            </div>
+        </div>
+
+        <div v-if="activeRun.work_items?.length" class="mt-4">
+            <p class="text-xs font-medium text-zinc-600">协作阶段（{{ activeRun.work_items.length }} 步）</p>
+            <div class="mt-2 flex flex-wrap gap-2">
+                <span
+                    v-for="wi in activeRun.work_items"
+                    :key="wi.id"
+                    class="inline-flex items-center gap-1.5 rounded border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px]"
+                >
+                    <span class="font-medium">{{ wi.stage_name || wi.title }}</span>
+                    <span class="font-mono" :class="wi.status === 'failed' ? 'text-red-700' : 'text-emerald-700'">{{
+                        wi.status
+                    }}</span>
+                    <button
+                        v-if="wi.status === 'failed'"
+                        type="button"
+                        class="rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[10px] text-amber-800 disabled:opacity-50"
+                        :disabled="retryingWorkItemID === wi.id"
+                        @click="retryFailedWorkItem(wi.id)"
+                    >
+                        {{ retryingWorkItemID === wi.id ? '重试中…' : '重试' }}
+                    </button>
+                </span>
+            </div>
+        </div>
+
+        <div v-if="activeRun.executions.length > 0" class="mt-4 space-y-3">
+            <pre class="overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-zinc-50 p-4 text-xs leading-relaxed text-zinc-800">{{
+                activeRun.executions[activeRun.executions.length - 1].output_text ||
+                activeRun.executions[activeRun.executions.length - 1].error_message ||
+                '等待 Worker 调度...'
+            }}</pre>
+            <div class="flex flex-wrap gap-3 font-mono text-[11px] text-zinc-500">
+                <span>Workflow: {{ activeRun.snapshot?.workflow_version_id || activeRun.mission_run.workflow_version_id || '—' }}</span>
+                <span>Team: {{ activeRun.snapshot?.team_version_id || activeRun.mission_run.team_version_id || '—' }}</span>
+                <span>Agent: {{ activeRun.snapshot?.agent_version_ids_json || activeRun.mission_run.agent_version_id || '—' }}</span>
+            </div>
+        </div>
+
+        <div v-if="activeRun.artifacts?.length" class="mt-5 border-t border-zinc-100 pt-4">
+            <p class="text-xs font-medium text-zinc-700">交付成果</p>
+            <ul class="mt-2 space-y-2">
+                <li
+                    v-for="art in activeRun.artifacts"
+                    :key="art.id"
+                    class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs"
+                >
+                    <div>
+                        <span class="font-medium">{{ art.name }}</span>
+                        <span class="ml-2 font-mono text-[11px] text-zinc-500">
+                            {{ art.content_sha256.slice(0, 16) }}… · {{ art.size_bytes }} B
+                        </span>
+                    </div>
+                    <div class="flex gap-2">
+                        <button
+                            type="button"
+                            class="rounded border border-zinc-300 bg-white px-2.5 py-1"
+                            @click="openArtifact(art.id)"
+                        >
+                            预览
+                        </button>
+                        <a
+                            :href="`/api/v1/artifacts/${art.id}/download`"
+                            class="rounded bg-zinc-900 px-2.5 py-1 text-white"
+                        >
+                            下载
+                        </a>
+                    </div>
+                </li>
+            </ul>
+        </div>
+
+        <div v-if="previewArtifact" class="mt-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4">
+            <div class="mb-2 flex items-center justify-between">
+                <span class="text-xs font-semibold">{{ previewArtifact.artifact.name }}</span>
+                <button type="button" class="text-xs text-zinc-500 underline" @click="previewArtifact = null">关闭</button>
+            </div>
+            <pre class="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed">{{
+                previewArtifact.content
+            }}</pre>
+        </div>
+    </section>
+    <p v-else class="text-xs text-zinc-400">加载任务详情…</p>
+</template>

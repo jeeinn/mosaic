@@ -1,0 +1,117 @@
+<script setup lang="ts">
+import { onMounted, ref, watch } from 'vue';
+import AppShell from '@/layouts/AppShell.vue';
+import { apiFetch } from '@/lib/api';
+import type { AppPageProps, ProjectRepoRow, ProjectSummary } from '@/lib/types';
+
+const props = defineProps<AppPageProps>();
+
+const projects = ref<ProjectSummary[]>([]);
+const repos = ref<ProjectRepoRow[]>([]);
+const selectedProjectID = ref('');
+const cloneURL = ref('');
+const msg = ref('');
+
+async function loadProjects() {
+    const json = await apiFetch<{ items: ProjectSummary[] }>('/api/v1/projects');
+    if (json.code === 0 && json.data) {
+        projects.value = json.data.items;
+        const params = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
+        const fromQuery = params.get('project_id') || '';
+        if (fromQuery && projects.value.some((p) => p.id === fromQuery)) {
+            selectedProjectID.value = fromQuery;
+        } else if (!selectedProjectID.value && projects.value.length) {
+            selectedProjectID.value = projects.value[0].id;
+        }
+        await loadRepos();
+    }
+}
+
+async function loadRepos() {
+    repos.value = [];
+    if (!selectedProjectID.value) return;
+    const json = await apiFetch<{ items: ProjectRepoRow[] }>(
+        `/api/v1/project-repos?project_id=${encodeURIComponent(selectedProjectID.value)}`,
+    );
+    if (json.code === 0 && json.data) repos.value = json.data.items;
+}
+
+async function addRepo() {
+    msg.value = '';
+    if (!selectedProjectID.value || !cloneURL.value.trim()) {
+        msg.value = '请选择项目并填写 clone URL';
+        return;
+    }
+    const json = await apiFetch('/api/v1/project-repos', {
+        method: 'POST',
+        body: JSON.stringify({
+            project_id: selectedProjectID.value,
+            clone_url: cloneURL.value.trim(),
+        }),
+    });
+    msg.value = json.code === 0 ? '仓库已登记' : json.message || '登记失败';
+    if (json.code === 0) {
+        cloneURL.value = '';
+        await loadRepos();
+    }
+}
+
+async function removeRepo(repoID: string) {
+    msg.value = '';
+    if (!confirm('确认删除该仓库登记？')) return;
+    const json = await apiFetch(`/api/v1/project-repos/${repoID}`, { method: 'DELETE' });
+    msg.value = json.code === 0 ? '已删除' : json.message || '删除失败';
+    if (json.code === 0) await loadRepos();
+}
+
+watch(selectedProjectID, () => {
+    void loadRepos();
+});
+
+onMounted(() => {
+    // query param handled in loadProjects after projects arrive
+});
+</script>
+
+<template>
+    <AppShell v-bind="props" title="编排 · 仓库" @ready="loadProjects" @context-changed="loadProjects">
+        <p class="mb-4 text-xs text-zinc-500">
+            仓库归属 Project（HTTPS clone URL）。Development 任务从项目已登记仓库取 clone 目标，不做 Agent↔Repo ACL。
+        </p>
+        <p v-if="msg" class="mb-3 text-xs text-emerald-700">{{ msg }}</p>
+        <p v-if="projects.length === 0" class="mb-3 text-xs text-amber-700">
+            暂无项目，请先到
+            <a href="/workspace" class="underline">工作区</a>
+            创建。
+        </p>
+
+        <section class="mb-6 rounded-xl border border-zinc-200 bg-white p-5">
+            <h2 class="text-sm font-medium">登记仓库</h2>
+            <form class="mt-3 space-y-2" @submit.prevent="addRepo">
+                <select v-model="selectedProjectID" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                    <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}（{{ p.kind }}）</option>
+                </select>
+                <input
+                    v-model="cloneURL"
+                    type="url"
+                    required
+                    placeholder="https://github.com/org/repo.git"
+                    class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
+                />
+                <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">登记</button>
+            </form>
+        </section>
+
+        <ul class="space-y-2">
+            <li
+                v-for="repo in repos"
+                :key="repo.id"
+                class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs"
+            >
+                <span class="break-all font-mono">{{ repo.clone_url }}</span>
+                <button type="button" class="text-zinc-500 underline" @click="removeRepo(repo.id)">删除</button>
+            </li>
+        </ul>
+        <p v-if="selectedProjectID && repos.length === 0" class="text-xs text-zinc-500">该项目尚未登记仓库。</p>
+    </AppShell>
+</template>

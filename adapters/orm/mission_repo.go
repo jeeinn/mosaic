@@ -220,6 +220,20 @@ func (MissionRepository) FindRun(ctx context.Context, tc tenancy.TenantContext, 
 	return row.toDomain(), nil
 }
 
+func (MissionRepository) FindLatestRunByMission(ctx context.Context, tc tenancy.TenantContext, missionID string) (mission.MissionRun, error) {
+	row, err := db.SelectOne[runRow](ctx,
+		`SELECT id, organization_id, mission_id, status, version, agent_version_id, team_version_id, workflow_version_id, model_provider_id, started_at, finished_at, error_message, created_at, updated_at
+		 FROM mission_runs WHERE organization_id = ? AND mission_id = ? ORDER BY id DESC LIMIT 1`,
+		tc.OrganizationID, missionID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
+			return mission.MissionRun{}, shared.ErrNotFound
+		}
+		return mission.MissionRun{}, err
+	}
+	return row.toDomain(), nil
+}
+
 func (MissionRepository) TransitionRunStatus(ctx context.Context, tc tenancy.TenantContext, runID string, from, to mission.RunStatus, errMsg string, ts time.Time) error {
 	if err := mission.ValidateRunTransition(from, to); err != nil {
 		return err

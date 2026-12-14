@@ -22,9 +22,13 @@
 [x] V1.1          │ Development 只读 Patch 场景卡（Demo B / AC-12c）
 [x] V1.2 (4w)     │ 可控配置与生产可用性（L3 版本编辑 + 实时执行流 + RBAC 管理 + 沙箱受控测试执行 + 全量回归）
 [x] V1.3 (3–4w)   │ 真实外部集成与执行引擎增强（MCP ToolProvider + 自定义 Team Mission + 沙箱测试接入 + Webhook/重试）
+[x] 编排中心     │ 侧栏「编排」二级（Agents/Teams/Workflows/仓库）；向导=目标→项目→工作流→开始；project-repos + archive；仍不做拖拽编辑器
+[x] 编排 UX      │ Tools 只读目录 + Agent `allowed_tools` 勾选；Workflow 阶段名预设 + 上下箭头排序（无拖拽画布）
 ```
 
 > **核心策略**：第 5 周（M2.5）即交付可用产品闭环，避免走到第 10 周仍无端到端产物；双库 CI 后移至 M3 准入门禁，不拖慢 M0–M2 单人起盘节奏。
+
+> **进度注（2026-12-14）**：编排中心拆分与 UX 打磨已落地；**不新增**解除 Workflow 拖拽编辑器禁令的里程碑。**后续专项（须先改 SSOT 红线）**：私仓 SSH/部署钥拉取、研发 Agent 推送远端分支（如 `ai/task-*`）——当前仍禁止远端 `git push` / deploy key。
 
 ---
 

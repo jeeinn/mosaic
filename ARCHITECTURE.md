@@ -303,8 +303,8 @@ V1.0 自部署默认使用 SQLite，必须配置：
 
 ### 8.1 路由分工
 
-- **Inertia 页面路由**（`/`、`/missions/{id}`、`/artifacts/{id}` 等）：用于页面首屏导航与服务端 Props 渲染。
-- **版本化 JSON API**（前缀 **`/api/v1`**）：用于异步动作（Quick Ask 提交、Mission 控制、Approval 审批、完整性校验触发、轮询/流式状态拉取、未来外部集成与退路 SPA 复用）。
+- **Inertia 页面路由**（`/`、`/missions/{id}`、`/artifacts`、`/workspace`、`/orchestration/*`、`/settings` 等）：用于页面首屏导航与服务端 Props 渲染。
+- **版本化 JSON API**（前缀 **`/api/v1`**）：用于异步动作（Quick Ask 提交、Mission 控制、Approval 审批、完整性校验触发、轮询/流式状态拉取、编排配置、未来外部集成与退路 SPA 复用）。
 
 ### 8.2 统一 JSON 响应信封
 
@@ -347,6 +347,26 @@ V1.0 自部署默认使用 SQLite，必须配置：
 2. **`Idempotency-Key`**：
    - 所有创建类与触发副作用的写接口（发起 Mission、提交 Approval、创建 Secret、触发巡检）支持请求头 `Idempotency-Key`；
    - 按 `(organization_id, endpoint, idempotency_key)` 持久化结果（TTL 24 小时），相同键重复请求返回原结果，载荷哈希不一致则返回 `30002`。
+3. **活动租户上下文**：
+   - 客户端可在请求头携带 `X-Organization-ID` / `X-Workspace-ID`；未携带时回退 session（`active_organization_id` / `active_workspace_id`）。
+   - `PUT /api/v1/active-context`（需登录）校验成员身份后写入上述 session 键，供整页刷新与后续 API 复用；`TenantContext` 仍仅由服务端中间件构建，不信任客户端伪造的跨租户身份。
+
+### 8.6 编排中心相关 API（增量）
+
+Inertia 页面：`/orchestration` → `/orchestration/agents`；另有 `/orchestration/teams`、`/orchestration/workflows`、`/orchestration/repos`。工作区页不再承载 Agent/Team/Workflow 编辑。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` / `POST` | `/api/v1/project-repos` | 按 `project_id` 列表 / 登记 HTTPS `clone_url` |
+| `DELETE` | `/api/v1/project-repos/{repo}` | 删除仓库登记 |
+| `GET` | `/api/v1/tools` | 内建工具只读目录（Agent `allowed_tools` 勾选；不含用户自建 Tool） |
+| `POST` | `/api/v1/agents/{agent}/archive` | Agent 归档（`status=archived`） |
+| `POST` | `/api/v1/teams/{team}/archive` | Team 归档 |
+| `POST` | `/api/v1/workflows/{workflow}/archive` | WorkflowTemplate 归档 |
+| `POST` | `/api/v1/team-missions` | 主发起路径：`project_id` + `workflow_template_id` + `goal`（`team_id` 可选） |
+| `POST` | `/api/v1/development/team-missions` | Development：`project_id` + `topic`；仓由项目带出；拒绝裸 `repo_url` |
+
+列表接口仅返回 `status=active` 的 Agent / Team / WorkflowTemplate。
 
 ---
 

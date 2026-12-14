@@ -9,6 +9,7 @@ import (
 	"mosaic/application/ports"
 	"mosaic/domain/shared"
 	domten "mosaic/domain/tenancy"
+	"mosaic/providers/vcs"
 )
 
 type Service struct {
@@ -294,4 +295,51 @@ func (s *Service) ListProjects(ctx context.Context, tc domten.TenantContext, wor
 		return nil, shared.ErrForbidden
 	}
 	return s.repo.ListProjects(ctx, tc, workspaceID)
+}
+
+func (s *Service) FindProject(ctx context.Context, tc domten.TenantContext, projectID string) (domten.Project, error) {
+	if !tc.Role.CanRead() {
+		return domten.Project{}, shared.ErrForbidden
+	}
+	return s.repo.FindProject(ctx, tc, projectID)
+}
+
+func (s *Service) ListProjectRepos(ctx context.Context, tc domten.TenantContext, projectID string) ([]domten.ProjectRepo, error) {
+	if !tc.Role.CanRead() {
+		return nil, shared.ErrForbidden
+	}
+	if strings.TrimSpace(projectID) == "" {
+		return nil, fmt.Errorf("%w: project_id is required", shared.ErrInvalidArgument)
+	}
+	if _, err := s.repo.FindProject(ctx, tc, projectID); err != nil {
+		return nil, err
+	}
+	return s.repo.ListProjectRepos(ctx, tc, projectID)
+}
+
+func (s *Service) CreateProjectRepo(ctx context.Context, tc domten.TenantContext, projectID, cloneURL string) (domten.ProjectRepo, error) {
+	if !tc.Role.CanWriteResources() {
+		return domten.ProjectRepo{}, shared.ErrForbidden
+	}
+	if _, err := s.repo.FindProject(ctx, tc, projectID); err != nil {
+		return domten.ProjectRepo{}, err
+	}
+	repo, err := vcs.ValidatePublicRepoURL(cloneURL)
+	if err != nil {
+		return domten.ProjectRepo{}, err
+	}
+	return s.repo.EnsureProjectRepo(ctx, tc, domten.ProjectRepo{
+		ID:             shared.NewID(shared.PrefixProjectRepo),
+		OrganizationID: tc.OrganizationID,
+		ProjectID:      projectID,
+		CloneURL:       repo,
+		CreatedAt:      s.clock.NowUTC(),
+	})
+}
+
+func (s *Service) DeleteProjectRepo(ctx context.Context, tc domten.TenantContext, repoID string) error {
+	if !tc.Role.CanWriteResources() {
+		return shared.ErrForbidden
+	}
+	return s.repo.DeleteProjectRepo(ctx, tc, repoID)
 }

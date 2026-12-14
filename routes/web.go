@@ -14,7 +14,37 @@ import (
 
 func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/", func(r *web.Request) *web.Response {
-		return inertiaadapter.NewSystemHandlers(services.From(r).System).Overview(r)
+		return inertiaadapter.NewSystemHandlers(services.From(r).System).Home(r)
+	})
+	route.Get("/missions", func(r *web.Request) *web.Response {
+		return inertiaadapter.NewSystemHandlers(services.From(r).System).MissionsIndex(r)
+	})
+	route.Get("/missions/{mission}", func(r *web.Request) *web.Response {
+		return inertiaadapter.NewSystemHandlers(services.From(r).System).MissionsShow(r)
+	})
+	route.Get("/artifacts", func(r *web.Request) *web.Response {
+		return inertiaadapter.NewSystemHandlers(services.From(r).System).ArtifactsIndex(r)
+	})
+	route.Get("/workspace", func(r *web.Request) *web.Response {
+		return inertiaadapter.NewSystemHandlers(services.From(r).System).WorkspaceIndex(r)
+	})
+	route.Get("/orchestration", func(r *web.Request) *web.Response {
+		return web.Redirect("/orchestration/agents")
+	})
+	route.Get("/orchestration/agents", func(r *web.Request) *web.Response {
+		return inertiaadapter.NewSystemHandlers(services.From(r).System).OrchestrationAgents(r)
+	})
+	route.Get("/orchestration/teams", func(r *web.Request) *web.Response {
+		return inertiaadapter.NewSystemHandlers(services.From(r).System).OrchestrationTeams(r)
+	})
+	route.Get("/orchestration/workflows", func(r *web.Request) *web.Response {
+		return inertiaadapter.NewSystemHandlers(services.From(r).System).OrchestrationWorkflows(r)
+	})
+	route.Get("/orchestration/repos", func(r *web.Request) *web.Response {
+		return inertiaadapter.NewSystemHandlers(services.From(r).System).OrchestrationRepos(r)
+	})
+	route.Get("/settings", func(r *web.Request) *web.Response {
+		return inertiaadapter.NewSystemHandlers(services.From(r).System).SettingsIndex(r)
 	})
 	route.Get("/login", func(r *web.Request) *web.Response {
 		return inertia.Render("Auth/Login", inertia.Props{})

@@ -16,12 +16,17 @@ func TestV13DevelopmentSandboxTestRun(t *testing.T) {
 	}
 	t.Setenv("MOSAIC_ALLOW_FILE_GIT", "1")
 	client := tests.New(t)
-	_ = registerUser(t, client, "SandboxDev", "sandbox-dev@mosaic.dev", "password123")
+	user := registerUser(t, client, "SandboxDev", "sandbox-dev@mosaic.dev", "password123")
 
 	repo := initLocalGitRepo(t)
+	devProj := createDevelopmentProject(t, client, user.Bootstrap.DefaultWorkspaceID)
+	client.PostJSON("/api/v1/project-repos", map[string]string{
+		"project_id": devProj,
+		"clone_url":  repo,
+	}).AssertStatus(http.StatusCreated)
 	subRes := client.PostJSON("/api/v1/development/team-missions", map[string]string{
-		"topic":    "run sandbox tests after patch",
-		"repo_url": repo,
+		"topic":      "run sandbox tests after patch",
+		"project_id": devProj,
 	}).AssertStatus(http.StatusAccepted)
 	var subOut struct {
 		MissionRun struct {

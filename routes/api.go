@@ -43,6 +43,9 @@ func API(route *routing.Router, cfg *config.Config) {
 			authed.Post("/organizations", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).CreateOrganization(r)
 			})
+			authed.Put("/active-context", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).SetActiveContext(r)
+			})
 		})
 
 		// Tenant-scoped routes (strict TenantContext + Idempotency-Key protection)
@@ -83,6 +86,15 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Post("/projects", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).CreateProject(r)
 			})
+			scoped.Get("/project-repos", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).ListProjectRepos(r)
+			})
+			scoped.Post("/project-repos", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).CreateProjectRepo(r)
+			})
+			scoped.Delete("/project-repos/{repo}", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).DeleteProjectRepo(r)
+			})
 
 			// Governance (Secrets whitelist DTO, Events, AuditLogs)
 			scoped.Get("/secrets", func(r *web.Request) *web.Response {
@@ -108,6 +120,9 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Post("/model-providers", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewAgentHandlers(services.From(r).Agent).CreateModelProvider(r)
 			})
+			scoped.Get("/tools", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewAgentHandlers(services.From(r).Agent).ListTools(r)
+			})
 			scoped.Get("/agents", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewAgentHandlers(services.From(r).Agent).ListAgents(r)
 			})
@@ -116,6 +131,9 @@ func API(route *routing.Router, cfg *config.Config) {
 			})
 			scoped.Put("/agents/{agent}", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewAgentHandlers(services.From(r).Agent).UpdateAgent(r)
+			})
+			scoped.Post("/agents/{agent}/archive", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewAgentHandlers(services.From(r).Agent).ArchiveAgent(r)
 			})
 			scoped.Get("/agents/{agent}/versions", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewAgentHandlers(services.From(r).Agent).ListAgentVersions(r)
@@ -183,6 +201,9 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Put("/teams/{team}", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).UpdateTeam(r)
 			})
+			scoped.Post("/teams/{team}/archive", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).ArchiveTeam(r)
+			})
 			scoped.Get("/workflows", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).ListWorkflowTemplates(r)
 			})
@@ -194,6 +215,9 @@ func API(route *routing.Router, cfg *config.Config) {
 			})
 			scoped.Put("/workflows/{workflow}", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).UpdateWorkflowTemplate(r)
+			})
+			scoped.Post("/workflows/{workflow}/archive", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).ArchiveWorkflowTemplate(r)
 			})
 			scoped.Post("/team-missions", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).SubmitTeamMission(r)

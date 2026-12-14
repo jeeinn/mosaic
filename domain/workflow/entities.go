@@ -11,7 +11,14 @@ type StageSpec struct {
 	Name             string `json:"name"`
 	Required         bool   `json:"required"`
 	RequiresApproval bool   `json:"requires_approval"`
+	AgentID          string `json:"agent_id,omitempty"`
+	Responsibility   string `json:"responsibility,omitempty"`
 }
+
+const (
+	StatusActive   = "active"
+	StatusArchived = "archived"
+)
 
 type Template struct {
 	ID               string    `json:"id"`
@@ -19,6 +26,7 @@ type Template struct {
 	Name             string    `json:"name"`
 	Description      string    `json:"description"`
 	CurrentVersionID string    `json:"current_version_id"`
+	Status           string    `json:"status"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
 }
@@ -51,6 +59,7 @@ type MissionPlan struct {
 type WorkflowRepository interface {
 	CreateWithVersion(ctx context.Context, tc tenancy.TenantContext, tpl Template, v Version) error
 	AppendVersion(ctx context.Context, tc tenancy.TenantContext, templateID, name, description string, v Version, updatedAt time.Time) error
+	SetStatus(ctx context.Context, tc tenancy.TenantContext, templateID, status string, updatedAt time.Time) error
 	FindByID(ctx context.Context, tc tenancy.TenantContext, templateID string) (Template, error)
 	List(ctx context.Context, tc tenancy.TenantContext) ([]Template, error)
 	FindVersionByID(ctx context.Context, tc tenancy.TenantContext, versionID string) (Version, error)

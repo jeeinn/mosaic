@@ -97,6 +97,18 @@ func (h *OrchestratorHandlers) ListTeams(r *web.Request) *web.Response {
 	return OK(r, map[string]any{"items": items})
 }
 
+func (h *OrchestratorHandlers) ArchiveTeam(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	tm, err := h.svc.ArchiveTeam(r, tc, r.PathValue("team"))
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, tm)
+}
+
 type createWorkflowReq struct {
 	Name        string            `json:"name"`
 	Description string            `json:"description"`
@@ -171,6 +183,18 @@ func (h *OrchestratorHandlers) ListWorkflowTemplates(r *web.Request) *web.Respon
 		return MapDomainError(r, err)
 	}
 	return OK(r, map[string]any{"items": items})
+}
+
+func (h *OrchestratorHandlers) ArchiveWorkflowTemplate(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	tpl, err := h.svc.ArchiveWorkflowTemplate(r, tc, r.PathValue("workflow"))
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, tpl)
 }
 
 type submitTeamMissionReq struct {
@@ -320,9 +344,10 @@ func (h *OrchestratorHandlers) StartResearchTeamMission(r *web.Request) *web.Res
 
 type startDevelopmentTeamReq struct {
 	Topic           string `json:"topic"`
-	RepoURL         string `json:"repo_url"`
 	ProjectID       string `json:"project_id"`
 	ModelProviderID string `json:"model_provider_id"`
+	// RepoURL is rejected by the service; kept only so unknown clients get a clear 400.
+	RepoURL string `json:"repo_url"`
 }
 
 func (h *OrchestratorHandlers) StartDevelopmentTeamMission(r *web.Request) *web.Response {

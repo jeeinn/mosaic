@@ -139,6 +139,7 @@ type agentRow struct {
 	Name             string    `db:"name"`
 	Description      string    `db:"description"`
 	CurrentVersionID *string   `db:"current_version_id"`
+	Status           string    `db:"status"`
 	CreatedAt        time.Time `db:"created_at"`
 	UpdatedAt        time.Time `db:"updated_at"`
 }
@@ -148,12 +149,17 @@ func (r agentRow) toDomain() agent.Agent {
 	if r.CurrentVersionID != nil {
 		curVer = *r.CurrentVersionID
 	}
+	status := r.Status
+	if status == "" {
+		status = agent.StatusActive
+	}
 	return agent.Agent{
 		ID:               r.ID,
 		OrganizationID:   r.OrganizationID,
 		Name:             r.Name,
 		Description:      r.Description,
 		CurrentVersionID: curVer,
+		Status:           status,
 		CreatedAt:        r.CreatedAt.UTC(),
 		UpdatedAt:        r.UpdatedAt.UTC(),
 	}
@@ -191,10 +197,14 @@ func (AgentRepository) CreateWithVersion(ctx context.Context, tc tenancy.TenantC
 	if a.OrganizationID != tc.OrganizationID || v.OrganizationID != tc.OrganizationID {
 		return shared.ErrCrossTenantAccess
 	}
+	status := a.Status
+	if status == "" {
+		status = agent.StatusActive
+	}
 	if _, err := db.Exec(ctx,
-		`INSERT INTO agents (id, organization_id, name, description, current_version_id, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, tc.OrganizationID, a.Name, a.Description, a.CurrentVersionID, formatUTC(a.CreatedAt), formatUTC(a.UpdatedAt)); err != nil {
+		`INSERT INTO agents (id, organization_id, name, description, current_version_id, status, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, tc.OrganizationID, a.Name, a.Description, a.CurrentVersionID, status, formatUTC(a.CreatedAt), formatUTC(a.UpdatedAt)); err != nil {
 		return err
 	}
 	_, err := db.Exec(ctx,
@@ -230,9 +240,23 @@ func (AgentRepository) AppendVersion(ctx context.Context, tc tenancy.TenantConte
 	return nil
 }
 
+func (AgentRepository) SetStatus(ctx context.Context, tc tenancy.TenantContext, agentID, status string, updatedAt time.Time) error {
+	res, err := db.Exec(ctx,
+		`UPDATE agents SET status = ?, updated_at = ? WHERE organization_id = ? AND id = ?`,
+		status, formatUTC(updatedAt), tc.OrganizationID, agentID)
+	if err != nil {
+		return err
+	}
+	aff, _ := res.RowsAffected()
+	if aff == 0 {
+		return shared.ErrNotFound
+	}
+	return nil
+}
+
 func (AgentRepository) FindByID(ctx context.Context, tc tenancy.TenantContext, agentID string) (agent.Agent, error) {
 	row, err := db.SelectOne[agentRow](ctx,
-		`SELECT id, organization_id, name, description, current_version_id, created_at, updated_at
+		`SELECT id, organization_id, name, description, current_version_id, status, created_at, updated_at
 		 FROM agents WHERE organization_id = ? AND id = ?`, tc.OrganizationID, agentID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
@@ -245,8 +269,8 @@ func (AgentRepository) FindByID(ctx context.Context, tc tenancy.TenantContext, a
 
 func (AgentRepository) List(ctx context.Context, tc tenancy.TenantContext) ([]agent.Agent, error) {
 	rows, err := db.Select[agentRow](ctx,
-		`SELECT id, organization_id, name, description, current_version_id, created_at, updated_at
-		 FROM agents WHERE organization_id = ? ORDER BY id ASC`, tc.OrganizationID)
+		`SELECT id, organization_id, name, description, current_version_id, status, created_at, updated_at
+		 FROM agents WHERE organization_id = ? AND status = 'active' ORDER BY id ASC`, tc.OrganizationID)
 	if err != nil {
 		return nil, err
 	}

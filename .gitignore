@@ -38,6 +38,6 @@ public/hot
 bootstrap/ssr/
 
 # Editor/IDE
-# .idea/
-# .vscode/
-# .cursor/
+.idea/
+.vscode/
+.cursor/

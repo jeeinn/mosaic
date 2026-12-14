@@ -187,6 +187,7 @@ func (s *Service) CreateTeam(ctx context.Context, tc tenancy.TenantContext, in C
 		Name:             strings.TrimSpace(in.Name),
 		Description:      strings.TrimSpace(in.Description),
 		CurrentVersionID: verID,
+		Status:           domtm.StatusActive,
 		CreatedAt:        now,
 		UpdatedAt:        now,
 	}
@@ -289,6 +290,26 @@ func (s *Service) ListTeams(ctx context.Context, tc tenancy.TenantContext) ([]do
 	return s.teams.List(ctx, tc)
 }
 
+func (s *Service) ArchiveTeam(ctx context.Context, tc tenancy.TenantContext, teamID string) (domtm.Team, error) {
+	if !tc.Role.CanWriteResources() {
+		return domtm.Team{}, shared.ErrForbidden
+	}
+	if err := s.teams.SetStatus(ctx, tc, teamID, domtm.StatusArchived, s.clock.NowUTC()); err != nil {
+		return domtm.Team{}, err
+	}
+	return s.teams.FindByID(ctx, tc, teamID)
+}
+
+func (s *Service) ArchiveWorkflowTemplate(ctx context.Context, tc tenancy.TenantContext, templateID string) (domwf.Template, error) {
+	if !tc.Role.CanWriteResources() {
+		return domwf.Template{}, shared.ErrForbidden
+	}
+	if err := s.wfTemplates.SetStatus(ctx, tc, templateID, domwf.StatusArchived, s.clock.NowUTC()); err != nil {
+		return domwf.Template{}, err
+	}
+	return s.wfTemplates.FindByID(ctx, tc, templateID)
+}
+
 func (s *Service) ListTeamVersions(ctx context.Context, tc tenancy.TenantContext, teamID string) ([]domtm.TeamVersion, error) {
 	if !tc.Role.CanRead() {
 		return nil, shared.ErrForbidden
@@ -310,6 +331,8 @@ func normalizeStages(stages []domwf.StageSpec) ([]domwf.StageSpec, error) {
 			Name:             name,
 			Required:         st.Required,
 			RequiresApproval: st.RequiresApproval,
+			AgentID:          strings.TrimSpace(st.AgentID),
+			Responsibility:   strings.TrimSpace(st.Responsibility),
 		})
 	}
 	return out, nil
@@ -341,6 +364,7 @@ func (s *Service) CreateWorkflowTemplate(ctx context.Context, tc tenancy.TenantC
 		Name:             strings.TrimSpace(in.Name),
 		Description:      strings.TrimSpace(in.Description),
 		CurrentVersionID: verID,
+		Status:           domwf.StatusActive,
 		CreatedAt:        now,
 		UpdatedAt:        now,
 	}
@@ -441,18 +465,59 @@ func (s *Service) SubmitTeamMission(ctx context.Context, tc tenancy.TenantContex
 		return SubmitTeamMissionResult{}, err
 	}
 	goal := strings.TrimSpace(in.Goal)
-	if goal == "" || strings.TrimSpace(in.ProjectID) == "" || strings.TrimSpace(in.TeamID) == "" || strings.TrimSpace(in.WorkflowTemplateID) == "" {
-		return SubmitTeamMissionResult{}, fmt.Errorf("%w: project_id, team_id, workflow_template_id, and goal are required", shared.ErrInvalidArgument)
+	projectID := strings.TrimSpace(in.ProjectID)
+	workflowID := strings.TrimSpace(in.WorkflowTemplateID)
+	if goal == "" || projectID == "" || workflowID == "" {
+		return SubmitTeamMissionResult{}, fmt.Errorf("%w: project_id, workflow_template_id, and goal are required", shared.ErrInvalidArgument)
 	}
 
-	tm, err := s.teams.FindByID(ctx, tc, in.TeamID)
+	tpl, err := s.wfTemplates.FindByID(ctx, tc, workflowID)
 	if err != nil {
 		return SubmitTeamMissionResult{}, err
 	}
-	tpl, err := s.wfTemplates.FindByID(ctx, tc, in.WorkflowTemplateID)
+	if tpl.Status == domwf.StatusArchived {
+		return SubmitTeamMissionResult{}, fmt.Errorf("%w: workflow template is archived", shared.ErrInvalidArgument)
+	}
+
+	teamID := strings.TrimSpace(in.TeamID)
+	if teamID == "" {
+		linked, linkErr := s.teams.ListByProject(ctx, tc, projectID)
+		if linkErr != nil {
+			return SubmitTeamMissionResult{}, linkErr
+		}
+		for _, cand := range linked {
+			if cand.Status != domtm.StatusArchived {
+				teamID = cand.ID
+				break
+			}
+		}
+		if teamID == "" {
+			all, listErr := s.teams.List(ctx, tc)
+			if listErr != nil {
+				return SubmitTeamMissionResult{}, listErr
+			}
+			for _, cand := range all {
+				if cand.Status != domtm.StatusArchived {
+					teamID = cand.ID
+					break
+				}
+			}
+		}
+		if teamID == "" {
+			return SubmitTeamMissionResult{}, fmt.Errorf("%w: team_id is required (link a team to the project or create one under orchestration)", shared.ErrInvalidArgument)
+		}
+	}
+
+	tm, err := s.teams.FindByID(ctx, tc, teamID)
 	if err != nil {
 		return SubmitTeamMissionResult{}, err
 	}
+	if tm.Status == domtm.StatusArchived {
+		return SubmitTeamMissionResult{}, fmt.Errorf("%w: team is archived", shared.ErrInvalidArgument)
+	}
+	in.TeamID = teamID
+	in.ProjectID = projectID
+	in.WorkflowTemplateID = workflowID
 
 	// If an explicit candidate plan was provided, pre-validate DAG before accepting (AC-04)
 	if in.CandidatePlan != nil {
@@ -477,7 +542,7 @@ func (s *Service) SubmitTeamMission(ctx context.Context, tc tenancy.TenantContex
 
 	msnID := shared.NewID(shared.PrefixMission)
 	runID := shared.NewID(shared.PrefixMissionRun)
-	teamID := tm.ID
+	teamID = tm.ID
 
 	msn := dommsn.Mission{
 		ID:              msnID,
@@ -592,7 +657,7 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 	memberVerMap := make(map[string]string, len(members))
 	agentVerIDs := make([]string, 0, len(members))
 	for _, m := range members {
-		if m.Enabled {
+		if memberActive(m) {
 			memberVerMap[m.AgentID] = m.AgentVersionID
 			agentVerIDs = append(agentVerIDs, m.AgentVersionID)
 		}
@@ -1063,7 +1128,7 @@ func (s *Service) validateCandidatePlan(ctx context.Context, tc tenancy.TenantCo
 
 	allowedAgents := make(map[string]bool, len(members))
 	for _, m := range members {
-		if m.Enabled {
+		if memberActive(m) {
 			allowedAgents[m.AgentID] = true
 		}
 	}
@@ -1132,11 +1197,19 @@ func (s *Service) appendEvidence(ctx context.Context, tc tenancy.TenantContext, 
 	})
 }
 
+// memberActive treats omitted `enabled` (bootstrap / legacy JSON) as on when agent+version are set.
+func memberActive(m domtm.MemberSpec) bool {
+	if m.Enabled {
+		return true
+	}
+	return strings.TrimSpace(m.AgentID) != "" && strings.TrimSpace(m.AgentVersionID) != ""
+}
+
 func buildDefaultDAGPlan(goal string, members []domtm.MemberSpec, stages []domwf.StageSpec) domwf.MissionPlan {
 	enabled := make([]domtm.MemberSpec, 0, len(members))
 	byResp := make(map[string]string, len(members))
 	for _, m := range members {
-		if m.Enabled {
+		if memberActive(m) {
 			enabled = append(enabled, m)
 			byResp[strings.ToLower(m.Responsibility)] = m.AgentID
 		}
@@ -1149,7 +1222,15 @@ func buildDefaultDAGPlan(goal string, members []domtm.MemberSpec, stages []domwf
 		if stageName == "" || stageName == "human_approval" || stageName == "approval" {
 			continue
 		}
-		agentID := byResp[stageName]
+		agentID := strings.TrimSpace(st.AgentID)
+		if agentID == "" {
+			if resp := strings.ToLower(strings.TrimSpace(st.Responsibility)); resp != "" {
+				agentID = byResp[resp]
+			}
+		}
+		if agentID == "" {
+			agentID = byResp[stageName]
+		}
 		if agentID == "" && len(enabled) > 0 {
 			agentID = enabled[idx%len(enabled)].AgentID
 		}

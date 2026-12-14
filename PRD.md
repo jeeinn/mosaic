@@ -82,53 +82,56 @@ Mosaic 将全部配置按使用频率与作用域划分为 **四层（L0–L3）
 
 ### 4.1 首页双态入口
 
-首页（`Overview`）是用户进入 Mosaic 的主工作台，采用极简双区结构：
+首页（`Home`，路由 `/`）是用户进入 Mosaic 的主工作台，采用极简双区结构：
 
 1. **顶部默认态：Quick Ask（快速提问，零卡）**
-   - 首页默认聚焦的零门槛输入框，不作为“第二张场景卡”展示。
+   - 首页默认聚焦的零门槛输入框，不作为独立场景模板展示。
    - 适用于单轮或轻量任务（检索、问答、简短整理、单步工具调用）。
    - **技术复用要求**：直接复用 M2 单 Agent `NativeRuntime`，落库为标准 `Mission` / `MissionRun` / `Execution`（`team_id` 为空，跳过 Team 编排与 Planner，见 `DOMAIN-MODEL.md §4.1`），同样享受策略检查与双快照记录。
-2. **下方场景区：场景入口卡**
-   - 严格按版本收敛，禁止在首页堆砌未就绪的场景入口。
+2. **新建任务：结构化向导（极简三步 + 目标）**
+   - 固定路径：**目标** → **选 Project** → **选 Workflow** → **开始**。
+   - VCS 仓挂在 Project 上（`project_repos`）；向导只展示已绑定仓库数量摘要，不内联登记仓。
+   - 向导内**不**新建/编辑 Agent、Team、Workflow、仓库；缺配置时只链到对应编排页或工作区。
+   - 提交主路径：`POST /api/v1/team-missions`（`project_id` + `workflow_template_id` + `goal`；`team_id` 可选，由服务端从项目绑定或活跃 Team 解析）。
+   - 首页 **Quick Ask** 一框保留（零门槛，不经向导）。场景 preset API（research/content/development）可保留兼容/测试；UI 主路径不再依赖向导内模板卡。
 
-### 4.2 V1.0 与 V1.1 场景卡片收敛规则
+### 4.2 场景能力与编排配置
 
-| 场景 | 首页卡片开放版本 | 优先级 | 范围说明 |
+| 场景 | 开放版本 | 优先级 | 范围说明 |
 |---|---|---|---|
-| **Quick Ask（快速提问）** | V1.0（首页默认输入态，零卡） | P0 | 复用单 Agent Runtime，零配置即问即答 |
-| **Research（研究与调研）** | **V1.0 首页场景卡** | **P0** | M2.5 先行单 Agent 垂直切片；M5 交付完整多 Agent Research Team 协作闭环 |
+| **Quick Ask（快速提问）** | V1.0（首页默认输入态） | P0 | 复用单 Agent Runtime，零配置即问即答 |
+| **Research（研究与调研）** | **V1.0** | **P0** | M2.5 先行单 Agent 垂直切片；M5 交付完整多 Agent Research Team 协作闭环 |
 | **Content（内容生产）** | **V1.1 已开放** | P1 | 复用通用多 Agent 内核：Planner / Researcher / Writer / Editor / Reviewer，产物为文章 Markdown（标题备选、正文、引用） |
-| **Development（软件研发）** | **V1.1 已开放** | P2 | 只读克隆公开 HTTPS 仓库 → 本地 `change.patch` → 人工审批 → 用户自行下载、测试并推送。不执行仓库内命令，不做远端 PR / deploy key / rebase |
+| **Development（软件研发）** | **V1.1 已开放** | P2 | 项目须 `kind=development` 且已登记 `>=1` 仓库 → 只读克隆 → 本地 `change.patch` → 人工审批。不接受向导内裸 `repo_url`；不做远端 PR / deploy key / rebase |
 
-> **一致性声明**：上述版本边界与第 8 节 Demo 验收、第 9 节 AC-12 拆分完全对齐，禁止在任何文档中将 Development 或 Content 列为 V1.0 阻塞发布项。
+> **一致性声明**：上述版本边界与第 8 节 Demo 验收、第 9 节 AC-12 拆分完全对齐。配置一律在编排页完成；首页不做多场景卡铺开。
 
 ### 4.3 产品主导航与核心页面
 
-主导航结构：
+主导航结构（可折叠侧栏；小屏为抽屉）：
 
 ```text
 Mosaic
-  ├── Overview（首页：Quick Ask 默认输入态 + V1.0 Research 场景卡 + 最近 Mission）
-  ├── Missions（任务列表、发起、执行详情与审批）
-  ├── Artifacts（成果库、预览、下载与 SHA-256 校验状态）
-  ├── Workspace（二级折叠：Projects / Teams / Agents）
-  └── Settings（模型提供商、Secret、成员与 RBAC、配额与审计）
+  ├── Home（/：Quick Ask + 新建任务向导入口 + 最近 Mission）
+  ├── Missions（/missions、/missions/{id}：列表、发起、执行详情与审批）
+  ├── Artifacts（/artifacts：成果库、预览、下载与 SHA-256 校验状态）
+  ├── Workspace（/workspace：Workspace / Project / 项目资料）
+  ├── 编排（/orchestration：二级 Agents · Teams · Workflows · 仓库）
+  └── Settings（/settings：模型提供商、Secret、成员邀请与 RBAC、Webhook、巡检）
 ```
 
 核心页面清单（MVP）：
 1. 登录与注册（首登触发自动置备）。
-2. Organization / Workspace 切换器（顶栏组件，非强制独立拦截页）。
-3. **Overview 首页**（Quick Ask 输入框 + Research 场景卡 + 进行中任务）。
+2. Organization / Workspace 切换器（顶栏组件；`PUT /api/v1/active-context` 写入 session，非强制独立拦截页）。
+3. **Home 首页**（Quick Ask + 新建任务向导 + 最近任务）。
 4. **Mission 执行详情页**（核心页面，见 4.4）。
 5. **Artifact 详情与证据校验视图**（Markdown 渲染、下载、关联快照版本号与 SHA-256 完整性校验结果）。
 6. **Approval 审批抽屉/页面**（展示待审批动作、关联产物预览、批准/驳回及意见）。
-7. Project 列表与详情（背景上下文与文档管理）。
-8. Team 与 Workflow 模板管理（查看/编辑成员分工与模板版本）。
-9. Agent 配置（Identity / Instructions / Model / Capabilities / Policies 与版本历史）。
-10. Organization 设置（Model Providers、Secrets 掩码管理、成员 RBAC、配额与只读审计日志）。
+7. Project 列表与详情（背景上下文与文档管理；仓库在编排 · 仓库登记）。
+8. **编排中心**：Agent / Team / Workflow 创建与发版、阶段列表表单（含执行者与人工审批）、仓库按 Project 登记；内建配置「删除」= 归档（`status=archived`）。
+9. Organization 设置（Model Providers、Secrets 掩码管理、成员 RBAC、配额与只读审计日志）。
 
-> **V1.1 首页进度（2026-12-12）**：上述页面没有拆成多路由。工作台包含 Quick Ask、三张场景卡、项目资料和执行详情（含四份快照标识）。设置页只读展示成员、配额、审计、Agent 版本、Team 职责和 Workflow 阶段。不提供拖拽编辑。
-
+> **UI 进度（2026-12-14）**：主导航含顶层「编排」二级导航；工作区仅 Workspace / Project / 资料。新建任务向导收成 目标→项目→工作流→开始。Agents 页 Tools 只读目录 + `allowed_tools` 勾选；Workflow 阶段名预设 + 上下箭头排序。**仍不做可视化 Workflow 拖拽编辑器**。私仓凭证与远端分支 push 列为后续专项（须先改 §10.1 / 红线）。
 ### 4.4 Mission 执行详情页核心展示
 
 MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状态时间线 + 阶段/任务列表**呈现：
@@ -270,11 +273,11 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 为了保证单人 + Coding Agent 在 8–12 周内稳定交付，V1.0 明确**不做**以下内容（非永久禁止，而是当前阶段不承担其复杂度）：
 
 1. **不做远端 Git 写入与 PR 自动化**：不做远端 `git push`、自动创建/更新 PR、任务级 deploy key 管理、base 漂移检测与自动 rebase。
-2. **不做多场景首页铺开**：V1.0 首页只展示 Research 一张场景卡（加默认态 Quick Ask）。V1.1 已开放 Content 与 Development 卡。
-3. **不做复杂可视化 Workflow 拖拽编辑器**：仅提供模板选择与列表/时间线视图。
+2. **不做多场景首页铺开**：首页仅 Quick Ask + 新建任务入口；场景能力经编排配置的 Workflow / Project 发起，禁止再堆未就绪的首页入口卡。
+3. **不做复杂可视化 Workflow 拖拽编辑器**：编排页仅提供阶段列表表单与列表/时间线视图；解除拖拽禁令须单独立里程碑改 SSOT。
 4. **不做重型基础设施**：不引入 Kubernetes、Kafka、NATS、向量数据库；无真实压测证据前不引入 Redis。
 5. **不做多种数据库隔离模式**：仅采用 Shared Database + Shared Schema + `organization_id`（PG RLS 留作云端 SaaS 阶段纵深防御）。
 6. **不做云端商业化与企业级合规运营**：不做自动支付/账单/计费网关、不做云托管多区域运营后台、不做 SSO/SAML 或复杂多级企业审批流。
-7. **不做生态市场与多端覆盖**：不做 Agent 市场、第三方插件分发平台、移动端应用、多语言国际化界面。
+7. **不做生态市场与独立移动端应用**：不做 Agent 市场、第三方插件分发平台、原生移动 App、多语言国际化界面。允许响应式 Web（侧栏在小屏变为抽屉）查看与发起任务。
 8. **不做外部 Harness 全面接入与自研模型网关**：仅内置 `NativeRuntime` 与轻量 HTTP `ModelProvider`。`ExecutionHarness` 仍不启动外部进程。`VCSProvider` 仅只读克隆。**V1.3 起**允许经 `ToolProvider` 接入 **HTTP JSON-RPC MCP**（PolicyEngine + SSRF 护栏）；仍不嵌入进程式 MCP SDK、不做自研模型网关。
 9. **不做完整长期记忆引擎**：仅做 Project 基础文档管理与基础检索。

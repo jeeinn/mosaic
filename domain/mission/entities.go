@@ -121,6 +121,7 @@ type MissionRepository interface {
 	TransitionMissionStatus(ctx context.Context, tc tenancy.TenantContext, missionID string, from, to MissionStatus, updatedAt time.Time) error
 
 	FindRun(ctx context.Context, tc tenancy.TenantContext, runID string) (MissionRun, error)
+	FindLatestRunByMission(ctx context.Context, tc tenancy.TenantContext, missionID string) (MissionRun, error)
 	TransitionRunStatus(ctx context.Context, tc tenancy.TenantContext, runID string, from, to RunStatus, errMsg string, ts time.Time) error
 
 	FindWorkItem(ctx context.Context, tc tenancy.TenantContext, workItemID string) (WorkItem, error)
