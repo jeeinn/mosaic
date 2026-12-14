@@ -450,6 +450,36 @@ if o, err := runOut("apply", "--check", patchPath); err != nil {
 
 ---
 
+## 5.11 P1-4 配套：克隆目录回收落地（2026-12-14 20:3x · V1.5-S4）
+
+**契约先行**（提交 `8d336b3`）：`ARCHITECTURE §7.3` 新增「只读克隆目录回收 Job」，明确四条删除判定、`dry_run`、审计字段与 `vcs.CloneReclaimer` Port；`ROADMAP §3.8` 记录 S4 契约与五项验收。
+
+### 交付
+
+| 项 | 内容 |
+|---|---|
+| Port | `domain/vcs.CloneReclaimer`（`ScanClones` / `RemoveClone`） |
+| 实现 | `providers/vcs.Reclaimer`：严格按 `<root>/<ws>/<prj>/<run>` 三级扫描，跳过符号链接与多余层级；`RemoveClone` 二次校验路径深度 / `..` / 中间层符号链接 |
+| 策略 | `planCloneGC` **纯函数**：租户 workspace 白名单 → 每 project 按 mtime 保留最近 `keep_per_project` → 仅终态（completed/failed/cancelled）→ mtime 早于 `retention_hours` |
+| 接口 | `POST /api/v1/maintenance/clone-gc` → `202 {dispatched, dry_run, retention_hours, keep_per_project}`；参数越界自动 clamp（默认 168h / 20，上限 2160h / 200） |
+| Job | `mosaic.clone_gc`（`jobs.All` 已登记，`Tries=1`、`Timeout=10m`），payload 只带原语 |
+| 审计 | `clones.reclaimed`（scanned/eligible/deleted/kept_active/kept_recent/kept_foreign/skipped/bytes_freed）；单目录失败记 `clones.reclaim_failed` 并继续 |
+
+### 验证
+
+- 单测：`planCloneGC` 五例（活跃永不删、最新 N 保留、保留期内不删、未知 run 跳过、他租户目录不碰）+ 参数 clamp；`Reclaimer` 六例（三级扫描、文件/多余层级忽略、符号链接跳过、4 类非法路径拒绝、合法删除、符号链接中间层拒绝）。符号链接用例在 Windows 无权限时 `t.Skip`，CI Linux 生效。
+- 真机双向验证（database queue + Worker）：
+  1. 过期终态目录被删，等待审批目录保留；`scanned=11, kept_foreign=9` → 租户白名单生效，未误碰他人目录。
+  2. 反向排列（活跃 run 设为最旧）：`kept_active=1, deleted=0` → 状态保护独立生效，不依赖 keep-N。
+- SQLite 全量绿；**PG16 `tests/feature -count=1` 34.0s 绿**；`archcheck` 0 违规；`go vet` 干净。
+
+### 备注
+
+- `storage/clones` 下仍有少量旧版两级布局（`<prj>/<run>`）残留，扫描器按设计**只认三级**，故不会成为删除候选 —— 属安全默认，可手工清理。
+- 未接入 cron：当前为按需触发，后续可在部署层加定时（`worker` 侧无调度器）。
+
+---
+
 ## 6. 项目档案（本次更新）
 
 ```

@@ -45,6 +45,13 @@ func init() {
 		}
 		return svc.Orchestrator
 	})
+	queueadapter.RegisterCloneGCResolver(func(ctx context.Context) queueadapter.CloneGCRunner {
+		svc := From(ctx)
+		if svc == nil {
+			return nil
+		}
+		return cloneGCRunner{svc: svc}
+	})
 	queueadapter.RegisterIntegrityInspectorResolver(func(ctx context.Context) queueadapter.IntegrityInspectorRunner {
 		svc := From(ctx)
 		if svc == nil {
@@ -62,6 +69,19 @@ var _ queueadapter.IntegrityInspectorRunner = integrityInspector{}
 
 func (i integrityInspector) ExecuteIntegrityInspection(ctx context.Context, tc domten.TenantContext, checkID string) error {
 	return i.svc.Governance.ExecuteIntegrityInspection(ctx, tc, checkID, i.svc.Mission.VerifyRunIntegrity)
+}
+
+// cloneGCRunner adapts the orchestrator to the queue runner so the Job only carries primitives.
+type cloneGCRunner struct{ svc *Services }
+
+var _ queueadapter.CloneGCRunner = cloneGCRunner{}
+
+func (r cloneGCRunner) ExecuteCloneGC(ctx context.Context, tc domten.TenantContext, retentionHours, keepPerProject int, dryRun bool) error {
+	return r.svc.Orchestrator.ExecuteCloneGC(ctx, tc, orchestrator.CloneGCInput{
+		RetentionHours: retentionHours,
+		KeepPerProject: keepPerProject,
+		DryRun:         dryRun,
+	})
 }
 
 type builtinToolBuilder struct {
@@ -168,6 +188,7 @@ func New(env *config.Env, app *laravel.App) Services {
 
 	// External-system Ports (ARCHITECTURE.md §3.4): application/ only sees these interfaces.
 	repoProvider := vcs.NewProvider()
+	cloneReclaimer := vcs.NewReclaimer()
 	modelCatalog := llm.NewCatalog()
 	webhookSender := webhook.NewSender()
 
@@ -228,6 +249,8 @@ func New(env *config.Env, app *laravel.App) Services {
 	orchSvc.WithSideEffects(sideEffectRepo)
 	orchSvc.WithArtifactStorage(localStore)
 	orchSvc.WithRepoProvider(repoProvider)
+	orchSvc.WithCloneReclaimer(cloneReclaimer)
+	orchSvc.WithCloneGCQueue(jobDispatcher, queueadapter.CloneGCJobFactory{})
 	orchSvc.WithWebhookSender(webhookSender)
 
 	return Services{

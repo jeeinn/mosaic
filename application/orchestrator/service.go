@@ -121,7 +121,10 @@ type Service struct {
 	sideEffects dommsn.SideEffectRepository
 	storage     domrt.ArtifactStorage
 	repo        domvcs.RepoProvider
+	reclaimer   domvcs.CloneReclaimer
 	webhooks    domgov.WebhookSender
+	jobs        ports.JobDispatcher
+	cloneGCJob  ports.CloneGCJobFactory
 	gov         *appgov.Service
 }
 

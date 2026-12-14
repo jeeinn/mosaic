@@ -60,6 +60,12 @@ type TeamWorkflowFactory interface {
 	NewTeamMissionWorkflow(tc tenancy.TenantContext, missionRunID string) any
 }
 
+// CloneGCJobFactory constructs the queue payload for a clone directory reclamation sweep
+// (ARCHITECTURE.md §7.3, V1.5-S4).
+type CloneGCJobFactory interface {
+	NewCloneGCJob(tc tenancy.TenantContext, retentionHours, keepPerProject int, dryRun bool) any
+}
+
 // IntegrityInspectionJobFactory constructs the queue payload for a background integrity sweep
 // without coupling application/governance to the queue adapter (ARCHITECTURE.md §7.2, V1.5-S3).
 type IntegrityInspectionJobFactory interface {

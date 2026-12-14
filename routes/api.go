@@ -284,6 +284,9 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Get("/integrity-checks/{id}", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewGovernanceHandlers(services.From(r).Governance).GetIntegrityCheck(r)
 			})
+			scoped.Post("/maintenance/clone-gc", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).StartCloneGC(r)
+			})
 		})
 	})
 }

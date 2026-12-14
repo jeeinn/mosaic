@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"mosaic/application/ports"
 	domgov "mosaic/domain/governance"
 	dommsn "mosaic/domain/mission"
 	domrt "mosaic/domain/runtime"
@@ -48,6 +49,18 @@ func (s *Service) WithWebhookSender(sender domgov.WebhookSender) {
 // WithRepoProvider injects the VCS Port (ARCHITECTURE.md §3.4).
 func (s *Service) WithRepoProvider(repo domvcs.RepoProvider) {
 	s.repo = repo
+}
+
+// WithCloneReclaimer injects the clone directory Port used by the reclamation Job
+// (ARCHITECTURE.md §7.3, V1.5-S4).
+func (s *Service) WithCloneReclaimer(reclaimer domvcs.CloneReclaimer) {
+	s.reclaimer = reclaimer
+}
+
+// WithCloneGCQueue injects the queue Port for clone reclamation.
+func (s *Service) WithCloneGCQueue(dispatcher ports.JobDispatcher, factory ports.CloneGCJobFactory) {
+	s.jobs = dispatcher
+	s.cloneGCJob = factory
 }
 
 // RequestApproval creates a pending Human Gate Approval bound to RunSnapshot and pauses

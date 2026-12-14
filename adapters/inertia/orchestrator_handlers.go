@@ -468,3 +468,37 @@ func (h *OrchestratorHandlers) StartContentTeamMission(r *web.Request) *web.Resp
 		RequestID: tenancy.RequestIDFromContext(r),
 	})
 }
+
+type cloneGCReq struct {
+	RetentionHours int   `json:"retention_hours"`
+	KeepPerProject int   `json:"keep_per_project"`
+	DryRun         *bool `json:"dry_run"`
+}
+
+// StartCloneGC only validates and enqueues the reclamation Job (ARCHITECTURE.md §7.3, V1.5-S4);
+// filesystem traversal happens on the Worker.
+func (h *OrchestratorHandlers) StartCloneGC(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, _ := r.JSON[cloneGCReq]()
+	dryRun := false
+	if req.DryRun != nil {
+		dryRun = *req.DryRun
+	}
+	out, err := h.svc.StartCloneGC(r, tc, orchestrator.CloneGCInput{
+		RetentionHours: req.RetentionHours,
+		KeepPerProject: req.KeepPerProject,
+		DryRun:         dryRun,
+	})
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return Accepted(r, map[string]any{
+		"dispatched":       true,
+		"dry_run":          out.DryRun,
+		"retention_hours":  out.RetentionHours,
+		"keep_per_project": out.KeepPerProject,
+	})
+}

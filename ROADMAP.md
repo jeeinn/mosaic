@@ -283,7 +283,7 @@
 
 ---
 
-## 3.8 V1.5 演进规划：结构收敛（Port 化 → 后台巡检）— 🔧 S1/S2/S3 完成 · S4 进行中
+## 3.8 V1.5 演进规划：结构收敛（Port 化 → 后台巡检 + 目录回收）— ✅ S1/S2/S3/S4 完成
 
 > **规划目标**：修复审计发现的「声明已隔离、实现仍穿透」问题，让 `application/` 真正零基础设施依赖，从而可脱离真实文件系统/网络做单测；并把同步巡检移出请求链路。  
 > **约束**：不改任何业务语义、不改 API 契约、不改红线 10；每个任务必须带回归测试并保持双库矩阵绿。
@@ -294,6 +294,8 @@
 |---|---|---|---|---|
 | **Week 1** | **V1.5-S1** ✅ | **VCS / Webhook / 模型目录 Port 化** | `domain/vcs.RepoProvider`、`domain/governance.WebhookSender`、`domain/agent.ModelCatalog` 接口落地；`providers/*` 提供实现；`services/services.go` 组合根注入；`application/` 全部改为接口调用（含克隆目录布局 `RunDir/RepoDir/MarkPrimary` 与 `IsCloned`） | 1) `application/**` 零 `mosaic/providers` 引用；2) 现有 SQLite + PG 双库 `tests/feature` 全绿；3) 新增应用层单测：用 fake `RepoProvider` 覆盖「无仓库 / SSH 缺密钥 / 克隆失败 / push 前置校验」四条分支 |
 | **Week 1** | **V1.5-S2** ✅ | **archcheck 扩展** | `scripts/archcheck` 新增 `application` 禁止 `mosaic/providers`、`os/exec`、`path/filepath`；保留既有框架/SQL 驱动禁令 | `go run ./scripts/archcheck` 在这些违规出现时非零退出；CI 调用不变 |
+> **S4 落地记录（2026-12-14）**：`domain/vcs.CloneReclaimer`（`ScanClones`/`RemoveClone`）由 `providers/vcs.Reclaimer` 实现，`RemoveClone` 二次校验「严格三级路径 + 拒绝 `..` + 拒绝符号链接中间层」；策略抽成**纯函数** `planCloneGC`（无 IO/时钟，可穷举单测）；`POST /api/v1/maintenance/clone-gc` → `202`，Job `mosaic.clone_gc`（已登记 `jobs.All`，`Tries=1`）。真机双向验证：过期终态目录被删（`deleted=1, bytes_freed=10`，`kept_foreign=9` 证明租户白名单生效）；把活跃 run 摆成最旧目录后 `kept_active=1, deleted=0`，证明状态保护独立生效。
+
 > **S4 契约（2026-12-14，先文档后实现）**：接口 `POST /api/v1/maintenance/clone-gc` 返回 `202 {dispatched, dry_run, retention_hours, keep_per_project}`；Job `mosaic.clone_gc`；删除判定四条见 `ARCHITECTURE.md §7.3`；Port `vcs.CloneReclaimer`。
 
 > **S3 落地记录（2026-12-14）**：`POST /api/v1/integrity-checks` → `202 {check_id,status}`，请求内只做校验/落 `queued`/投递 `mosaic.integrity_inspection` Job（已登记进 `jobs.All`）；Worker 按批 `ON CONFLICT(id) DO UPDATE` 写进度，`max_duration_ms` 触顶写 `aborted`；`GET /integrity-checks/{id}` 轮询。迁移 `000130` 增 `max_duration_ms`、`scan_cursor` 与 `(organization_id,status)` 索引。实测（database queue + Worker）：POST 202 → 1s `running/checked=2/cursor 前移` → 2s `completed/checked=3`。测试：新增 `v15_integrity_job_test.go`（投递+轮询、`max_duration_ms=1` → `aborted`、未知 id → 404），M4/M5 旧同步断言迁移为 202+轮询。
@@ -303,7 +305,7 @@
 > **S1/S2 落地记录（2026-12-14）**：`domain/vcs.RepoProvider`（含 `RunDir/RepoDir/MarkPrimary/IsCloned`）、`domain/agent.ModelCatalog`、`domain/governance.WebhookSender` 已落地；实现分别位于 `providers/vcs|llm|webhook`，由 `services/services.go` 注入；`application/` 已零 `mosaic/providers` 引用，`os/exec`、`path/filepath` 亦清零（`os` 仅剩 env 读取且已迁入 provider）。`archcheck` 新增 application 专属三条禁令并补单测；`application/tenancy` 首次拥有 5 个无基础设施单测（fake `RepoProvider`）。双库 `tests/feature` 全绿。
 
 | **Week 2** | **V1.5-S3** ✅ | **巡检 Job 化**（P1-7 完整版） | `POST /integrity-checks` → `202 {check_id,status}`（只校验/落库/投递）；Worker 执行 + 按批 upsert 进度；新增 `max_duration_ms`（默认 300000，硬上限 1800000）与 `GET /integrity-checks/{id}`；状态 `queued→running→completed|tampered|failed|aborted` | 请求不再同步扫描；`max_duration_ms` 触顶 → `aborted` 且已检查数落库；轮询可读到进度；SQLite + PG 双库绿 |
-| **Week 2** | **V1.5-S4** 🔧 | **克隆目录回收** | `POST /api/v1/maintenance/clone-gc` → `202`（参数校验 + 投递）；Job `mosaic.clone_gc`；`vcs.CloneReclaimer` Port（`ScanClones`/`RemoveClone`）；保留策略见 `ARCHITECTURE.md §7.3`：仅终态 run、每 project 保留最近 `keep_per_project`、mtime 早于 `retention_hours`、`dry_run` 可预演 | 1) 运行中/待审批 run 的目录**永不删除**；2) `dry_run` 不产生删除；3) 越界路径与符号链接跳过；4) 审计含 `deleted/kept_active/kept_recent/bytes_freed`；5) SQLite + PG 双库绿 |
+| **Week 2** | **V1.5-S4** ✅ | **克隆目录回收** | `POST /api/v1/maintenance/clone-gc` → `202`（参数校验 + 投递）；Job `mosaic.clone_gc`；`vcs.CloneReclaimer` Port（`ScanClones`/`RemoveClone`）；保留策略见 `ARCHITECTURE.md §7.3`：仅终态 run、每 project 保留最近 `keep_per_project`、mtime 早于 `retention_hours`、`dry_run` 可预演 | 1) 运行中/待审批 run 的目录**永不删除**；2) `dry_run` 不产生删除；3) 越界路径与符号链接跳过；4) 审计含 `deleted/kept_active/kept_recent/bytes_freed`；5) SQLite + PG 双库绿 |
 
 ### V1.5 明确边界（继续不做）
 - 不做 `providers/` 内部架构重写（仅抽 Port，不改协议实现）；
