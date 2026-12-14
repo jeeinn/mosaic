@@ -194,6 +194,13 @@ ExecutionLoop (护栏检查：循环次数/Token/超时/取消)
 | `ToolProvider` | 外部工具源（含 MCP） | **V1.3 已实现** `providers/mcp` HTTP JSON-RPC 客户端（`tools/list` / `tools/call`）；内置工具仍为默认实现；**不**嵌入进程式 MCP SDK、**不**启动外部 Harness |
 | `VCSProvider` | 代码仓访问 | **V1.1+ 克隆**；**V1.4-B** 以 SSH Deploy Key 为主路径（可受信私网），受控 `push` 仅约定分支；仍禁自动 PR / force push。**Port**：`domain/vcs.RepoProvider`（V1.5-S1 起，见 §3.4） |
 
+### 4.3a 阶段语义：`stage_role` 而非阶段名（P2-2）
+
+- `StageSpec.stage_role` 是执行语义的**唯一**来源，贯通 `stages_json` → `PlanNode.role` → `work_items.stage_role` → 执行器分派；
+- 执行器禁止再以 `switch stage_name` 决定行为：改名 ≠ 改语义；
+- 历史数据用迁移回填（`report/writing/develop/test` 按名映射），空 role 才走名称回退，且该回退不用于新版本；
+- Human Gate 以 `requires_approval` 判定，不再依赖 `human_approval` 这个字面量。
+
 ### 4.4 MVP 内置工具集
 
 所有内置工具必须显式声明：`name`、`description`、`input_schema`、`required_permission`、`timeout`、`has_side_effect`、`requires_approval`。

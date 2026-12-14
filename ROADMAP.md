@@ -307,6 +307,13 @@
 | **Week 2** | **V1.5-S3** ✅ | **巡检 Job 化**（P1-7 完整版） | `POST /integrity-checks` → `202 {check_id,status}`（只校验/落库/投递）；Worker 执行 + 按批 upsert 进度；新增 `max_duration_ms`（默认 300000，硬上限 1800000）与 `GET /integrity-checks/{id}`；状态 `queued→running→completed|tampered|failed|aborted` | 请求不再同步扫描；`max_duration_ms` 触顶 → `aborted` 且已检查数落库；轮询可读到进度；SQLite + PG 双库绿 |
 | **Week 2** | **V1.5-S4** ✅ | **克隆目录回收** | `POST /api/v1/maintenance/clone-gc` → `202`（参数校验 + 投递）；Job `mosaic.clone_gc`；`vcs.CloneReclaimer` Port（`ScanClones`/`RemoveClone`）；保留策略见 `ARCHITECTURE.md §7.3`：仅终态 run、每 project 保留最近 `keep_per_project`、mtime 早于 `retention_hours`、`dry_run` 可预演 | 1) 运行中/待审批 run 的目录**永不删除**；2) `dry_run` 不产生删除；3) 越界路径与符号链接跳过；4) 审计含 `deleted/kept_active/kept_recent/bytes_freed`；5) SQLite + PG 双库绿 |
 
+### 阶段 P2：产品表达力（P2-1/P2-2）
+
+| 周期 | 任务编号 | 任务名称 | 核心交付 | 验收标准与必补测试 |
+|---|---|---|---|---|
+| **Week 3** | **V1.5-P2-2** 🔧 | ** 显式语义** | （）贯通 ；执行器改按 role 分派；迁移回填历史行；Human Gate 改认  | 1) 改名阶段（如 →）行为不变；2) 历史数据回填后行为不变；3) 空 role 回退有单测；4) 双库绿 |
+| **Week 4** | **V1.5-P2-1** 🔲 | **Planner 真 DAG** | 依据  与显式  生成并行分支（如 research ∥ writing 汇聚到 report）；移除  静默错配，改为显式告警 | 成环/悬空依赖被拒；并行分支可执行且汇聚正确；快照记录 DAG 形状 |
+
 ### V1.5 明确边界（继续不做）
 - 不做 `providers/` 内部架构重写（仅抽 Port，不改协议实现）；
 - 不为 `adapters/` 增加新框架能力；

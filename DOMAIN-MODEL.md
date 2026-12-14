@@ -124,7 +124,9 @@ Organization (org_)
 - **多仓执行语义（Development）**：列表按 `id ASC` 稳定排序。执行时按序克隆**全部**已登记仓到 `storage/clones/{workspace}/{project}/{run}/{repo_id}/`；**第一项 = primary**（`sandbox.test.run` 默认 cwd）；每仓解析 DeployCredential（SSH）或回退历史 HTTPS `secret_id`；任一仓克隆失败则该 WorkItem 失败。受控 push 仅 `ai/task-*` 分支。不做并行分仓、跨仓统一 diff、Agent↔Repo ACL、自动 PR。
 - **归档**：Agent / Team / WorkflowTemplate 的产品「删除」= `status=archived`；列表与向导下拉仅显 `active`；版本表仍 Append-Only（禁止物理删 version 行）。
 - **结构化发起**：`POST /api/v1/team-missions` 以 `project_id` + `workflow_template_id` + `goal` 为主；可选 `execute_now`（默认 `true`）。`false` 时仅建 `ready` Mission（持久化 `workflow_template_id`），不建 Run；`POST /api/v1/missions/{id}/execute` 再建 Run 并启动。`team_id` 可空：有覆盖工作流钉死 Agent 的 Team 则绑定；否则 **`team_id=NULL` 独立 Agent**（`default_agent_id` + 工作流 `agent_id` / 组织可用 Agent，`team_version_id` 可空）。显式传入的 `team_id` 仍须覆盖计划内 Agent。Development preset 入参为 `project_id`（+ topic），拒绝裸 `repo_url` 成功路径；`<1` 仓则明确错误。
-- **StageSpec**：可选 `agent_id` / `responsibility`；Planner 优先显式 `agent_id`，否则回退职责匹配。
+- **StageSpec**：可选 `agent_id` / `responsibility` / **`stage_role`**；Planner 优先显式 `agent_id`，否则回退职责匹配。
+- **`stage_role`（V1.5 / P2-2，显式语义，禁止再靠阶段名猜）**：取值 `planning｜research｜report｜writing｜develop｜test｜review｜other`，落 `workflow_versions.stages_json` 与 `work_items.stage_role`。执行器按 **role** 决定特殊行为（`report/writing` 的提示前缀、`develop/test` 的仓库克隆与 `sandbox.test.run` 工作目录）；`stage_name` 仅作展示，用户可任意重命名而不改变行为。
+- **兼容与回退**：`stage_role` 为空时按旧规则从 `stage_name`（`report`/`writing`/`develop`/`test`）推断，仅用于历史版本；新建/改版工作流必须显式写入 role。`human_approval` 阶段以 `requires_approval=true` 为准，名称判断仅为兼容。
 - **JSON 列消费**：`tool_calls_json` / `payload_json` / 快照类列在跨库（SQLite TEXT vs PG JSONB）回读时空白可能不同；**禁止**把 DB 原文当字符串参与哈希/幂等/测试断言，须先 `json.Unmarshal`（或 Canonical JSON）再比较。框架表 `sessions` / `jobs` / `cache` / `workflow_*` 由 Laravel Go 管理：`sessions.user_id` 必须为 TEXT（与 `usr_` ULID 对齐）；其余框架表类型豁免业务十条禁令但不得被业务代码依赖其方言特性。
 
 ### 4.2 `Event` 与 `AuditLog` 严格边界
