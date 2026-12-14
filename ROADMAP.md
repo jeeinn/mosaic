@@ -294,9 +294,11 @@
 |---|---|---|---|---|
 | **Week 1** | **V1.5-S1** ✅ | **VCS / Webhook / 模型目录 Port 化** | `domain/vcs.RepoProvider`、`domain/governance.WebhookSender`、`domain/agent.ModelCatalog` 接口落地；`providers/*` 提供实现；`services/services.go` 组合根注入；`application/` 全部改为接口调用（含克隆目录布局 `RunDir/RepoDir/MarkPrimary` 与 `IsCloned`） | 1) `application/**` 零 `mosaic/providers` 引用；2) 现有 SQLite + PG 双库 `tests/feature` 全绿；3) 新增应用层单测：用 fake `RepoProvider` 覆盖「无仓库 / SSH 缺密钥 / 克隆失败 / push 前置校验」四条分支 |
 | **Week 1** | **V1.5-S2** ✅ | **archcheck 扩展** | `scripts/archcheck` 新增 `application` 禁止 `mosaic/providers`、`os/exec`、`path/filepath`；保留既有框架/SQL 驱动禁令 | `go run ./scripts/archcheck` 在这些违规出现时非零退出；CI 调用不变 |
+> **S3 契约（2026-12-14，先文档后实现）**：`POST /api/v1/integrity-checks` 返回 `202 {check_id, status}`；`GET /api/v1/integrity-checks/{id}` 轮询；状态机见 `ARCHITECTURE.md §7.2`；表增列 `max_duration_ms`、`scan_cursor`（迁移 000130）。
+
 > **S1/S2 落地记录（2026-12-14）**：`domain/vcs.RepoProvider`（含 `RunDir/RepoDir/MarkPrimary/IsCloned`）、`domain/agent.ModelCatalog`、`domain/governance.WebhookSender` 已落地；实现分别位于 `providers/vcs|llm|webhook`，由 `services/services.go` 注入；`application/` 已零 `mosaic/providers` 引用，`os/exec`、`path/filepath` 亦清零（`os` 仅剩 env 读取且已迁入 provider）。`archcheck` 新增 application 专属三条禁令并补单测；`application/tenancy` 首次拥有 5 个无基础设施单测（fake `RepoProvider`）。双库 `tests/feature` 全绿。
 
-| **Week 2** | **V1.5-S3** | **巡检 Job 化**（P1-7 完整版） | `POST /integrity-checks` 只投递 Job 并返回 `check_id`；Worker 后台执行；补 `max_duration` 上限与 `sleep_ms` 默认 200 | 请求不再同步扫描；超时后 `status=aborted` 且已检查数落库；`GET /integrity-checks/{id}` 可轮询 |
+| **Week 2** | **V1.5-S3** 🔧 | **巡检 Job 化**（P1-7 完整版） | `POST /integrity-checks` → `202 {check_id,status}`（只校验/落库/投递）；Worker 执行 + 按批 upsert 进度；新增 `max_duration_ms`（默认 300000，硬上限 1800000）与 `GET /integrity-checks/{id}`；状态 `queued→running→completed|tampered|failed|aborted` | 请求不再同步扫描；`max_duration_ms` 触顶 → `aborted` 且已检查数落库；轮询可读到进度；SQLite + PG 双库绿 |
 | **Week 2** | **V1.5-S4** | **克隆目录回收** | `storage/clones` TTL 清理 Job（保留最近 N 次运行 + 按 `created_at` 过期），配合 P1-4 凭据不落盘 | 过期目录被删除；运行中的克隆不被误删；有审计记录 |
 
 ### V1.5 明确边界（继续不做）
