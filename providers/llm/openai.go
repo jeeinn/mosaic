@@ -31,7 +31,7 @@ func (p *OpenAIProvider) Generate(ctx context.Context, req domrt.ModelRequest) (
 	}
 	client := p.Client
 	if client == nil {
-		client = &http.Client{Timeout: 45 * time.Second}
+		client = &http.Client{Timeout: 120 * time.Second}
 	}
 
 	msgs := make([]map[string]any, 0, len(req.Messages))
