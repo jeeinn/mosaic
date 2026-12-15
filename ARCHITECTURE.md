@@ -452,6 +452,18 @@ Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。�
 
 资料管理补齐（2026-12-15）：`PATCH /api/v1/documents/{document}`（改 `title`/`content`）与 `DELETE /api/v1/documents/{document}`。资料是可变的当前知识；已冻结的 Run 清单持有自身副本，删除或修改资料不影响历史执行。
 
+### 8.8b 前端主题与配色扩展约定（2026-12-15 增量）
+
+没有语义 token，也没有逐页 `dark:` 变体。整站换肤靠**重映射调色板变量**：`resources/css/app.css` 在 `.dark` 作用域内改写 Tailwind v4 的 `--color-zinc-*` / `--color-white` / `--color-emerald-*` / `--color-red-*` / `--color-amber-*`，而所有工具类（`.bg-white`、`.text-zinc-900`、`.border-zinc-200`）都编译成 `var(--color-…)`，因此模板一行不改即完成明暗切换。**这条机制依赖“颜色只从调色板取”**：新增 UI 禁止写死色值（`style="background:#fff"`、`bg-[#ffffff]`、内联 SVG 里硬编码 fill 都会脱出主题，深色下变成白块）。
+
+- 三态取值 `auto | light | dark`，默认 `auto`（跟随 `prefers-color-scheme`，系统切换时实时跟随）；只存于 `localStorage['mosaic-theme']`，**不跟账号走**（跨设备需另行扩偏好字段）。
+- 唯一入口是 `resources/js/composables/useTheme.ts`（`themeMode` / `setThemeMode` / `initTheme`）；`resources/js/app.ts` 在建 Inertia 应用前调用 `initTheme()`。控制入口在 Settings 的「外观」tab。
+- 防闪烁靠 `resources/views/app.html` `<head>` 内联脚本：在 CSS 之前读同一个 key 决定是否给 `<html>` 加 `.dark` 并设 `color-scheme`。**存储 key 与默认值在 `app.html` 和 `useTheme.ts` 各写了一份，必须同步改**。`@custom-variant dark (&:where(.dark, .dark *))` 让 `dark:` 变体也按 class 判定，避免与媒体查询冲突。
+- 透明度变体是显式例外：`bg-white/95`、`bg-zinc-900/40` 编译成字面 hex，不随变量翻转，已在 `app.css` 用 `.dark .xxx` 单独给出深色值。新增透明度工具类时必须同样补一条覆盖，否则深色下会露出浅色。
+- 强调色深色取值偏浅（`emerald-700`→`#34d399`、`red-700`→`#fca5a5`、`amber-800`→`#fcd34d`）。因此 600/700 只允许两种用法：浅色 tint 上的文字，或浅色底配深色文字（`bg-emerald-700 text-white` 反转后正好成立）。不要在深色语境里把 700 当“深色底 + 白字”使用。
+- **新增一套配色（护眼、高对比等）要改四处，缺一不可**：① `app.css` 复制 `.dark` 变量块并换选择器（如 `.sepia`，相应补透明度覆盖）；② `useTheme.ts` 的 `ThemeMode` 联合类型与 `applyTheme` 的 class 切换（改成集合/映射，别写成 if-else 堆叠）；③ `app.html` 脚本的判定分支；④ Settings 外观 tab 的 `themeOptions` 加一项并补 i18n key。漏 ④ 用户点不到，漏 ③ 首屏会闪。
+- 若要把主题跟账号绑定：按 8.8 扩展 `users` 偏好字段与 `GET/PATCH /api/v1/auth/me/preferences`，并由 Inertia 共享 prop 下发，即可让 `app.html` 直接按服务端值渲染 `<html class>`，内联脚本可退化为兜底。
+
 ### 8.8 上下文继承 API（V1.6-B 增量）
 
 执行器在拼提示词时附上该 Run 已冻结的清单节选（有长度上限）。计划生成器不读取上下文。向导里这一步可选，默认收起；界面只显示资料标题和交付物名称。
