@@ -6,8 +6,8 @@ import type { ProjectRepoRow, ProjectSummary, WorkflowRow } from '@/lib/types';
 
 const props = defineProps<{
     open: boolean;
-    projectID?: string;
-    derivedFromMissionID?: string;
+    projectId?: string;
+    derivedFromMissionId?: string;
     preselectArtifactIds?: string[];
 }>();
 const emit = defineEmits<{ close: []; submitted: [missionId: string] }>();
@@ -49,8 +49,8 @@ async function loadOptions() {
     if (p.code === 0 && p.data) projects.value = p.data.items;
     if (wf.code === 0 && wf.data) workflows.value = wf.data.items;
     // V1.6-A: a preset project (workbench entry) wins over the auto-pick below.
-    if (props.projectID && projects.value.some((x) => x.id === props.projectID)) {
-        selectedProjectID.value = props.projectID;
+    if (props.projectId && projects.value.some((x) => x.id === props.projectId)) {
+        selectedProjectID.value = props.projectId;
     }
     if (!selectedProjectID.value && projects.value.length) {
         const preferDev = projects.value.find((x) => x.kind === 'development');
@@ -120,7 +120,7 @@ async function submit() {
                     entry_source: 'wizard',
                     scene_type: 'custom',
                     execute_now: executeNow.value,
-                    derived_from_mission_id: props.derivedFromMissionID || undefined,
+                    derived_from_mission_id: props.derivedFromMissionId || undefined,
                     context_refs: picked.value.map((key) => {
                         const [source_type, source_id] = key.split(':');
                         return { source_type, source_id };
@@ -151,8 +151,8 @@ watch(
             errorMsg.value = '';
             executeNow.value = false;
             picked.value = [];
-            showContext.value = !!props.derivedFromMissionID || (props.preselectArtifactIds?.length ?? 0) > 0;
-            selectedProjectID.value = props.projectID || '';
+            showContext.value = !!props.derivedFromMissionId || (props.preselectArtifactIds?.length ?? 0) > 0;
+            selectedProjectID.value = props.projectId || '';
             void loadOptions();
         }
     },
@@ -237,7 +237,7 @@ onMounted(() => {
                     <button type="button" class="text-xs text-zinc-600 underline" @click="showContext = !showContext">
                         {{ showContext ? '收起已有资料' : '使用已有资料（可选）' }}
                     </button>
-                    <p v-if="props.derivedFromMissionID" class="mt-1 text-[11px] text-zinc-500">将记为延续自当前任务，可改选资料。</p>
+                    <p v-if="props.derivedFromMissionId" class="mt-1 text-[11px] text-zinc-500">将记为延续自当前任务，可改选资料。</p>
                     <div v-if="showContext" class="mt-2 space-y-1 text-xs text-zinc-700">
                         <label v-for="doc in docChoices" :key="doc.id" class="flex items-center gap-2">
                             <input type="checkbox" :checked="picked.includes('document:' + doc.id)" @change="togglePick('document:' + doc.id)" />
