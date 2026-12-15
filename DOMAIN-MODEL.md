@@ -47,6 +47,9 @@
 | Team & Workflow | `WorkflowTemplate` | `workflow_templates` | `wft_` | 协作流程模板定义（`status`: `active` / `archived`） |
 | Team & Workflow | `WorkflowVersion` | `workflow_versions` | `wfv_` | 不可变的 Workflow 模板快照 |
 | Mission & Execution | `Mission` | `missions` | `msn_` | 用户提交的目标定义 |
+| Mission & Execution | `MissionContextRef` | `mission_context_refs` | `mcr_` | 草稿期可选的 Document / Artifact 引用；`usage` 首版只写 `context` |
+| Mission & Execution | `MissionRelationship` | `mission_relationships` | `msr_` | 任务关系；首版只写 `derived_from` |
+| Mission & Execution | `RunContextManifest` | `run_context_manifests` | `rcm_` | 一次 Run 冻结的上下文正文与哈希（Append-Only） |
 | Mission & Execution | `MissionRun` | `mission_runs` | `run_` | Mission 的一次实际运行实例（绑定四版本快照） |
 | Mission & Execution | `WorkItem` | `work_items` | `wi_` | MissionRun DAG 中的具体工作任务节点 |
 | Mission & Execution | `Execution` | `executions` | `exe_` | Agent 对 WorkItem 的一次实际执行尝试 |
@@ -253,7 +256,14 @@ Organization (org_)
 3. **`agent_version_ids`**（参与的所有 `agv_` 集合，含 Instructions / Model / Policies）+ `agents_snapshot_hash`
 4. **`mission_plan_snapshot`**（经 Orchestrator 验证通过的 DAG JSON 与运行参数限制，如 max_tokens / max_cost / timeout）+ `plan_snapshot_hash`
 
-上述四项合成为 `MissionRun` 的 **配置根哈希 `config_snapshot_hash`**（`run_snapshots` 表，Append-Only）。自 P2-1 起，参与哈希的 Canonical JSON 另含 `schema_version`（新 Run 为 `1`）与 `context.manifest_hash`（空字符串直到 V1.6-B 写入真实清单哈希）。历史行没有这两个字段，按版本 0 原样校验。
+上述四项合成为 `MissionRun` 的 **配置根哈希 `config_snapshot_hash`**（`run_snapshots` 表，Append-Only）。自 P2-1 起，参与哈希的 Canonical JSON 另含 `schema_version`（新 Run 为 `1`）与 `context.manifest_hash`。无引用时哈希为空字符串。有引用时，V1.6-B 把该字符串设为 `run_context_manifests.manifest_hash`，不改变载荷形状。历史行没有这两个字段，按版本 0 原样校验。
+
+### 6.1a 上下文引用与 Run 清单（V1.6-B）
+
+- **来源只有两类**：`document`、`artifact`。引用必须属于同一 Organization，且与 Mission 同一个 Project。
+- **`mission_context_refs`**：Mission 还没有任何 MissionRun 时可以增删。出现 Run 之后拒绝增删。`usage` 只写 `context`。`source_hash` 对 Document 可空（正文在冻结时读取）；Artifact 记录其已有 `content_sha256`。
+- **`mission_relationships`**：`relation_type` 只写 `derived_from`（`source_mission_id` 是被延续的任务，`target_mission_id` 是新任务）。同一套两段式：目标 Mission 尚无 Run 时可删。不驱动执行，也不叫 `depends_on`。
+- **`run_context_manifests`**：Append-Only。正文是 Canonical JSON：`documents[]` 含当时的 `id/title/content/content_sha256`，`artifacts[]` 只含 `id/name/content_sha256`。`manifest_hash` 是这份正文的 SHA-256。不把正文写入 `evidence_ledger`。之后修改 Document 不影响已写入的清单。
 
 ### 6.2 执行快照与 Run 内局部哈希链
 
@@ -281,7 +291,7 @@ Organization (org_)
 
 以下表受 **强 Append-Only** 约束，数据库迁移必须同步创建保护触发器：
 - `agent_versions`、`team_versions`、`workflow_versions`
-- `run_snapshots`、`evidence_ledger`
+- `run_snapshots`、`evidence_ledger`、`run_context_manifests`
 - `audit_logs`
 
 **SQLite 触发器模板**：

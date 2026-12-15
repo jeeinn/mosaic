@@ -419,6 +419,12 @@ Inertia 页面：`/orchestration` → `/orchestration/agents`；另有 `/orchest
 | `DELETE` | `/api/v1/project-repos/{repo}` | 删除仓库登记 |
 | `GET` | `/api/v1/tools` | 内建工具只读目录（Agent `allowed_tools` 勾选；不含用户自建 Tool） |
 | `POST` | `/api/v1/agents/{agent}/archive` | Agent 归档（`status=archived`） |
+| `POST` | `/api/v1/teams/{team}/archive` | Team 归档 |
+| `POST` | `/api/v1/workflows/{workflow}/archive` | WorkflowTemplate 归档 |
+| `GET` | `/api/v1/missions` | 任务分页列表：`page`/`page_size`/`q`（标题·目标）/`status`；含 project/workflow、`can_execute` |
+| `POST` | `/api/v1/missions/{id}/execute` | 对 `ready`/`draft` 且尚无 Run 的任务启动首个 MissionRun |
+| `POST` | `/api/v1/team-missions` | 主发起路径：`project_id` + `workflow_template_id` + `goal`；`execute_now` 默认 true |
+| `POST` | `/api/v1/development/team-missions` | Development：`project_id` + `topic`；仓由项目带出；拒绝裸 `repo_url` |
 
 ### 8.7 Project 工作台 API（V1.6-A 增量）
 
@@ -431,12 +437,20 @@ Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。�
 | `GET` | `/api/v1/artifacts?project_id=` | 交付物列表新增可选过滤（与现有 `limit` 叠加） |
 
 `GET /api/v1/documents?project_id=` 已存在，资料 Tab 直接复用。三条增量均零新表、零迁移。
-| `POST` | `/api/v1/teams/{team}/archive` | Team 归档 |
-| `POST` | `/api/v1/workflows/{workflow}/archive` | WorkflowTemplate 归档 |
-| `GET` | `/api/v1/missions` | 任务分页列表：`page`/`page_size`/`q`（标题·目标）/`status`；含 project/workflow、`can_execute` |
-| `POST` | `/api/v1/missions/{id}/execute` | 对 `ready`/`draft` 且尚 Run 的任务启动首个 MissionRun |
-| `POST` | `/api/v1/team-missions` | 主发起路径：`project_id` + `workflow_template_id` + `goal`；`execute_now` 默认 true |
-| `POST` | `/api/v1/development/team-missions` | Development：`project_id` + `topic`；仓由项目带出；拒绝裸 `repo_url` |
+
+### 8.8 上下文继承 API（V1.6-B 增量）
+
+执行器在拼提示词时附上该 Run 已冻结的清单节选（有长度上限）。计划生成器不读取上下文。向导里这一步可选，默认收起；界面只显示资料标题和交付物名称。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `POST` | `/api/v1/team-missions` | 增加可选 `context_refs[]`（`source_type` + `source_id`）与 `derived_from_mission_id` |
+| `GET` | `/api/v1/missions/{mission}/context` | 草稿引用与来源任务标题 |
+| `POST` | `/api/v1/missions/{mission}/context-refs` | 尚无 Run 时添加一条引用 |
+| `DELETE` | `/api/v1/missions/{mission}/context-refs/{ref}` | 尚无 Run 时删除 |
+| `DELETE` | `/api/v1/missions/{mission}/derived-from` | 尚无 Run 时删除 `derived_from` |
+
+`GET /api/v1/mission-runs/{run}` 增加 `context.manifest_hash` 与来源标题。无引用时没有这份清单，哈希仍为空字符串。
 
 列表接口仅返回 `status=active` 的 Agent / Team / WorkflowTemplate。
 
