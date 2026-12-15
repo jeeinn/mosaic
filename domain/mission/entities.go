@@ -111,6 +111,9 @@ type Artifact struct {
 	Version        int       `json:"version"`
 	Visibility     string    `json:"visibility"`
 	CreatedAt      time.Time `json:"created_at"`
+	// Read-model labels (list view only, not stored columns): provenance display.
+	MissionTitle string `json:"mission_title,omitempty"`
+	ProjectName  string `json:"project_name,omitempty"`
 }
 
 // ListMissionsFilter supports paginated mission tables (title/goal search + status).

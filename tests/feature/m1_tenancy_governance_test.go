@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -34,6 +35,16 @@ func decodeEnv(t *testing.T, body string) apiEnvelope {
 		t.Fatalf("decode envelope failed: %v\nbody=%s", err, body)
 	}
 	return env
+}
+
+// assertArtifactNameShape checks the canonical naming rule:
+// report-{YYYYmmdd_HHiiss}-<主题段名>.md / patch-...-<seg>.patch(.diff).
+func assertArtifactNameShape(t *testing.T, name, wantPrefix string) {
+	t.Helper()
+	re := regexp.MustCompile(`^` + regexp.QuoteMeta(wantPrefix) + `-\d{8}_\d{6}-.+\.[A-Za-z]+$`)
+	if !re.MatchString(name) {
+		t.Fatalf("artifact name %q does not match %s-{YYYYmmdd_HHiiss}-<seg>.<ext>", name, wantPrefix)
+	}
 }
 
 type authPayload struct {

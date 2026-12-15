@@ -72,9 +72,10 @@ func TestM25ResearchVerticalSliceTamperDetectionAndTelemetry(t *testing.T) {
 	if detail.MissionRun.Status != "completed" {
 		t.Fatalf("expected completed research run, got %q", detail.MissionRun.Status)
 	}
-	if len(detail.Artifacts) != 1 || detail.Artifacts[0].Name != "research-report.md" {
-		t.Fatalf("expected research-report.md artifact, got: %+v", detail.Artifacts)
+	if len(detail.Artifacts) != 1 {
+		t.Fatalf("expected 1 artifact, got: %+v", detail.Artifacts)
 	}
+	assertArtifactNameShape(t, detail.Artifacts[0].Name, "report")
 	if !detail.Integrity.Verified || detail.Integrity.CheckedEntries != 3 || detail.Integrity.CheckedArtifacts != 1 {
 		t.Fatalf("expected verified integrity (3 entries: config+exe+artifact, 1 artifact), got: %+v", detail.Integrity)
 	}
@@ -90,7 +91,7 @@ func TestM25ResearchVerticalSliceTamperDetectionAndTelemetry(t *testing.T) {
 
 	dlRes := client.WithHeader(inertiaadapter.HeaderRequestID, "req_m25_dl_1").
 		Get("/api/v1/artifacts/" + art.ID + "/download").AssertOK()
-	if dlRes.Header.Get("X-Content-SHA256") != art.ContentSHA256 || !strings.Contains(dlRes.Header.Get("Content-Disposition"), "research-report.md") {
+	if dlRes.Header.Get("X-Content-SHA256") != art.ContentSHA256 || !strings.Contains(dlRes.Header.Get("Content-Disposition"), art.Name) {
 		t.Fatalf("unexpected download headers: %+v", dlRes.Header)
 	}
 

@@ -84,9 +84,10 @@ func TestV11ContentSceneAC12b(t *testing.T) {
 	if len(agents) != 5 || len(paused.Approvals) != 1 || paused.Approvals[0].Status != "pending" {
 		t.Fatalf("expected 5 agents and 1 pending approval, agents=%d approvals=%+v", len(agents), paused.Approvals)
 	}
-	if len(paused.Artifacts) != 1 || paused.Artifacts[0].Name != "article.md" {
-		t.Fatalf("expected article.md, got %+v", paused.Artifacts)
+	if len(paused.Artifacts) != 1 {
+		t.Fatalf("expected 1 artifact, got %+v", paused.Artifacts)
 	}
+	assertArtifactNameShape(t, paused.Artifacts[0].Name, "report")
 	if !paused.Integrity.Verified {
 		t.Fatalf("waiting_approval should not look tampered before FinalizeRun seals artifacts: %v", paused.Integrity.Issues)
 	}

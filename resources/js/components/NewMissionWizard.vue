@@ -23,7 +23,7 @@ const submitting = ref(false);
 const errorMsg = ref('');
 const showContext = ref(false);
 const docChoices = ref<{ id: string; title: string }[]>([]);
-const artChoices = ref<{ id: string; name: string }[]>([]);
+const artChoices = ref<{ id: string; name: string; mission_title?: string }[]>([]);
 const picked = ref<string[]>([]);
 
 const selectedProject = computed(() => projects.value.find((p) => p.id === selectedProjectID.value));
@@ -241,11 +241,14 @@ onMounted(() => {
                     <div v-if="showContext" class="mt-2 space-y-1 text-xs text-zinc-700">
                         <label v-for="doc in docChoices" :key="doc.id" class="flex items-center gap-2">
                             <input type="checkbox" :checked="picked.includes('document:' + doc.id)" @change="togglePick('document:' + doc.id)" />
-                            {{ doc.title }}
+                            <span class="shrink-0 rounded bg-zinc-100 px-1 text-[10px] text-zinc-500">资料</span>
+                            <span class="truncate">{{ doc.title }}</span>
                         </label>
                         <label v-for="art in artChoices" :key="art.id" class="flex items-center gap-2">
                             <input type="checkbox" :checked="picked.includes('artifact:' + art.id)" @change="togglePick('artifact:' + art.id)" />
-                            {{ art.name }}
+                            <span class="shrink-0 rounded bg-zinc-100 px-1 text-[10px] text-zinc-500">交付物</span>
+                            <span class="truncate">{{ art.name }}</span>
+                            <span v-if="art.mission_title" class="truncate text-[10px] text-zinc-400">· {{ art.mission_title }}</span>
                         </label>
                         <p v-if="docChoices.length + artChoices.length === 0" class="text-zinc-400">这个项目还没有资料或交付物。</p>
                     </div>

@@ -82,9 +82,10 @@ func TestM5DemoAFull5AgentResearchTeamE2E(t *testing.T) {
 	if len(pausedDetail.Approvals) != 1 || pausedDetail.Approvals[0].Status != "pending" {
 		t.Fatalf("Demo A expected 1 pending human approval, got: %+v", pausedDetail.Approvals)
 	}
-	if len(pausedDetail.Artifacts) != 1 || pausedDetail.Artifacts[0].Name != "research-report.md" {
-		t.Fatalf("Demo A expected research-report.md artifact, got: %+v", pausedDetail.Artifacts)
+	if len(pausedDetail.Artifacts) != 1 {
+		t.Fatalf("Demo A expected 1 artifact, got: %+v", pausedDetail.Artifacts)
 	}
+	assertArtifactNameShape(t, pausedDetail.Artifacts[0].Name, "report")
 
 	// 5. Human approves final gate -> waiting_approval -> completed!
 	client.PostJSON("/api/v1/approvals/"+pausedDetail.Approvals[0].ID+"/decide", map[string]string{

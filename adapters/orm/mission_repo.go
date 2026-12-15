@@ -688,6 +688,8 @@ type artifactRow struct {
 	Version        int64     `db:"version"`
 	Visibility     string    `db:"visibility"`
 	CreatedAt      time.Time `db:"created_at"`
+	MissionTitle   string    `db:"mission_title"`
+	ProjectName    string    `db:"project_name"`
 }
 
 func (r artifactRow) toDomain() mission.Artifact {
@@ -706,6 +708,8 @@ func (r artifactRow) toDomain() mission.Artifact {
 		Version:        int(r.Version),
 		Visibility:     r.Visibility,
 		CreatedAt:      r.CreatedAt.UTC(),
+		MissionTitle:   r.MissionTitle,
+		ProjectName:    r.ProjectName,
 	}
 }
 
@@ -738,16 +742,21 @@ func (ArtifactRepository) ListByOrg(ctx context.Context, tc tenancy.TenantContex
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
-	where := `organization_id = ?`
+	where := `a.organization_id = ?`
 	args := []any{tc.OrganizationID}
 	if p := strings.TrimSpace(projectID); p != "" {
-		where += ` AND project_id = ?`
+		where += ` AND a.project_id = ?`
 		args = append(args, p)
 	}
 	args = append(args, limit)
 	rows, err := db.Select[artifactRow](ctx,
-		`SELECT id, organization_id, project_id, mission_run_id, execution_id, name, artifact_type, mime_type, storage_path, content_sha256, size_bytes, version, visibility, created_at
-		 FROM artifacts WHERE `+where+` ORDER BY id DESC LIMIT ?`, args...)
+		`SELECT a.id, a.organization_id, a.project_id, a.mission_run_id, a.execution_id, a.name, a.artifact_type, a.mime_type, a.storage_path, a.content_sha256, a.size_bytes, a.version, a.visibility, a.created_at,
+		 COALESCE(m.title, '') AS mission_title, COALESCE(p.name, '') AS project_name
+		 FROM artifacts a
+		 LEFT JOIN mission_runs r ON r.organization_id = a.organization_id AND r.id = a.mission_run_id
+		 LEFT JOIN missions m ON m.organization_id = a.organization_id AND m.id = r.mission_id
+		 LEFT JOIN projects p ON p.organization_id = a.organization_id AND p.id = a.project_id
+		 WHERE `+where+` ORDER BY a.id DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}

@@ -160,9 +160,10 @@ func TestM2QuickAskToolUseVersioningSealedExecutionAndUsage(t *testing.T) {
 	if !foundDeniedHTTP {
 		t.Fatalf("AC-02 check failed: expected denied http.get record in tool_calls_json: %s", detail.Executions[0].ToolCallsJSON)
 	}
-	if len(detail.Artifacts) != 1 || detail.Artifacts[0].Name != "memory-report.md" || len(detail.Artifacts[0].ContentSHA256) != 64 {
+	if len(detail.Artifacts) != 1 || len(detail.Artifacts[0].ContentSHA256) != 64 {
 		t.Fatalf("expected 1 SHA-256 verified Markdown artifact, got: %+v", detail.Artifacts)
 	}
+	assertArtifactNameShape(t, detail.Artifacts[0].Name, "report")
 
 	// 6. Verify UsageRecord summary & mission_submit telemetry in events table
 	usageRes := client.GetJSON("/api/v1/usage/summary").AssertOK()

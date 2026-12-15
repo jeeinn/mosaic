@@ -107,7 +107,7 @@ func (p *Provider) Discover(ctx context.Context) ([]domrt.Tool, error) {
 	return out, nil
 }
 
-func (p *Provider) BuildForRun(_, _, _, _ string) []domrt.Tool {
+func (p *Provider) BuildForRun(_, _, _, _, _ string) []domrt.Tool {
 	cp := make([]domrt.Tool, len(p.tools))
 	copy(cp, p.tools)
 	return cp

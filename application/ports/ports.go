@@ -46,7 +46,7 @@ type ModelProviderBuilder interface {
 
 // ToolSetBuilder constructs the built-in tool set bound to the active run context.
 type ToolSetBuilder interface {
-	BuildForRun(workspaceID, projectID, missionRunID, executionID string) []domrt.Tool
+	BuildForRun(workspaceID, projectID, missionRunID, executionID, missionTitle string) []domrt.Tool
 }
 
 // SingleAgentJobFactory constructs a concrete queue job payload for async execution

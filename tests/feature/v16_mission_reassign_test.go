@@ -67,7 +67,7 @@ func TestV16MissionReassignProject(t *testing.T) {
 
 	// Sanity: the run produced an artifact under the original project.
 	inOld := scoped.GetJSON("/api/v1/artifacts?project_id=" + user.Bootstrap.DefaultProjectID).AssertOK()
-	if !strings.Contains(inOld.Body, "research-report.md") {
+	if !strings.Contains(inOld.Body, `"name":"report-`) {
 		t.Fatalf("expected a mock report artifact before the move: %s", inOld.Body)
 	}
 

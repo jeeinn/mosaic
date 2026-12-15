@@ -78,7 +78,7 @@ type ExecutionHarness interface {
 // Built-in tools are the default; V1.3 adds providers/mcp (HTTP JSON-RPC), not an in-process MCP SDK.
 type ToolProvider interface {
 	Name() string
-	BuildForRun(workspaceID, projectID, missionRunID, executionID string) []Tool
+	BuildForRun(workspaceID, projectID, missionRunID, executionID, missionTitle string) []Tool
 }
 
 // VCSProvider is read-only repository access (Provider 4 of 4).

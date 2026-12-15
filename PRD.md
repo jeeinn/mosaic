@@ -190,7 +190,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 
 ### 6.3 Artifact 与轻量 Knowledge
 
-- MVP 支持 Artifact 类型：`Markdown`、`Text`、`JSON`、`Code Patch`、图片与常见附件。所有 Artifact 必须记录来源（`organization_id` / `project_id` / `mission_run_id` / `execution_id`）及内容 SHA-256。
+- MVP 支持 Artifact 类型：`Markdown`、`Text`、`JSON`、`Code Patch`、图片与常见附件。所有 Artifact 必须记录来源（`organization_id` / `project_id` / `mission_run_id` / `execution_id`）及内容 SHA-256。文件名统一为 `report-{YYYYmmdd_HHiiss}-<主题段名>.md`（Code Patch 为 `patch-…-<段名>.patch`），界面展示任务/项目来源标识；Markdown 预览渲染而非源码直出。
 - Project 支持上传与维护背景资料、参考文档与历史 Artifact；MVP 仅提供基础文档管理与基础全文搜索，不引入向量数据库或复杂长期记忆引擎。
 
 ### 6.4 差异化能力：可验证双快照与完整性校验

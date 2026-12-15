@@ -39,6 +39,8 @@ export interface ArtifactSummary {
     content_sha256: string;
     size_bytes: number;
     created_at?: string;
+    mission_title?: string;
+    project_name?: string;
 }
 
 export interface IntegrityReport {

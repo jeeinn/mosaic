@@ -149,9 +149,10 @@ func TestV11DevelopmentSceneAC12c(t *testing.T) {
 	if len(agents) != 4 || len(paused.Approvals) != 1 || !paused.Integrity.Verified {
 		t.Fatalf("agents=%d approvals=%+v integrity=%+v", len(agents), paused.Approvals, paused.Integrity)
 	}
-	if len(paused.Artifacts) != 1 || paused.Artifacts[0].Name != "change.patch" || paused.Artifacts[0].ArtifactType != "code_patch" {
+	if len(paused.Artifacts) != 1 || paused.Artifacts[0].ArtifactType != "code_patch" {
 		t.Fatalf("artifact %+v", paused.Artifacts)
 	}
+	assertArtifactNameShape(t, paused.Artifacts[0].Name, "patch")
 
 	// P0-2: push while waiting_approval must be rejected (Human Gate).
 	client.PostJSON("/api/v1/mission-runs/"+subOut.MissionRun.ID+"/vcs-push", map[string]any{}).

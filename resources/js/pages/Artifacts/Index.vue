@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import AppShell from '@/layouts/AppShell.vue';
+import MarkdownView from '@/components/MarkdownView.vue';
 import { apiFetch } from '@/lib/api';
 import type { AppPageProps, ArtifactSummary } from '@/lib/types';
 
@@ -18,6 +19,14 @@ async function openArtifact(id: string) {
     const json = await apiFetch<{ artifact: ArtifactSummary; content: string }>(`/api/v1/artifacts/${id}`);
     if (json.code === 0 && json.data) preview.value = json.data;
 }
+
+function isMarkdown(art: ArtifactSummary): boolean {
+    return art.artifact_type === 'markdown' || /\.md$/i.test(art.name);
+}
+
+function formatTime(v?: string): string {
+    return v ? String(v).replace('T', ' ').slice(0, 16) : '';
+}
 </script>
 
 <template>
@@ -31,9 +40,16 @@ async function openArtifact(id: string) {
                     :key="art.id"
                     class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs"
                 >
-                    <div>
-                        <span class="font-medium">{{ art.name }}</span>
-                        <span class="ml-2 font-mono text-[11px] text-zinc-500">{{ art.content_sha256.slice(0, 16) }}…</span>
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="font-medium">{{ art.name }}</span>
+                            <span class="font-mono text-[11px] text-zinc-500">{{ art.content_sha256.slice(0, 16) }}…</span>
+                        </div>
+                        <p v-if="art.mission_title || art.project_name" class="mt-0.5 truncate text-[11px] text-zinc-400">
+                            <span v-if="art.mission_title">任务：{{ art.mission_title }}</span>
+                            <span v-if="art.project_name" class="ml-2">项目：{{ art.project_name }}</span>
+                            <span v-if="art.created_at" class="ml-2">{{ formatTime(art.created_at) }}</span>
+                        </p>
                     </div>
                     <div class="flex gap-2">
                         <button
@@ -56,7 +72,8 @@ async function openArtifact(id: string) {
                     <span class="text-xs font-semibold">{{ preview.artifact.name }}</span>
                     <button type="button" class="text-xs text-zinc-500 underline" @click="preview = null">关闭</button>
                 </div>
-                <pre class="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed">{{
+                <MarkdownView v-if="isMarkdown(preview.artifact)" :source="preview.content" max-height="24rem" />
+                <pre v-else class="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed">{{
                     preview.content
                 }}</pre>
             </div>

@@ -39,6 +39,13 @@ func TestV16SaveArtifactAsDocument(t *testing.T) {
 	if len(run.Artifacts) != 1 {
 		t.Fatalf("artifacts = %d, want 1; body=%s", len(run.Artifacts), detail.Body)
 	}
+	assertArtifactNameShape(t, run.Artifacts[0].Name, "report")
+
+	// List view carries provenance labels (read-model, not stored columns).
+	list := scoped.GetJSON("/api/v1/artifacts?project_id=" + user.Bootstrap.DefaultProjectID).AssertOK()
+	if !strings.Contains(list.Body, `"mission_title":"把报告存成资料"`) || !strings.Contains(list.Body, `"project_name":`) {
+		t.Fatalf("artifact list missing provenance labels: %s", list.Body)
+	}
 
 	saved := scoped.PostJSON("/api/v1/artifacts/"+run.Artifacts[0].ID+"/save-as-document", map[string]any{}).
 		AssertStatus(http.StatusCreated)
@@ -51,7 +58,7 @@ func TestV16SaveArtifactAsDocument(t *testing.T) {
 	if err := json.Unmarshal(decodeEnv(t, saved.Body).Data, &doc); err != nil {
 		t.Fatalf("decode doc: %v body=%s", err, saved.Body)
 	}
-	if doc.Title != "research-report.md" || doc.ProjectID != user.Bootstrap.DefaultProjectID || doc.Content == "" {
+	if doc.Title != run.Artifacts[0].Name || doc.ProjectID != user.Bootstrap.DefaultProjectID || doc.Content == "" {
 		t.Fatalf("document = %+v", doc)
 	}
 
@@ -84,6 +91,7 @@ func TestV16SaveArtifactAsDocumentRejectsInvalidContent(t *testing.T) {
 	var run struct {
 		Artifacts []struct {
 			ID          string `json:"id"`
+			Name        string `json:"name"`
 			StoragePath string `json:"storage_path"`
 		} `json:"artifacts"`
 	}
@@ -93,6 +101,7 @@ func TestV16SaveArtifactAsDocumentRejectsInvalidContent(t *testing.T) {
 	if len(run.Artifacts) != 1 {
 		t.Fatalf("artifacts = %d, want 1; body=%s", len(run.Artifacts), detail.Body)
 	}
+	assertArtifactNameShape(t, run.Artifacts[0].Name, "report")
 	art := run.Artifacts[0]
 
 	cases := []struct {

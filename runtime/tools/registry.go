@@ -254,6 +254,7 @@ type MarkdownArtifactCreateTool struct {
 	ProjectID    string
 	MissionRunID string
 	ExecutionID  string
+	MissionTitle string
 	Storage      domrt.ArtifactStorage
 	Artifacts    mission.ArtifactRepository
 }
@@ -269,7 +270,7 @@ func (t MarkdownArtifactCreateTool) Spec() domrt.ToolSpec {
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"name":    map[string]any{"type": "string", "description": "Filename e.g. report.md"},
+				"name":    map[string]any{"type": "string", "description": "Suggested filename; the server derives the final name from the mission topic and timestamp"},
 				"content": map[string]any{"type": "string", "description": "Markdown body"},
 			},
 			"required": []string{"name", "content"},
@@ -280,18 +281,12 @@ func (t MarkdownArtifactCreateTool) Spec() domrt.ToolSpec {
 func (t MarkdownArtifactCreateTool) Execute(ctx context.Context, tc tenancy.TenantContext, args map[string]any) (string, error) {
 	name, _ := args["name"].(string)
 	content, _ := args["content"].(string)
-	safeName := path.Base(strings.TrimSpace(name))
-	if safeName == "." || safeName == "/" || safeName == "" {
-		safeName = "report.md"
-	}
-	lowerName := strings.ToLower(safeName)
+	lowerName := strings.ToLower(path.Base(strings.TrimSpace(name)))
 	kind, mime := "markdown", "text/markdown"
-	switch {
-	case strings.HasSuffix(lowerName, ".patch"), strings.HasSuffix(lowerName, ".diff"):
+	if strings.HasSuffix(lowerName, ".patch") || strings.HasSuffix(lowerName, ".diff") {
 		kind, mime = "code_patch", "text/x-diff"
-	case !strings.HasSuffix(lowerName, ".md"):
-		safeName += ".md"
 	}
+	safeName := DeriveArtifactName(name, t.MissionTitle, time.Now())
 
 	artID := shared.NewID(shared.PrefixArtifact)
 	wsID := t.WorkspaceID
@@ -333,4 +328,47 @@ func (t MarkdownArtifactCreateTool) Execute(ctx context.Context, tc tenancy.Tena
 		"size_bytes":     art.SizeBytes,
 	})
 	return string(b), nil
+}
+
+// DeriveArtifactName implements the canonical artifact naming rule:
+//
+//	report-{YYYYmmdd_HHiiss}-<主题段名>.md   (markdown)
+//	patch-{YYYYmmdd_HHiiss}-<主题段名>.patch (code patches, .diff preserved)
+//
+// The timestamp is server-local; the topic segment is the first clause of the
+// mission title (split on common CJK/Latin punctuation), sanitized for
+// filesystem use. The model-provided name only decides kind/extension.
+func DeriveArtifactName(origName, missionTitle string, now time.Time) string {
+	ext := ".md"
+	lower := strings.ToLower(path.Base(strings.TrimSpace(origName)))
+	if strings.HasSuffix(lower, ".patch") || strings.HasSuffix(lower, ".diff") {
+		ext = path.Ext(lower)
+	}
+	prefix := "report"
+	if ext != ".md" {
+		prefix = "patch"
+	}
+	return fmt.Sprintf("%s-%s-%s%s", prefix, now.Format("20060102_150405"), TopicSegment(missionTitle), ext)
+}
+
+// TopicSegment extracts a short, filename-safe segment of the mission title.
+func TopicSegment(title string) string {
+	seg := strings.TrimSpace(title)
+	if i := strings.IndexAny(seg, "：:，,、;；/|（(【["); i >= 0 {
+		seg = seg[:i]
+	}
+	seg = strings.Map(func(r rune) rune {
+		if r < 32 || strings.ContainsRune(`<>:"/\|?*`+"`", r) {
+			return -1
+		}
+		return r
+	}, seg)
+	seg = strings.TrimSpace(seg)
+	if runes := []rune(seg); len(runes) > 16 {
+		seg = string(runes[:16])
+	}
+	if seg == "" {
+		seg = "报告"
+	}
+	return seg
 }

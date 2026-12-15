@@ -1283,7 +1283,7 @@ func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantCont
 	_ = json.Unmarshal([]byte(agentVer.PoliciesJSON), &policies)
 	policies = policies.WithDefaults()
 
-	toolSet := s.toolBuilder.BuildForRun(tc.WorkspaceID, msn.ProjectID, run.ID, exe.ID)
+	toolSet := s.toolBuilder.BuildForRun(tc.WorkspaceID, msn.ProjectID, run.ID, exe.ID, msn.Title)
 	execRes, execErr := s.runtime.Execute(ctx, domrt.ExecutionInput{
 		ExecutionID:  exe.ID,
 		MissionRunID: run.ID,

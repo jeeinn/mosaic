@@ -95,12 +95,13 @@ var _ domrt.ToolProvider = builtinToolBuilder{}
 
 func (b builtinToolBuilder) Name() string { return "builtin" }
 
-func (b builtinToolBuilder) BuildForRun(workspaceID, projectID, missionRunID, executionID string) []domrt.Tool {
+func (b builtinToolBuilder) BuildForRun(workspaceID, projectID, missionRunID, executionID, missionTitle string) []domrt.Tool {
 	mdTool := tools.MarkdownArtifactCreateTool{
 		WorkspaceID:  workspaceID,
 		ProjectID:    projectID,
 		MissionRunID: missionRunID,
 		ExecutionID:  executionID,
+		MissionTitle: missionTitle,
 		Storage:      b.storage,
 		Artifacts:    b.artifacts,
 	}

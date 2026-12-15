@@ -185,9 +185,10 @@ func TestM3MultiAgentTeamCollaborationDAGAndCAS(t *testing.T) {
 	if len(distinctAgentVers) != 3 {
 		t.Fatalf("AC-05 check failed: expected 3 distinct agent versions collaborating, got %d", len(distinctAgentVers))
 	}
-	if len(detail.Artifacts) != 1 || detail.Artifacts[0].Name != "research-report.md" {
-		t.Fatalf("expected Writer agent to generate research-report.md, got: %+v", detail.Artifacts)
+	if len(detail.Artifacts) != 1 {
+		t.Fatalf("expected 1 artifact from Writer agent, got: %+v", detail.Artifacts)
 	}
+	assertArtifactNameShape(t, detail.Artifacts[0].Name, "report")
 	if !detail.Integrity.Verified || detail.Integrity.CheckedEntries != 5 || detail.Integrity.CheckedArtifacts != 1 {
 		t.Fatalf("expected verified 5-node evidence chain (config+3 exe+1 artifact), got: %+v", detail.Integrity)
 	}

@@ -465,6 +465,10 @@ Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。�
 
 「基于此任务继续」仍走现有向导：预填项目与 `derived_from`，并默认勾选这次 Run 的交付物，用户可取消。项目概览在没有任务且没有资料时，提示先写项目说明，或等报告完成后存成资料再继续。
 
+### 8.10 产物命名与来源标识
+
+交付物文件名由 `artifact.markdown.create` 工具层派生：`report-{YYYYmmdd_HHiiss}-<主题段名>.md`（patch 场景 `patch-…-<段名>.patch`），完整规则见 `DOMAIN-MODEL.md §2.1`。`GET /api/v1/artifacts` 附带 `mission_title` / `project_name` 读模型标签供界面溯源；成果库预览对 Markdown 渲染（非文本保留 `<pre>` 原文）。
+
 列表接口仅返回 `status=active` 的 Agent / Team / WorkflowTemplate。
 
 ---

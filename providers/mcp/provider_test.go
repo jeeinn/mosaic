@@ -92,8 +92,8 @@ func TestMCPProviderDiscoverExecuteAndPolicyGuard(t *testing.T) {
 	// PolicyEngine allows only mcp.demo.lookup
 	pe := policy.NewEngine()
 	pol := agent.Policies{AllowedTools: []string{"mcp.demo.lookup"}}
-	lookupTool := prov.BuildForRun("ws", "prj", "run", "exe")[0]
-	failTool := prov.BuildForRun("ws", "prj", "run", "exe")[1]
+	lookupTool := prov.BuildForRun("ws", "prj", "run", "exe", "title")[0]
+	failTool := prov.BuildForRun("ws", "prj", "run", "exe", "title")[1]
 
 	if err := pe.Authorize(pol, lookupTool.Spec(), map[string]any{"key": "alpha"}); err != nil {
 		t.Fatalf("expected lookup tool to be authorized: %v", err)
