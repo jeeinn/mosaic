@@ -32,7 +32,7 @@ defineEmits<{ confirm: []; cancel: [] }>();
                             :disabled="loading"
                             @click="$emit('cancel')"
                         >
-                            {{ t('取消') }}
+                            {{ t('cancel') }}
                         </button>
                     </DialogClose>
                     <button
@@ -42,7 +42,7 @@ defineEmits<{ confirm: []; cancel: [] }>();
                         :disabled="loading"
                         @click="$emit('confirm')"
                     >
-                        {{ loading ? t('处理中…') : confirmLabel || t('确认') }}
+                        {{ loading ? t('processing') : confirmLabel || t('confirm') }}
                     </button>
                 </div>
             </DialogContent>

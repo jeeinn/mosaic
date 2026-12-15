@@ -31,10 +31,10 @@ function formatTime(v?: string): string {
 </script>
 
 <template>
-    <AppShell v-bind="props" :title="t('成果库')" @ready="load" @context-changed="load">
+    <AppShell v-bind="props" :title="t('artifacts')" @ready="load" @context-changed="load">
         <section class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs sm:p-6">
-            <h2 class="text-sm font-semibold">{{ t('组织成果库') }}</h2>
-            <p class="mt-1 text-xs text-zinc-500">{{ t('成果仅本团队可见，并带有内容校验码。') }}</p>
+            <h2 class="text-sm font-semibold">{{ t('organization_artifacts') }}</h2>
+            <p class="mt-1 text-xs text-zinc-500">{{ t('artifacts_are_visible_only_to_this_team_and_carry_content_checksums') }}</p>
             <ul v-if="items.length" class="mt-4 space-y-2">
                 <li
                     v-for="art in items"
@@ -47,8 +47,8 @@ function formatTime(v?: string): string {
                             <span class="font-mono text-[11px] text-zinc-500">{{ art.content_sha256.slice(0, 16) }}…</span>
                         </div>
                         <p v-if="art.mission_title || art.project_name" class="mt-0.5 truncate text-[11px] text-zinc-400">
-                            <span v-if="art.mission_title">{{ t('任务：') }}{{ art.mission_title }}</span>
-                            <span v-if="art.project_name" class="ml-2">{{ t('项目：') }}{{ art.project_name }}</span>
+                            <span v-if="art.mission_title">{{ t('mission') }}{{ art.mission_title }}</span>
+                            <span v-if="art.project_name" class="ml-2">{{ t('project') }}{{ art.project_name }}</span>
                             <span v-if="art.created_at" class="ml-2">{{ formatTime(art.created_at) }}</span>
                         </p>
                     </div>
@@ -58,20 +58,20 @@ function formatTime(v?: string): string {
                             class="rounded border border-zinc-300 bg-white px-2.5 py-1"
                             @click="openArtifact(art.id)"
                         >
-                            {{ t('预览') }}
+                            {{ t('preview') }}
                         </button>
                         <a :href="`/api/v1/artifacts/${art.id}/download`" class="rounded bg-zinc-900 px-2.5 py-1 text-white">
-                            {{ t('下载') }}
+                            {{ t('download') }}
                         </a>
                     </div>
                 </li>
             </ul>
-            <p v-else class="mt-4 text-xs text-zinc-400">{{ t('暂无成果。') }}</p>
+            <p v-else class="mt-4 text-xs text-zinc-400">{{ t('no_artifacts') }}</p>
 
             <div v-if="preview" class="mt-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4">
                 <div class="mb-2 flex items-center justify-between">
                     <span class="text-xs font-semibold">{{ preview.artifact.name }}</span>
-                    <button type="button" class="text-xs text-zinc-500 underline" @click="preview = null">{{ t('关闭') }}</button>
+                    <button type="button" class="text-xs text-zinc-500 underline" @click="preview = null">{{ t('close') }}</button>
                 </div>
                 <MarkdownView v-if="isMarkdown(preview.artifact)" :source="preview.content" max-height="24rem" />
                 <pre v-else class="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed">{{

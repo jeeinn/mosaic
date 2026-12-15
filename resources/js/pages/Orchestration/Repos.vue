@@ -51,7 +51,7 @@ const isSSHURL = computed(() => {
 function secretLabel(id?: string): string {
     if (!id) return '';
     const s = secrets.value.find((x) => x.secret_id === id);
-    return s ? `${s.name}（${s.masked_preview}）` : t('已绑定只读凭据');
+    return s ? `${s.name}（${s.masked_preview}）` : t('read_only_credential_bound');
 }
 
 function deployLabel(id?: string): string {
@@ -140,7 +140,7 @@ function openCreate() {
 async function addRepo() {
     createError.value = '';
     if (!createProjectID.value || !cloneURL.value.trim()) {
-        createError.value = t('请选择项目并填写 clone URL');
+        createError.value = t('select_a_project_and_enter_a_clone_url');
         return;
     }
     const body: Record<string, string> = {
@@ -161,7 +161,7 @@ async function addRepo() {
         cloneURL.value = '';
         secretID.value = '';
         deployCredentialID.value = '';
-        toast.success(t('仓库已登记'));
+        toast.success(t('repository_registered'));
         if (createProjectID.value !== selectedProjectID.value) {
             selectedProjectID.value = createProjectID.value;
         } else {
@@ -169,7 +169,7 @@ async function addRepo() {
         }
         return;
     }
-    createError.value = json.message || t('登记失败');
+    createError.value = json.message || t('registration_failed_2');
 }
 
 async function createDeployKey() {
@@ -177,11 +177,11 @@ async function createDeployKey() {
     const scopeID = keyScope.value === 'workspace' ? wsID : selectedProjectID.value;
     const note = keyName.value.trim();
     if (!scopeID) {
-        toast.error(keyScope.value === 'workspace' ? t('请先选择工作区') : t('请先选择项目'));
+        toast.error(keyScope.value === 'workspace' ? t('select_a_workspace_first') : t('select_a_project_first'));
         return;
     }
     if (!note) {
-        toast.error(t('请填写密钥备注（用途）'));
+        toast.error(t('enter_a_secret_note_purpose'));
         return;
     }
     creatingKey.value = true;
@@ -195,7 +195,7 @@ async function createDeployKey() {
             }),
         });
         if (json.code !== 0 || !json.data) {
-            toast.error(json.message || t('生成失败'));
+            toast.error(json.message || t('generation_failed'));
             return;
         }
         createdKey.value = json.data;
@@ -216,8 +216,8 @@ async function confirmRevoke() {
     revokeTargetID.value = '';
     if (!id) return;
     const json = await apiFetch(`/api/v1/deploy-credentials/${id}/revoke`, { method: 'POST' });
-    if (json.code === 0) toast.success(t('Deploy Key 已吊销'));
-    else toast.error(json.message || t('吊销失败'));
+    if (json.code === 0) toast.success(t('deploy_key_revoked'));
+    else toast.error(json.message || t('revoke_failed'));
     if (json.code === 0) await loadDeployCreds();
 }
 
@@ -225,9 +225,9 @@ async function copyPublicKey() {
     if (!createdKey.value?.public_key) return;
     try {
         await navigator.clipboard.writeText(createdKey.value.public_key);
-        toast.success(t('公钥已复制'));
+        toast.success(t('public_key_copied'));
     } catch {
-        toast.error(t('复制失败，请手动选中公钥'));
+        toast.error(t('copy_failed_please_select_the_public_key_manually'));
     }
 }
 
@@ -235,8 +235,8 @@ async function probeRepo(repoID: string) {
     probingID.value = repoID;
     try {
         const json = await apiFetch(`/api/v1/project-repos/${repoID}/probe`, { method: 'POST' });
-        if (json.code === 0) toast.success(t('SSH 探测成功'));
-        else toast.error(json.message || t('探测失败'));
+        if (json.code === 0) toast.success(t('ssh_probe_succeeded'));
+        else toast.error(json.message || t('probe_failed'));
     } finally {
         probingID.value = '';
     }
@@ -251,8 +251,8 @@ async function confirmDelete() {
     deleteTargetID.value = '';
     if (!repoID) return;
     const json = await apiFetch(`/api/v1/project-repos/${repoID}`, { method: 'DELETE' });
-    if (json.code === 0) toast.success(t('已删除'));
-    else toast.error(json.message || t('删除失败'));
+    if (json.code === 0) toast.success(t('deleted'));
+    else toast.error(json.message || t('delete_failed'));
     if (json.code === 0) await loadRepos();
 }
 
@@ -263,20 +263,20 @@ watch(selectedProjectID, () => {
 </script>
 
 <template>
-    <AppShell v-bind="props" :title="t('编排 · 仓库')" @ready="loadProjects" @context-changed="loadProjects">
+    <AppShell v-bind="props" :title="t('orchestration_repos')" @ready="loadProjects" @context-changed="loadProjects">
         <p class="mb-4 text-xs text-zinc-500">
-            {{ t('推荐 SSH（git@host:path）+ Deploy Key 写回；HTTPS 只读 Token 仍可用于公网仓。私钥不回传前端。') }}
+            {{ t('repos_ssh_recommended_hint') }}
         </p>
-        <p v-if="loading" class="mb-3 text-xs text-zinc-500">{{ t('加载中…') }}</p>
+        <p v-if="loading" class="mb-3 text-xs text-zinc-500">{{ t('loading') }}</p>
         <p v-else-if="projects.length === 0" class="mb-3 text-xs text-amber-700">
-            {{ t('暂无项目，请先到') }}
-            <a href="/workspace" class="underline">{{ t('工作区') }}</a>
-            {{ t('创建。') }}
+            {{ t('no_projects_yet_go_to') }}
+            <a href="/workspace" class="underline">{{ t('workspace') }}</a>
+            {{ t('create_2') }}
         </p>
 
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2">
-                <h2 class="text-sm font-medium text-zinc-800">{{ t('已登记仓库') }}</h2>
+                <h2 class="text-sm font-medium text-zinc-800">{{ t('registered_repositories') }}</h2>
                 <select
                     v-if="projects.length"
                     v-model="selectedProjectID"
@@ -287,14 +287,14 @@ watch(selectedProjectID, () => {
             </div>
             <div class="flex flex-wrap items-center gap-2">
                 <select v-model="keyScope" class="rounded border border-zinc-300 px-2 py-1 text-xs">
-                    <option value="project">{{ t('项目钥') }}</option>
-                    <option value="workspace">{{ t('工作区钥') }}</option>
+                    <option value="project">{{ t('project_key') }}</option>
+                    <option value="workspace">{{ t('workspace_key') }}</option>
                 </select>
                 <input
                     v-model="keyName"
                     type="text"
                     maxlength="80"
-                    :placeholder="t('密钥备注（必填，如 gitea-write）')"
+                    :placeholder="t('secret_note_required_e_g_gitea_write')"
                     class="w-44 rounded border border-zinc-300 px-2 py-1 text-xs"
                 />
                 <button
@@ -307,7 +307,7 @@ watch(selectedProjectID, () => {
                     "
                     @click="createDeployKey"
                 >
-                    {{ creatingKey ? t('生成中…') : t('生成 Deploy Key') }}
+                    {{ creatingKey ? t('generating') : t('generate_deploy_key') }}
                 </button>
                 <button
                     type="button"
@@ -315,7 +315,7 @@ watch(selectedProjectID, () => {
                     :disabled="projects.length === 0"
                     @click="openCreate"
                 >
-                    {{ t('添加') }}
+                    {{ t('add') }}
                 </button>
             </div>
         </div>
@@ -332,7 +332,7 @@ watch(selectedProjectID, () => {
                     <span class="ml-1 text-zinc-500">{{ formatCreatedAt(c.created_at) }}</span>
                     <span class="ml-1 text-zinc-400">· {{ c.fingerprint }}</span>
                 </div>
-                <button type="button" class="text-red-600 underline" @click="requestRevoke(c.id)">{{ t('吊销') }}</button>
+                <button type="button" class="text-red-600 underline" @click="requestRevoke(c.id)">{{ t('revoke') }}</button>
             </li>
         </ul>
 
@@ -348,7 +348,7 @@ watch(selectedProjectID, () => {
                         Deploy Key：{{ deployLabel(repo.deploy_credential_id) }}
                     </p>
                     <p v-else-if="repo.secret_id" class="mt-0.5 text-[11px] text-zinc-500">
-                        {{ t('只读凭据：') }}{{ secretLabel(repo.secret_id) }}
+                        {{ t('read_only_credential') }}{{ secretLabel(repo.secret_id) }}
                     </p>
                 </div>
                 <div class="flex gap-2">
@@ -359,19 +359,19 @@ watch(selectedProjectID, () => {
                         :disabled="probingID === repo.id"
                         @click="probeRepo(repo.id)"
                     >
-                        {{ probingID === repo.id ? t('探测中…') : t('探测') }}
+                        {{ probingID === repo.id ? t('probing') : t('probe') }}
                     </button>
-                    <button type="button" class="text-zinc-500 underline" @click="requestDelete(repo.id)">{{ t('删除') }}</button>
+                    <button type="button" class="text-zinc-500 underline" @click="requestDelete(repo.id)">{{ t('delete') }}</button>
                 </div>
             </li>
         </ul>
-        <p v-if="selectedProjectID && repos.length === 0" class="text-xs text-zinc-500">{{ t('该项目尚未登记仓库。点击「添加」登记。') }}</p>
+        <p v-if="selectedProjectID && repos.length === 0" class="text-xs text-zinc-500">{{ t('no_repositories_registered_for_this_project_yet_click_add_to_register_one') }}</p>
 
         <ConfirmDialog
             :open="!!deleteTargetID"
-            :title="t('删除仓库登记')"
-            :message="t('确认删除该仓库登记？不会删除远端仓库，仅移除本项目中的登记。')"
-            :confirm-label="t('删除')"
+            :title="t('remove_repository_registration')"
+            :message="t('repos_remove_confirm')"
+            :confirm-label="t('delete')"
             danger
             @cancel="deleteTargetID = ''"
             @confirm="confirmDelete"
@@ -379,9 +379,9 @@ watch(selectedProjectID, () => {
 
         <ConfirmDialog
             :open="!!revokeTargetID"
-            :title="t('吊销 Deploy Key')"
-            :message="t('确认吊销？私钥 Secret 一并吊销，已绑定仓库需重新生成密钥。')"
-            :confirm-label="t('吊销')"
+            :title="t('revoke_deploy_key')"
+            :message="t('repos_revoke_confirm')"
+            :confirm-label="t('revoke')"
             danger
             @cancel="revokeTargetID = ''"
             @confirm="confirmRevoke"
@@ -389,8 +389,8 @@ watch(selectedProjectID, () => {
 
         <ResourceCreateModal
             :open="showCreate"
-            :title="t('登记仓库')"
-            :subtitle="t('SSH：git@host:path；或 HTTPS 公网/只读 Token')"
+            :title="t('register_repository')"
+            :subtitle="t('ssh_git_host_path_or_https_public_read_only_token')"
             @close="showCreate = false"
         >
             <form class="space-y-2" @submit.prevent="addRepo">
@@ -405,32 +405,32 @@ watch(selectedProjectID, () => {
                     class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
                 />
                 <div v-if="isSSHURL">
-                    <p class="mb-1 text-xs font-medium text-zinc-700">{{ t('Deploy Key（可选，未选则用项目默认）') }}</p>
+                    <p class="mb-1 text-xs font-medium text-zinc-700">{{ t('deploy_key_optional_defaults_to_project_key') }}</p>
                     <select v-model="deployCredentialID" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
-                        <option value="">{{ t('项目/工作区默认 / 稍后绑定') }}</option>
+                        <option value="">{{ t('project_workspace_default_bind_later') }}</option>
                         <option v-for="c in activeDeployCreds" :key="c.id" :value="c.id">
                             [{{ c.scope_type }}] {{ c.name }} · {{ c.fingerprint }}
                         </option>
                     </select>
                 </div>
                 <div v-else>
-                    <p class="mb-1 text-xs font-medium text-zinc-700">{{ t('只读凭据（可选）') }}</p>
+                    <p class="mb-1 text-xs font-medium text-zinc-700">{{ t('read_only_credential_optional') }}</p>
                     <select v-model="secretID" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
-                        <option value="">{{ t('公开仓 / 不绑定') }}</option>
+                        <option value="">{{ t('public_repo_none') }}</option>
                         <option v-for="s in activeSecrets" :key="s.secret_id" :value="s.secret_id">
                             {{ s.name }} · {{ s.masked_preview }}
                         </option>
                     </select>
                 </div>
                 <p v-if="createError" class="text-xs text-red-600">{{ createError }}</p>
-                <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('登记') }}</button>
+                <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('register_2') }}</button>
             </form>
         </ResourceCreateModal>
 
         <ResourceCreateModal
             :open="showKeyModal"
-            :title="t('Deploy Key 已生成')"
-            :subtitle="t('请把公钥贴到远端仓库 Deploy Keys（勾选写权限），私钥已加密存档且不会再次展示。')"
+            :title="t('deploy_key_generated')"
+            :subtitle="t('repos_deploy_key_paste_hint')"
             @close="showKeyModal = false"
         >
             <div v-if="createdKey" class="space-y-2">
@@ -446,7 +446,7 @@ watch(selectedProjectID, () => {
                     :value="createdKey.public_key"
                 />
                 <button type="button" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white" @click="copyPublicKey">
-                    {{ t('复制公钥') }}
+                    {{ t('copy_public_key') }}
                 </button>
             </div>
         </ResourceCreateModal>

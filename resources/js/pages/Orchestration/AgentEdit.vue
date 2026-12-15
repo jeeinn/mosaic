@@ -41,7 +41,7 @@ function parseAllowedTools(policiesJSON: string): string[] {
 }
 
 function providerLabel(id?: string): string {
-    if (!id) return t('组织默认');
+    if (!id) return t('organization_default');
     const p = providers.value.find((x) => x.id === id);
     return p ? p.name : id;
 }
@@ -132,7 +132,7 @@ async function load() {
 async function publish() {
     msg.value = '';
     if (!form.value.model_provider_id || !form.value.model_name.trim()) {
-        msg.value = t('请选择提供商并填写模型 ID');
+        msg.value = t('select_a_provider_and_enter_a_model_id');
         return;
     }
     const json = await apiFetch(`/api/v1/agents/${props.agent_id}`, {
@@ -148,49 +148,49 @@ async function publish() {
         router.visit('/orchestration/agents');
         return;
     }
-    msg.value = json.message || t('发布失败');
+    msg.value = json.message || t('publish_failed');
 }
 </script>
 
 <template>
-    <AppShell v-bind="props" :title="t('编排 · 发版 Agent')" @ready="load" @context-changed="load">
+    <AppShell v-bind="props" :title="t('orchestration_publish_agent')" @ready="load" @context-changed="load">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
             <p class="text-xs text-zinc-500">
-                {{ agent?.name || props.agent_id }} {{ t('· Append-Only 发布新版本') }}
+                {{ agent?.name || props.agent_id }} {{ t('append_only_publish_a_new_version') }}
             </p>
-            <a href="/orchestration/agents" class="text-xs text-zinc-500 underline">{{ t('返回列表') }}</a>
+            <a href="/orchestration/agents" class="text-xs text-zinc-500 underline">{{ t('back_to_list') }}</a>
         </div>
         <p v-if="msg" class="mb-3 text-xs text-red-600">{{ msg }}</p>
 
         <section class="mb-4 rounded-xl border border-zinc-200 bg-white p-5">
-            <h2 class="text-sm font-medium">{{ t('历史版本') }}</h2>
+            <h2 class="text-sm font-medium">{{ t('version_history') }}</h2>
             <ul class="mt-2 space-y-1 text-[11px] text-zinc-600">
                 <li v-for="ver in versions" :key="ver.id">
                     v{{ ver.version_number }} · {{ providerLabel(ver.model_provider_id) }} · {{ ver.model_name }} ·
                     {{ allowedToolsLabel(ver.policies_json) }}
                 </li>
             </ul>
-            <p v-if="!versions.length" class="mt-2 text-xs text-zinc-500">{{ t('暂无版本。') }}</p>
+            <p v-if="!versions.length" class="mt-2 text-xs text-zinc-500">{{ t('no_versions') }}</p>
         </section>
 
         <section class="rounded-xl border border-zinc-200 bg-white p-5">
             <form class="space-y-3" @submit.prevent="publish">
                 <div class="grid gap-2 sm:grid-cols-2">
                     <div>
-                        <p class="mb-1 text-xs font-medium text-zinc-700">{{ t('模型提供商') }}</p>
+                        <p class="mb-1 text-xs font-medium text-zinc-700">{{ t('model_providers') }}</p>
                         <select
                             v-model="form.model_provider_id"
                             class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
                             @change="onProviderChange"
                         >
-                            <option v-if="!activeProviders.length" value="" disabled>{{ t('请先在设置添加提供商') }}</option>
+                            <option v-if="!activeProviders.length" value="" disabled>{{ t('add_a_provider_in_settings_first') }}</option>
                             <option v-for="p in activeProviders" :key="p.id" :value="p.id">
-                                {{ p.name }}（{{ p.provider_type }}）{{ p.is_default ? t(' · 默认') : '' }}
+                                {{ p.name }}（{{ p.provider_type }}）{{ p.is_default ? t('default_dot') : '' }}
                             </option>
                         </select>
                     </div>
                     <div>
-                        <p class="mb-1 text-xs font-medium text-zinc-700">{{ t('模型 ID') }}</p>
+                        <p class="mb-1 text-xs font-medium text-zinc-700">{{ t('model_id') }}</p>
                         <select
                             v-if="models.length && modelMode === 'catalog'"
                             class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
@@ -198,13 +198,13 @@ async function publish() {
                             @change="onModelSelect(($event.target as HTMLSelectElement).value)"
                         >
                             <option v-for="m in models" :key="m.id" :value="m.id">{{ m.id }}</option>
-                            <option :value="CUSTOM_MODEL">{{ t('自定义…') }}</option>
+                            <option :value="CUSTOM_MODEL">{{ t('custom') }}</option>
                         </select>
                         <template v-else>
                             <input
                                 v-model="form.model_name"
                                 class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
-                                :placeholder="t('如 deepseek-v4-flash')"
+                                :placeholder="t('e_g_deepseek_v4_flash')"
                             />
                             <button
                                 v-if="models.length"
@@ -212,13 +212,13 @@ async function publish() {
                                 class="mt-1 text-[10px] text-zinc-500 underline"
                                 @click="modelMode = 'catalog'; form.model_name = pickDefaultModel(models, form.model_provider_id, form.model_name)"
                             >
-                                {{ t('改回目录') }}
+                                {{ t('switch_back_to_catalog') }}
                             </button>
                         </template>
                     </div>
                 </div>
                 <div>
-                    <p class="mb-1.5 text-xs font-medium text-zinc-700">{{ t('允许的工具') }}</p>
+                    <p class="mb-1.5 text-xs font-medium text-zinc-700">{{ t('allowed_tools') }}</p>
                     <div class="grid gap-1.5 sm:grid-cols-2">
                         <label
                             v-for="tool in catalog"
@@ -236,15 +236,15 @@ async function publish() {
                     </div>
                 </div>
                 <div>
-                    <p class="mb-1 text-xs font-medium text-zinc-700">{{ t('智能体角色提示词') }}</p>
+                    <p class="mb-1 text-xs font-medium text-zinc-700">{{ t('agent_role_instructions') }}</p>
                     <textarea
                         v-model="form.instructions"
                         rows="4"
                         class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
-                        :placeholder="t('定义该 Agent 的角色、目标与行为约束…')"
+                        :placeholder="t('define_the_agent_s_role_goals_and_behavioral_constraints')"
                     />
                 </div>
-                <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('发布新版本') }}</button>
+                <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('publish_new_version') }}</button>
             </form>
         </section>
     </AppShell>

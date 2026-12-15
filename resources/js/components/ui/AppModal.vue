@@ -23,7 +23,7 @@ defineEmits<{ close: [] }>();
                         <p v-if="subtitle" class="mt-1 text-xs text-zinc-500">{{ subtitle }}</p>
                     </div>
                     <DialogClose as-child>
-                        <button type="button" class="shrink-0 text-xs text-zinc-500 underline hover:text-zinc-800">{{ t('关闭') }}</button>
+                        <button type="button" class="shrink-0 text-xs text-zinc-500 underline hover:text-zinc-800">{{ t('close') }}</button>
                     </DialogClose>
                 </div>
                 <div class="mt-4">

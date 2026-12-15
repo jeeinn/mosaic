@@ -25,7 +25,7 @@ const actionMsg = ref('');
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
 const rangeLabel = computed(() => {
-    if (total.value === 0) return t('0 条');
+    if (total.value === 0) return t('zero_items');
     const from = (page.value - 1) * pageSize.value + 1;
     const to = Math.min(page.value * pageSize.value, total.value);
     return `${from}-${to} / ${total.value}`;
@@ -88,16 +88,16 @@ function runStatus(m: MissionListItem): string {
 
 // Audit U-11: one readable progress column instead of two machine-status columns.
 const statusLabel: Record<string, string> = {
-    draft: t('草稿'),
-    ready: t('待执行'),
-    queued: t('排队中'),
-    planning: t('规划中'),
-    running: t('执行中'),
-    waiting_approval: t('等待审批'),
-    paused: t('已暂停'),
-    completed: t('已完成'),
-    failed: t('失败'),
-    cancelled: t('已取消'),
+    draft: t('draft'),
+    ready: t('ready'),
+    queued: t('queued'),
+    planning: t('planning_2'),
+    running: t('running'),
+    waiting_approval: t('waiting_approval'),
+    paused: t('paused'),
+    completed: t('completed'),
+    failed: t('failed'),
+    cancelled: t('cancelled'),
 };
 
 function statusText(m: MissionListItem): string {
@@ -123,7 +123,7 @@ async function executeMission(m: MissionListItem) {
             { method: 'POST' },
         );
         if (json.code !== 0) {
-            actionMsg.value = json.message || t('执行失败');
+            actionMsg.value = json.message || t('run_failed');
             return;
         }
         router.visit(`/missions/${m.id}`);
@@ -138,13 +138,13 @@ function openDetail(m: MissionListItem) {
 </script>
 
 <template>
-    <AppShell v-bind="props" :title="t('任务')" @ready="load" @context-changed="load">
+    <AppShell v-bind="props" :title="t('missions')" @ready="load" @context-changed="load">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
             <form class="flex flex-wrap items-center gap-2" @submit.prevent="applySearch">
                 <input
                     v-model="queryInput"
                     type="search"
-                    :placeholder="t('搜索标题 / 目标…')"
+                    :placeholder="t('search_title_goal')"
                     class="w-52 rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs"
                 />
                 <select
@@ -152,17 +152,17 @@ function openDetail(m: MissionListItem) {
                     class="rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs"
                     @change="onStatusChange"
                 >
-                    <option value="">{{ t('全部状态') }}</option>
-                    <option value="draft">{{ t('草稿') }}</option>
-                    <option value="ready">{{ t('待执行') }}</option>
-                    <option value="running">{{ t('执行中') }}</option>
-                    <option value="waiting_approval">{{ t('等待审批') }}</option>
-                    <option value="completed">{{ t('已完成') }}</option>
-                    <option value="cancelled">{{ t('已取消') }}</option>
-                    <option value="failed">{{ t('失败') }}</option>
+                    <option value="">{{ t('all_statuses') }}</option>
+                    <option value="draft">{{ t('draft') }}</option>
+                    <option value="ready">{{ t('ready') }}</option>
+                    <option value="running">{{ t('running') }}</option>
+                    <option value="waiting_approval">{{ t('waiting_approval') }}</option>
+                    <option value="completed">{{ t('completed') }}</option>
+                    <option value="cancelled">{{ t('cancelled') }}</option>
+                    <option value="failed">{{ t('failed') }}</option>
                 </select>
-                <button type="submit" class="rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs">{{ t('搜索') }}</button>
-                <span v-if="loading" class="text-[11px] text-zinc-400">{{ t('加载中…') }}</span>
+                <button type="submit" class="rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs">{{ t('search') }}</button>
+                <span v-if="loading" class="text-[11px] text-zinc-400">{{ t('loading') }}</span>
                 <span v-if="actionMsg" class="text-[11px] text-red-600">{{ actionMsg }}</span>
             </form>
             <button
@@ -170,7 +170,7 @@ function openDetail(m: MissionListItem) {
                 class="rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white"
                 @click="wizardOpen = true"
             >
-                {{ t('新建任务') }}
+                {{ t('new_mission_2') }}
             </button>
         </div>
 
@@ -179,12 +179,12 @@ function openDetail(m: MissionListItem) {
                 <table class="min-w-full text-left text-xs">
                     <thead class="border-b border-zinc-200 bg-zinc-50 text-[11px] font-medium text-zinc-600">
                         <tr>
-                            <th class="px-3 py-2">{{ t('标题') }}</th>
-                            <th class="px-3 py-2">{{ t('项目') }}</th>
-                            <th class="px-3 py-2">{{ t('工作流') }}</th>
-                            <th class="px-3 py-2">{{ t('进度') }}</th>
-                            <th class="px-3 py-2">{{ t('更新时间') }}</th>
-                            <th class="px-3 py-2 text-right">{{ t('操作') }}</th>
+                            <th class="px-3 py-2">{{ t('title') }}</th>
+                            <th class="px-3 py-2">{{ t('projects') }}</th>
+                            <th class="px-3 py-2">{{ t('workflows') }}</th>
+                            <th class="px-3 py-2">{{ t('progress') }}</th>
+                            <th class="px-3 py-2">{{ t('updated_2') }}</th>
+                            <th class="px-3 py-2 text-right">{{ t('actions') }}</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-zinc-100">
@@ -218,19 +218,19 @@ function openDetail(m: MissionListItem) {
                                     :disabled="executingID === m.id"
                                     @click="executeMission(m)"
                                 >
-                                    {{ executingID === m.id ? t('启动中…') : t('执行') }}
+                                    {{ executingID === m.id ? t('starting') : t('run') }}
                                 </button>
                                 <button
                                     type="button"
                                     class="rounded border border-zinc-300 px-2 py-1 text-[11px] text-zinc-700"
                                     @click="openDetail(m)"
                                 >
-                                    {{ t('详情') }}
+                                    {{ t('details') }}
                                 </button>
                             </td>
                         </tr>
                         <tr v-if="!loading && items.length === 0">
-                            <td colspan="7" class="px-3 py-10 text-center text-zinc-400">{{ t('暂无任务') }}</td>
+                            <td colspan="7" class="px-3 py-10 text-center text-zinc-400">{{ t('no_missions') }}</td>
                         </tr>
                     </tbody>
                 </table>
@@ -245,7 +245,7 @@ function openDetail(m: MissionListItem) {
                         :disabled="page <= 1 || loading"
                         @click="goPage(page - 1)"
                     >
-                        {{ t('上一页') }}
+                        {{ t('previous') }}
                     </button>
                     <span class="px-1 font-mono">{{ page }} / {{ totalPages }}</span>
                     <button
@@ -254,16 +254,16 @@ function openDetail(m: MissionListItem) {
                         :disabled="page >= totalPages || loading"
                         @click="goPage(page + 1)"
                     >
-                        {{ t('下一页') }}
+                        {{ t('next') }}
                     </button>
                     <select
                         v-model.number="pageSize"
                         class="ml-2 rounded border border-zinc-300 px-1.5 py-1"
                         @change="page = 1; load()"
                     >
-                        <option :value="10">{{ t('10 / 页') }}</option>
-                        <option :value="20">{{ t('20 / 页') }}</option>
-                        <option :value="50">{{ t('50 / 页') }}</option>
+                        <option :value="10">{{ t('per_page_10') }}</option>
+                        <option :value="20">{{ t('per_page_20') }}</option>
+                        <option :value="50">{{ t('per_page_50') }}</option>
                     </select>
                 </div>
             </div>

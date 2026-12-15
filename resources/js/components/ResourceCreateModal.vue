@@ -15,7 +15,7 @@ defineEmits<{ close: [] }>();
                     <h2 class="text-sm font-semibold">{{ title }}</h2>
                     <p v-if="subtitle" class="text-[11px] text-zinc-500">{{ subtitle }}</p>
                 </div>
-                <button type="button" class="text-xs text-zinc-500 underline" @click="$emit('close')">{{ t('关闭') }}</button>
+                <button type="button" class="text-xs text-zinc-500 underline" @click="$emit('close')">{{ t('close') }}</button>
             </div>
             <div class="flex-1 overflow-y-auto px-4 py-4">
                 <slot />

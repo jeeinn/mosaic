@@ -51,7 +51,7 @@ export function useTenant() {
             body: JSON.stringify({ organization_id: orgID }),
         });
         if (json.code !== 0) {
-            throw new Error(json.message || t('切换组织失败'));
+            throw new Error(json.message || t('failed_to_switch_organization'));
         }
         await loadWorkspaces();
         if (workspaces.value.length > 0) {
@@ -67,7 +67,7 @@ export function useTenant() {
             body: JSON.stringify({ organization_id: orgID, workspace_id: wsID }),
         });
         if (json.code !== 0) {
-            throw new Error(json.message || t('切换工作区失败'));
+            throw new Error(json.message || t('failed_to_switch_workspace'));
         }
     }
 

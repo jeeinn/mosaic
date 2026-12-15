@@ -1,8 +1,9 @@
 import { ref } from 'vue';
-import { zhCNKeys, type MessageKey } from './zh-CN';
-import { enUS } from './en-US';
+import { enUS, type MessageKey } from './en-US';
+import { zhCN } from './zh-CN';
 
 export type Locale = 'zh-CN' | 'en-US';
+export type { MessageKey };
 
 function normalizeLocale(value?: string): Locale {
     return value === 'en-US' ? 'en-US' : 'zh-CN';
@@ -34,9 +35,16 @@ function substitute(text: string, params?: Record<string, string | number>): str
     return out;
 }
 
+function lookup(key: MessageKey): string {
+    // en-US is the base/default catalog; peripheral locales extend it and fall back to English.
+    if (locale.value === 'zh-CN') {
+        return zhCN[key] ?? enUS[key] ?? key;
+    }
+    return enUS[key] ?? key;
+}
+
 export function t(key: MessageKey, params?: Record<string, string | number>): string {
-    const text = locale.value === 'en-US' ? (enUS[key] ?? key) : key;
-    return substitute(text, params);
+    return substitute(lookup(key), params);
 }
 
 export function formatDateTime(
@@ -51,6 +59,3 @@ export function formatDateTime(
 export function formatNumber(value: number, options?: Intl.NumberFormatOptions): string {
     return value.toLocaleString(locale.value, options);
 }
-
-export { zhCNKeys };
-export type { MessageKey };

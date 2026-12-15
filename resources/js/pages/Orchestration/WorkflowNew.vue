@@ -103,7 +103,7 @@ function onApprovalToggle(st: StageDraft) {
 async function submit() {
     msg.value = '';
     if (!form.value.name.trim()) {
-        msg.value = t('请填写名称');
+        msg.value = t('enter_a_name');
         return;
     }
     const stages = form.value.stages
@@ -116,7 +116,7 @@ async function submit() {
             responsibility: s.responsibility.trim() || undefined,
         }));
     if (stages.length === 0) {
-        msg.value = t('至少需要一个阶段');
+        msg.value = t('at_least_one_stage_is_required');
         return;
     }
     const json = await apiFetch('/api/v1/workflows', {
@@ -131,23 +131,23 @@ async function submit() {
         router.visit('/orchestration/workflows');
         return;
     }
-    msg.value = json.message || t('创建失败');
+    msg.value = json.message || t('creation_failed');
 }
 </script>
 
 <template>
-    <AppShell v-bind="props" :title="t('编排 · 新建 Workflow')" @ready="load" @context-changed="load">
+    <AppShell v-bind="props" :title="t('orchestration_new_workflow')" @ready="load" @context-changed="load">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <p class="text-xs text-zinc-500">{{ t('配置有序阶段（名称 · 执行者 · 人工审批）。不做可视化拖拽。') }}</p>
-            <a href="/orchestration/workflows" class="text-xs text-zinc-500 underline">{{ t('返回列表') }}</a>
+            <p class="text-xs text-zinc-500">{{ t('workflows_stages_help') }}</p>
+            <a href="/orchestration/workflows" class="text-xs text-zinc-500 underline">{{ t('back_to_list') }}</a>
         </div>
         <p v-if="msg" class="mb-3 text-xs text-red-600">{{ msg }}</p>
 
         <section class="rounded-xl border border-zinc-200 bg-white p-5">
             <form class="space-y-3" @submit.prevent="submit">
                 <div class="grid gap-2 sm:grid-cols-2">
-                    <input v-model="form.name" required :placeholder="t('名称')" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
-                    <input v-model="form.description" :placeholder="t('描述')" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                    <input v-model="form.name" required :placeholder="t('name')" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                    <input v-model="form.description" :placeholder="t('description')" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
                 </div>
                 <div
                     v-for="(st, idx) in form.stages"
@@ -161,26 +161,26 @@ async function submit() {
                             :value="STAGE_PRESETS.includes(st.name as (typeof STAGE_PRESETS)[number]) ? st.name : ''"
                             @change="onPresetSelect(st, ($event.target as HTMLSelectElement).value)"
                         >
-                            <option value="" disabled>{{ t('选择阶段名') }}</option>
+                            <option value="" disabled>{{ t('select_stage_name') }}</option>
                             <option v-for="p in STAGE_PRESETS" :key="p" :value="p">{{ p }}</option>
-                            <option value="__custom__">{{ t('自定义…') }}</option>
+                            <option value="__custom__">{{ t('custom') }}</option>
                         </select>
                         <template v-else>
-                            <input v-model="st.name" :placeholder="t('自定义阶段名')" class="w-full rounded border border-zinc-300 px-2 py-1 text-xs" />
+                            <input v-model="st.name" :placeholder="t('custom_stage_name')" class="w-full rounded border border-zinc-300 px-2 py-1 text-xs" />
                             <button type="button" class="text-[10px] text-zinc-500 underline" @click="st.nameMode = 'preset'; onNameModeChange(st)">
-                                {{ t('改回预设') }}
+                                {{ t('switch_back_to_preset') }}
                             </button>
                         </template>
                     </div>
                     <select v-model="st.agent_id" class="rounded border border-zinc-300 px-2 py-1 text-xs">
-                        <option value="">{{ t('（按职责匹配）') }}</option>
+                        <option value="">{{ t('matched_by_responsibility') }}</option>
                         <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>
                     </select>
-                    <input v-model="st.responsibility" :placeholder="t('职责（可选）')" class="rounded border border-zinc-300 px-2 py-1 text-xs" />
+                    <input v-model="st.responsibility" :placeholder="t('responsibility_optional')" class="rounded border border-zinc-300 px-2 py-1 text-xs" />
                     <div class="flex flex-wrap items-center gap-2 text-xs">
                         <label class="flex items-center gap-1">
                             <input v-model="st.requires_approval" type="checkbox" @change="onApprovalToggle(st)" />
-                            {{ t('人工审批') }}
+                            {{ t('human_approval') }}
                         </label>
                         <button type="button" class="rounded border border-zinc-300 px-1.5 py-0.5 disabled:opacity-30" :disabled="idx === 0" @click="moveStage(idx, -1)">
                             ↑
@@ -193,12 +193,12 @@ async function submit() {
                         >
                             ↓
                         </button>
-                        <button type="button" class="underline text-zinc-500" @click="removeStage(idx)">{{ t('移除') }}</button>
+                        <button type="button" class="underline text-zinc-500" @click="removeStage(idx)">{{ t('remove') }}</button>
                     </div>
                 </div>
                 <div class="flex gap-2">
-                    <button type="button" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" @click="addStage">{{ t('加阶段') }}</button>
-                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('创建') }}</button>
+                    <button type="button" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" @click="addStage">{{ t('add_stage') }}</button>
+                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('create') }}</button>
                 </div>
             </form>
         </section>

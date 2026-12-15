@@ -48,7 +48,7 @@ async function switchLocale(next: string) {
         window.location.reload();
         return;
     }
-    toast.error(json.message || t('切换语言失败'));
+    toast.error(json.message || t('failed_to_switch_language'));
     switchingLocale.value = '';
 }
 
@@ -122,16 +122,16 @@ async function testProvider(p: ModelProviderSummary) {
     try {
         const json = await apiFetch<{ items: { id: string }[] }>(`/api/v1/model-providers/${p.id}/models`);
         if (json.code !== 0 || !json.data) {
-            providerTestResult.value = { ...providerTestResult.value, [p.id]: t('连接失败：{msg}', { msg: json.message || t('未知错误') }) };
+            providerTestResult.value = { ...providerTestResult.value, [p.id]: t('connection_failed_msg', { msg: json.message || t('unknown_error') }) };
             return;
         }
         const n = json.data.items.length;
         providerTestResult.value = {
             ...providerTestResult.value,
-            [p.id]: n > 0 ? t('连接正常 · 可用模型 {n} 个', { n }) : t('连接正常，但网关未返回模型列表'),
+            [p.id]: n > 0 ? t('connection_ok_n_models_available', { n }) : t('connection_ok_but_the_gateway_returned_no_model_list'),
         };
     } catch {
-        providerTestResult.value = { ...providerTestResult.value, [p.id]: t('连接失败：网络或凭据异常') };
+        providerTestResult.value = { ...providerTestResult.value, [p.id]: t('connection_failed_network_or_credential_error') };
     } finally {
         providerTestingID.value = '';
     }
@@ -152,7 +152,7 @@ async function createSecret() {
         secretValue.value = '';
         await load();
     } else {
-        errorMsg.value = json.message || t('保存失败');
+        errorMsg.value = json.message || t('save_failed');
     }
 }
 
@@ -175,7 +175,7 @@ async function createProvider() {
         providerBaseURL.value = '';
         await load();
     } else {
-        errorMsg.value = json.message || t('保存失败');
+        errorMsg.value = json.message || t('save_failed');
     }
 }
 
@@ -185,8 +185,8 @@ async function inviteMember() {
         method: 'POST',
         body: JSON.stringify(memberInviteForm.value),
     });
-    if (json.code === 0) toast.success(t('已添加成员'));
-    else toast.error(json.message || t('添加失败'));
+    if (json.code === 0) toast.success(t('member_added'));
+    else toast.error(json.message || t('add_failed'));
     if (json.code === 0) {
         memberInviteForm.value.email = '';
         await load();
@@ -198,15 +198,15 @@ async function changeMemberRole(memberID: string, role: string) {
         method: 'PUT',
         body: JSON.stringify({ role }),
     });
-    if (json.code === 0) toast.success(t('角色已更新'));
-    else toast.error(json.message || t('更新失败'));
+    if (json.code === 0) toast.success(t('role_updated'));
+    else toast.error(json.message || t('update_failed'));
     await load();
 }
 
 async function removeMember(memberID: string) {
     const json = await apiFetch(`/api/v1/members/${memberID}`, { method: 'DELETE' });
-    if (json.code === 0) toast.success(t('成员已移除'));
-    else toast.error(json.message || t('移除失败'));
+    if (json.code === 0) toast.success(t('member_removed'));
+    else toast.error(json.message || t('remove_failed'));
     await load();
 }
 
@@ -221,12 +221,12 @@ async function createWebhookSecret() {
         }),
     });
     if (json.code !== 0) {
-        toast.error(json.message || t('创建签名密钥失败'));
+        toast.error(json.message || t('failed_to_create_signing_secret'));
         return;
     }
     webhookSecretName.value = '';
     webhookSecretValue.value = '';
-    toast.success(t('Webhook 签名密钥已保存'));
+    toast.success(t('webhook_signing_secret_saved'));
     await load();
     if (json.data?.secret_id) webhookForm.value.secret_id = json.data.secret_id;
 }
@@ -243,8 +243,8 @@ async function createWebhook() {
             allow_private: webhookForm.value.allow_private,
         }),
     });
-    if (json.code === 0) toast.success(t('Webhook 已创建'));
-    else toast.error(json.message || t('创建失败'));
+    if (json.code === 0) toast.success(t('webhook_created'));
+    else toast.error(json.message || t('creation_failed'));
     if (json.code === 0) {
         webhookForm.value.url = '';
         await load();
@@ -253,8 +253,8 @@ async function createWebhook() {
 
 async function deleteWebhook(id: string) {
     const json = await apiFetch(`/api/v1/webhooks/${id}`, { method: 'DELETE' });
-    if (json.code === 0) toast.success(t('Webhook 已删除'));
-    else toast.error(json.message || t('删除失败'));
+    if (json.code === 0) toast.success(t('webhook_deleted'));
+    else toast.error(json.message || t('delete_failed'));
     if (json.code === 0) await load();
 }
 
@@ -268,17 +268,17 @@ async function triggerInspection() {
             body: JSON.stringify({ batch_size: 25, sleep_ms: 200 }),
         });
         if (created.code !== 0 || !created.data) {
-            inspectionMsg.value = created.message || t('巡检提交失败');
+            inspectionMsg.value = created.message || t('failed_to_submit_inspection');
             return;
         }
         const checkId = created.data.check_id;
-        inspectionMsg.value = t('巡检已投递，正在后台执行…');
+        inspectionMsg.value = t('inspection_queued_and_running_in_the_background');
         for (let i = 0; i < 120; i++) {
             await new Promise((resolve) => setTimeout(resolve, 1000));
             const one = await apiFetch<IntegrityCheckSummary>(`/api/v1/integrity-checks/${checkId}`);
             if (one.code !== 0 || !one.data) break;
             const status = one.data.status;
-            inspectionMsg.value = t('巡检 {status} · 已检查 {count} 条', { status: statusLabel(status), count: one.data.checked_runs });
+            inspectionMsg.value = t('inspection_status_count_checked', { status: statusLabel(status), count: one.data.checked_runs });
             if (['completed', 'tampered', 'failed', 'aborted'].includes(status)) break;
         }
         await load();
@@ -289,27 +289,27 @@ async function triggerInspection() {
 
 function statusLabel(status: string): string {
     const map: Record<string, string> = {
-        queued: t('排队中'),
-        running: t('执行中'),
-        completed: t('已完成'),
-        tampered: t('发现篡改'),
-        failed: t('失败'),
-        aborted: t('已超时中止'),
+        queued: t('queued'),
+        running: t('running'),
+        completed: t('completed'),
+        tampered: t('tampering_detected'),
+        failed: t('failed'),
+        aborted: t('aborted_after_timeout'),
     };
     return map[status] || status;
 }
 </script>
 
 <template>
-    <AppShell v-bind="props" :title="t('设置')" @ready="load" @context-changed="load">
+    <AppShell v-bind="props" :title="t('settings')" @ready="load" @context-changed="load">
         <nav class="mb-4 flex flex-wrap gap-1.5">
             <button
                 v-for="tabItem in [
-                    { key: 'model', label: t('模型与凭据') },
-                    { key: 'governance', label: t('成员与治理') },
-                    { key: 'integrations', label: t('通知与外部工具') },
-                    { key: 'integrity', label: t('完整性巡检') },
-                    { key: 'language', label: t('语言') },
+                    { key: 'model', label: t('model_and_credentials') },
+                    { key: 'governance', label: t('members_and_governance') },
+                    { key: 'integrations', label: t('notifications_and_external_tools') },
+                    { key: 'integrity', label: t('integrity_checks') },
+                    { key: 'language', label: t('language') },
                 ]"
                 :key="tabItem.key"
                 type="button"
@@ -323,43 +323,43 @@ function statusLabel(status: string): string {
 
         <template v-if="tab === 'model'">
             <section class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
-                <h2 class="text-sm font-semibold">{{ t('模型凭据') }}</h2>
+                <h2 class="text-sm font-semibold">{{ t('model_credentials') }}</h2>
                 <form class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-4" @submit.prevent="createSecret">
-                    <input v-model="secretName" :placeholder="t('凭据名称')" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                    <input v-model="secretName" :placeholder="t('secret_name')" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
                     <select v-model="secretProvider" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
-                        <option value="openai">{{ t('OpenAI 兼容') }}</option>
+                        <option value="openai">{{ t('openai_compatible') }}</option>
                         <option value="anthropic">Anthropic</option>
                     </select>
                     <input v-model="secretValue" type="password" placeholder="API Key" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
-                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('加密保存') }}</button>
+                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('save_encrypted') }}</button>
                 </form>
                 <ul class="mt-3 space-y-1.5 text-xs">
                     <li v-for="sec in modelSecrets" :key="sec.secret_id" class="flex justify-between rounded bg-zinc-50 px-3 py-2">
                         <span>{{ sec.name }} ({{ sec.provider_type }})</span>
                         <span class="font-mono text-zinc-500">{{ sec.masked_preview }}</span>
                     </li>
-                    <li v-if="modelSecrets.length === 0" class="text-zinc-500">{{ t('暂无模型 API Key，先上方加密保存。') }}</li>
+                    <li v-if="modelSecrets.length === 0" class="text-zinc-500">{{ t('no_model_api_key_yet_save_one_encrypted_above_first') }}</li>
                 </ul>
             </section>
             <section class="mt-4 rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
-                <h2 class="text-sm font-semibold">{{ t('模型提供商') }}</h2>
+                <h2 class="text-sm font-semibold">{{ t('model_providers') }}</h2>
                 <form class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2" @submit.prevent="createProvider">
-                    <input v-model="providerName" :placeholder="t('提供商名称')" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                    <input v-model="providerName" :placeholder="t('provider_name')" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
                     <select v-model="providerType" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
-                        <option value="openai">{{ t('OpenAI 兼容') }}</option>
+                        <option value="openai">{{ t('openai_compatible') }}</option>
                         <option value="anthropic">Anthropic</option>
-                        <option value="mock">{{ t('测试模型') }}</option>
+                        <option value="mock">{{ t('test_model') }}</option>
                     </select>
-                    <input v-model="providerBaseURL" :placeholder="t('Base URL（可选）')" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
-                    <input v-model="providerModel" :placeholder="t('默认模型')" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                    <input v-model="providerBaseURL" :placeholder="t('base_url_optional')" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                    <input v-model="providerModel" :placeholder="t('default_model')" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
                     <select v-if="providerType !== 'mock'" v-model="providerSecretID" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
                         <option v-for="sec in modelSecrets" :key="sec.secret_id" :value="sec.secret_id">{{ sec.name }}</option>
                     </select>
                     <label class="flex items-center gap-1.5 text-xs">
                         <input v-model="providerIsDefault" type="checkbox" />
-                        {{ t('设为默认') }}
+                        {{ t('set_as_default') }}
                     </label>
-                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white sm:col-span-2">{{ t('保存提供商') }}</button>
+                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white sm:col-span-2">{{ t('save_provider') }}</button>
                 </form>
                 <p v-if="errorMsg" class="mt-2 text-xs text-red-600">{{ errorMsg }}</p>
                 <ul class="mt-3 space-y-1.5 text-xs">
@@ -372,10 +372,10 @@ function statusLabel(status: string): string {
                                 :disabled="providerTestingID === p.id"
                                 @click="testProvider(p)"
                             >
-                                {{ providerTestingID === p.id ? t('测试中…') : t('测试连接') }}
+                                {{ providerTestingID === p.id ? t('testing') : t('test_connection') }}
                             </button>
                         </div>
-                        <p v-if="providerTestResult[p.id]" class="mt-1 text-[11px]" :class="providerTestResult[p.id].startsWith(t('连接正常')) ? 'text-emerald-700' : 'text-red-600'">
+                        <p v-if="providerTestResult[p.id]" class="mt-1 text-[11px]" :class="providerTestResult[p.id].startsWith(t('connection_ok')) ? 'text-emerald-700' : 'text-red-600'">
                             {{ providerTestResult[p.id] }}
                         </p>
                     </li>
@@ -384,25 +384,25 @@ function statusLabel(status: string): string {
         </template>
 
         <section v-else-if="tab === 'governance'" class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
-            <h2 class="text-sm font-semibold">{{ t('成员与治理') }}</h2>
+            <h2 class="text-sm font-semibold">{{ t('members_and_governance') }}</h2>
             <p v-if="quota" class="mt-2 font-mono text-[11px] text-zinc-600">
-                {{ t('单任务上限') }} {{ quota.max_mission_cost_micro_usd }} {{ t('· 每日') }} {{ quota.daily_model_calls }} {{ t('· 并发') }}
+                {{ t('per_mission_limit') }} {{ quota.max_mission_cost_micro_usd }} {{ t('daily') }} {{ quota.daily_model_calls }} {{ t('concurrent') }}
                 {{ quota.max_concurrent_missions }}
             </p>
             <div class="mt-3 flex flex-wrap gap-1.5 text-xs">
                 <input
                     v-model="memberInviteForm.email"
                     type="email"
-                    :placeholder="t('成员邮箱（已注册）')"
+                    :placeholder="t('member_email_registered')"
                     class="min-w-48 flex-1 rounded border border-zinc-300 px-2.5 py-1"
                 />
                 <select v-model="memberInviteForm.role" class="rounded border border-zinc-300 px-2 py-1">
-                    <option value="viewer">{{ t('只读') }}</option>
-                    <option value="member">{{ t('成员') }}</option>
-                    <option value="admin">{{ t('管理员') }}</option>
-                    <option value="owner">{{ t('所有者') }}</option>
+                    <option value="viewer">{{ t('read_only') }}</option>
+                    <option value="member">{{ t('members') }}</option>
+                    <option value="admin">{{ t('admin') }}</option>
+                    <option value="owner">{{ t('owner') }}</option>
                 </select>
-                <button type="button" class="rounded bg-zinc-900 px-2.5 py-1 text-white" @click="inviteMember">{{ t('邀请成员') }}</button>
+                <button type="button" class="rounded bg-zinc-900 px-2.5 py-1 text-white" @click="inviteMember">{{ t('invite_member') }}</button>
             </div>
             <ul class="mt-3 space-y-1 text-xs">
                 <li v-for="mem in members" :key="mem.id" class="flex items-center justify-between gap-2 rounded bg-zinc-50 px-3 py-1.5">
@@ -413,12 +413,12 @@ function statusLabel(status: string): string {
                             class="rounded border border-zinc-300 px-1.5 py-0.5 text-[11px]"
                             @change="changeMemberRole(mem.id, ($event.target as HTMLSelectElement).value)"
                         >
-                            <option value="viewer">{{ t('只读') }}</option>
-                            <option value="member">{{ t('成员') }}</option>
-                            <option value="admin">{{ t('管理员') }}</option>
-                            <option value="owner">{{ t('所有者') }}</option>
+                            <option value="viewer">{{ t('read_only') }}</option>
+                            <option value="member">{{ t('members') }}</option>
+                            <option value="admin">{{ t('admin') }}</option>
+                            <option value="owner">{{ t('owner') }}</option>
                         </select>
-                        <button type="button" class="text-[11px] text-red-600 underline" @click="removeMember(mem.id)">{{ t('移除') }}</button>
+                        <button type="button" class="text-[11px] text-red-600 underline" @click="removeMember(mem.id)">{{ t('remove') }}</button>
                     </span>
                 </li>
             </ul>
@@ -431,10 +431,10 @@ function statusLabel(status: string): string {
             <section class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
                 <h2 class="text-sm font-semibold">Webhook</h2>
                 <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-                    <input v-model="webhookSecretName" :placeholder="t('签名密钥名称')" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" />
-                    <input v-model="webhookSecretValue" type="password" :placeholder="t('密钥明文')" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" />
+                    <input v-model="webhookSecretName" :placeholder="t('signing_secret_name')" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" />
+                    <input v-model="webhookSecretValue" type="password" :placeholder="t('secret_value')" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" />
                     <button type="button" class="rounded bg-zinc-900 px-2.5 py-1 text-xs text-white" @click="createWebhookSecret">
-                        {{ t('保存密钥') }}
+                        {{ t('save_secret') }}
                     </button>
                 </div>
                 <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -445,23 +445,23 @@ function statusLabel(status: string): string {
                     <input v-model="webhookForm.events" class="rounded border border-zinc-300 px-2.5 py-1 text-xs sm:col-span-2" />
                     <label class="flex items-center gap-1.5 text-xs">
                         <input v-model="webhookForm.allow_private" type="checkbox" />
-                        {{ t('允许私网 URL') }}
+                        {{ t('allow_private_urls') }}
                     </label>
-                    <button type="button" class="rounded bg-zinc-900 px-2.5 py-1 text-xs text-white" @click="createWebhook">{{ t('创建') }}</button>
+                    <button type="button" class="rounded bg-zinc-900 px-2.5 py-1 text-xs text-white" @click="createWebhook">{{ t('create') }}</button>
                 </div>
                 <ul class="mt-3 space-y-1 text-xs">
                     <li v-for="wh in webhooks" :key="wh.id" class="flex justify-between gap-2 rounded bg-zinc-50 px-3 py-1.5">
                         <span class="truncate font-mono text-[11px]">{{ wh.url }}</span>
-                        <button type="button" class="text-red-600 underline" @click="deleteWebhook(wh.id)">{{ t('删除') }}</button>
+                        <button type="button" class="text-red-600 underline" @click="deleteWebhook(wh.id)">{{ t('delete') }}</button>
                     </li>
                 </ul>
             </section>
             <section class="mt-4 rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
-                <h2 class="text-sm font-semibold">{{ t('外部工具（MCP）') }}</h2>
+                <h2 class="text-sm font-semibold">{{ t('external_tools_mcp') }}</h2>
                 <p class="mt-1 text-xs leading-relaxed text-zinc-600">
-                    {{ t('可通过标准接口接入外部工具，工具名形如') }}
-                    <code class="font-mono">mcp.SERVER.TOOL</code>{{ t('，需写入智能体版本的') }}
-                    <code class="font-mono">allowed_tools</code>{{ t('（在编排页发布新版本）。') }}
+                    {{ t('settings_mcp_help') }}
+                    <code class="font-mono">mcp.SERVER.TOOL</code>{{ t('must_be_written_into_agent_version_allowed_tools') }}
+                    <code class="font-mono">allowed_tools</code>{{ t('publish_a_new_version_on_the_orchestration_page') }}
                 </p>
             </section>
         </template>
@@ -469,8 +469,8 @@ function statusLabel(status: string): string {
         <section v-else-if="tab === 'integrity'" class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
             <div class="flex items-center justify-between gap-2">
                 <div>
-                    <h2 class="text-sm font-semibold">{{ t('完整性巡检') }}</h2>
-                    <p class="mt-0.5 text-xs text-zinc-500">{{ t('后台会分批重新校验成果的完整性；达到时长上限会自动停止，并保留已检查的结果。') }}</p>
+                    <h2 class="text-sm font-semibold">{{ t('integrity_checks') }}</h2>
+                    <p class="mt-0.5 text-xs text-zinc-500">{{ t('integrity_background_hint') }}</p>
                     <p v-if="inspectionMsg" class="mt-1 text-xs text-emerald-700">{{ inspectionMsg }}</p>
                 </div>
                 <button
@@ -479,14 +479,14 @@ function statusLabel(status: string): string {
                     class="rounded bg-emerald-700 px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50"
                     @click="triggerInspection"
                 >
-                    {{ inspecting ? t('巡检中…') : t('立即巡检') }}
+                    {{ inspecting ? t('checking') : t('run_inspection') }}
                 </button>
             </div>
             <ul class="mt-3 space-y-2 text-xs">
                 <li v-for="chk in integrityRuns" :key="chk.id" class="rounded bg-zinc-50 px-3 py-2">
                     <div class="flex justify-between font-mono">
                         <span :class="chk.tampered_runs > 0 ? 'text-amber-700' : 'text-emerald-700'">
-                            {{ statusLabel(chk.status) }} {{ t('· 检查') }} {{ chk.checked_runs }} {{ t('/ 通过') }} {{ chk.verified_runs }} {{ t('/ 篡改') }} {{ chk.tampered_runs }}
+                            {{ statusLabel(chk.status) }} {{ t('check') }} {{ chk.checked_runs }} {{ t('passed') }} {{ chk.verified_runs }} {{ t('tampered') }} {{ chk.tampered_runs }}
                         </span>
                         <span class="text-zinc-400">{{ chk.id }}</span>
                     </div>
@@ -500,7 +500,7 @@ function statusLabel(status: string): string {
         </section>
 
         <section v-else-if="tab === 'language'" class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
-            <h2 class="text-sm font-semibold">{{ t('界面语言') }}</h2>
+            <h2 class="text-sm font-semibold">{{ t('interface_language') }}</h2>
             <div class="mt-3 flex flex-wrap gap-2">
                 <button
                     v-for="opt in [
@@ -516,7 +516,7 @@ function statusLabel(status: string): string {
                 >
                     {{ opt.label }}
                 </button>
-                <span v-if="switchingLocale" class="self-center text-xs text-zinc-400">{{ t('正在切换…') }}</span>
+                <span v-if="switchingLocale" class="self-center text-xs text-zinc-400">{{ t('switching') }}</span>
             </div>
         </section>
     </AppShell>

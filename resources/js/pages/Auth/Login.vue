@@ -18,7 +18,7 @@ async function submit() {
         });
         const json = (await res.json()) as { code: number; message: string };
         if (json.code !== 0) {
-            errorMsg.value = json.message || t('登录失败');
+            errorMsg.value = json.message || t('login_failed');
             return;
         }
         window.location.href = '/';
@@ -31,12 +31,12 @@ async function submit() {
 <template>
     <main class="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
         <section class="rounded-xl border border-zinc-200 bg-white p-8 shadow-xs">
-            <h1 class="text-xl font-semibold text-zinc-900">{{ t('登录 Mosaic') }}</h1>
-            <p class="mt-1 text-xs text-zinc-500">{{ t('登录后将自动进入你的默认工作区') }}</p>
+            <h1 class="text-xl font-semibold text-zinc-900">{{ t('log_in_to_mosaic') }}</h1>
+            <p class="mt-1 text-xs text-zinc-500">{{ t('you_will_enter_your_default_workspace_after_login') }}</p>
 
             <form class="mt-6 space-y-4" @submit.prevent="submit">
                 <div>
-                    <label class="block text-xs font-medium text-zinc-700">{{ t('邮箱') }}</label>
+                    <label class="block text-xs font-medium text-zinc-700">{{ t('email') }}</label>
                     <input
                         v-model="email"
                         type="email"
@@ -45,7 +45,7 @@ async function submit() {
                     />
                 </div>
                 <div>
-                    <label class="block text-xs font-medium text-zinc-700">{{ t('密码') }}</label>
+                    <label class="block text-xs font-medium text-zinc-700">{{ t('password') }}</label>
                     <input
                         v-model="password"
                         type="password"
@@ -59,13 +59,13 @@ async function submit() {
                     :disabled="loading"
                     class="w-full rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
                 >
-                    {{ loading ? t('登录中...') : t('登录') }}
+                    {{ loading ? t('logging_in') : t('log_in') }}
                 </button>
             </form>
 
             <p class="mt-4 text-center text-xs text-zinc-500">
-                {{ t('还没有账号？') }}
-                <a href="/register" class="font-medium text-zinc-900 underline">{{ t('立即注册') }}</a>
+                {{ t('don_t_have_an_account') }}
+                <a href="/register" class="font-medium text-zinc-900 underline">{{ t('register_now') }}</a>
             </p>
         </section>
     </main>

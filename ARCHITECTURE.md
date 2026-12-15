@@ -448,6 +448,7 @@ Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。�
 - `POST /api/v1/auth/register` 请求体增加可选 `locale`（默认 `zh-CN`，同一校验规则）；`Register` 先确定并写入 `users.locale`，再按该 locale 置备默认实体。`GET /api/v1/auth/me` 与注册/登录返回的 `user` 包含 `locale`。
 - Inertia：`bootstrap/app.go` 的 `share` 为所有页面（含 Auth/Error 游客页）注入共享 prop `locale`（游客默认 `zh-CN`）；`LocaleViewDataMiddleware` 在 Inertia 状态建立后通过 `inertia.ViewData` 写入根模板 `locale` / `title`，`resources/views/app.html` 用其渲染 `<html lang>` 与 `<title>`。
 - 切换语言调用偏好接口后整页刷新；已置备的默认/preset 实体名称不重命名，新置备实体按当前 `TenantContext.UserLocale` 生成。
+- 前端字典（`resources/js/lib/i18n/`）：以 `en-US.ts` 为基准/默认字典与 key 源（语义化英文 key）；`zh-CN.ts` 扩展外围语言，缺失 key 回退英文；`t(key, params)` 与日期/数字 formatter 读取响应式 `locale`。
 
 资料管理补齐（2026-12-15）：`PATCH /api/v1/documents/{document}`（改 `title`/`content`）与 `DELETE /api/v1/documents/{document}`。资料是可变的当前知识；已冻结的 Run 清单持有自身副本，删除或修改资料不影响历史执行。
 

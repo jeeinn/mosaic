@@ -68,7 +68,7 @@ async function load() {
 async function publish() {
     msg.value = '';
     if (editMembers.value.some((m) => !m.agent_id || !m.responsibility.trim())) {
-        msg.value = t('请完善成员配置');
+        msg.value = t('complete_the_member_configuration');
         return;
     }
     const json = await apiFetch(`/api/v1/teams/${props.team_id}`, {
@@ -79,20 +79,20 @@ async function publish() {
         router.visit('/orchestration/teams');
         return;
     }
-    msg.value = json.message || t('发布失败');
+    msg.value = json.message || t('publish_failed');
 }
 </script>
 
 <template>
-    <AppShell v-bind="props" :title="t('编排 · 发版 Team')" @ready="load" @context-changed="load">
+    <AppShell v-bind="props" :title="t('orchestration_publish_team')" @ready="load" @context-changed="load">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <p class="text-xs text-zinc-500">{{ team?.name || props.team_id }} {{ t('· Append-Only 发布新版本') }}</p>
-            <a href="/orchestration/teams" class="text-xs text-zinc-500 underline">{{ t('返回列表') }}</a>
+            <p class="text-xs text-zinc-500">{{ team?.name || props.team_id }} {{ t('append_only_publish_a_new_version') }}</p>
+            <a href="/orchestration/teams" class="text-xs text-zinc-500 underline">{{ t('back_to_list') }}</a>
         </div>
         <p v-if="msg" class="mb-3 text-xs text-red-600">{{ msg }}</p>
 
         <section class="mb-4 rounded-xl border border-zinc-200 bg-white p-5">
-            <h2 class="text-sm font-medium">{{ t('历史版本') }}</h2>
+            <h2 class="text-sm font-medium">{{ t('version_history') }}</h2>
             <div class="mt-2 space-y-2 font-mono text-[11px] text-zinc-600">
                 <p v-for="ver in versions" :key="ver.id">
                     v{{ ver.version_number }}
@@ -108,11 +108,11 @@ async function publish() {
                         <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>
                     </select>
                     <input v-model="m.responsibility" class="w-36 rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
-                    <button type="button" class="text-xs text-zinc-500 underline" @click="removeMember(idx)">{{ t('移除') }}</button>
+                    <button type="button" class="text-xs text-zinc-500 underline" @click="removeMember(idx)">{{ t('remove') }}</button>
                 </div>
                 <div class="flex gap-2">
-                    <button type="button" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" @click="addMember">{{ t('加成员') }}</button>
-                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('发布新版本') }}</button>
+                    <button type="button" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" @click="addMember">{{ t('add_member') }}</button>
+                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('publish_new_version') }}</button>
                 </div>
             </form>
         </section>

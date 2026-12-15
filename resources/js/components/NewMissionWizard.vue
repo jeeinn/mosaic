@@ -102,9 +102,9 @@ async function submit() {
     errorMsg.value = '';
     if (!canSubmit.value) {
         if (needsRepos.value && projectRepoCount.value < 1) {
-            errorMsg.value = t('该项目尚未登记仓库，请先到编排 · 仓库登记');
+            errorMsg.value = t('projects_no_repos_go_hint');
         } else {
-            errorMsg.value = t('请填写目标并选择项目、工作流');
+            errorMsg.value = t('enter_a_goal_and_select_a_project_and_workflow');
         }
         return;
     }
@@ -129,7 +129,7 @@ async function submit() {
                 }),
             },
         );
-        if (json.code !== 0 || !json.data) throw new Error(json.message || t('提交失败'));
+        if (json.code !== 0 || !json.data) throw new Error(json.message || t('submit_failed'));
         const missionID = json.data.mission?.id || '';
         const started = executeNow.value;
         emit('submitted', missionID);
@@ -139,7 +139,7 @@ async function submit() {
         if (started && missionID) router.visit(`/missions/${missionID}`);
         else router.visit('/missions');
     } catch (e) {
-        errorMsg.value = e instanceof Error ? e.message : t('提交失败');
+        errorMsg.value = e instanceof Error ? e.message : t('submit_failed');
     } finally {
         submitting.value = false;
     }
@@ -177,25 +177,25 @@ onMounted(() => {
         >
             <div class="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
                 <div>
-                    <h2 class="text-sm font-semibold">{{ t('新建任务') }}</h2>
-                    <p class="text-[11px] text-zinc-500">{{ t('填写目标并选择项目、工作流后创建') }}</p>
+                    <h2 class="text-sm font-semibold">{{ t('new_mission_2') }}</h2>
+                    <p class="text-[11px] text-zinc-500">{{ t('fill_in_the_goal_and_select_a_project_and_workflow_to_create') }}</p>
                 </div>
-                <button type="button" class="text-xs text-zinc-500 underline" @click="emit('close')">{{ t('关闭') }}</button>
+                <button type="button" class="text-xs text-zinc-500 underline" @click="emit('close')">{{ t('close') }}</button>
             </div>
 
             <div class="flex-1 space-y-3 overflow-y-auto px-4 py-4">
                 <div>
-                    <label class="mb-1 block text-xs font-medium text-zinc-700">{{ t('任务目标') }}</label>
+                    <label class="mb-1 block text-xs font-medium text-zinc-700">{{ t('mission_goal') }}</label>
                     <textarea
                         v-model="goal"
                         rows="3"
                         class="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
-                        :placeholder="t('描述你要完成的需求或问题…')"
+                        :placeholder="t('describe_the_requirement_or_question')"
                     />
                 </div>
 
                 <div>
-                    <label class="mb-1 block text-xs font-medium text-zinc-700">{{ t('项目') }}</label>
+                    <label class="mb-1 block text-xs font-medium text-zinc-700">{{ t('projects') }}</label>
                     <select
                         v-if="projects.length"
                         v-model="selectedProjectID"
@@ -204,16 +204,16 @@ onMounted(() => {
                         <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}（{{ p.kind }}）</option>
                     </select>
                     <p v-else class="text-xs text-amber-700">
-                        {{ t('暂无项目。') }}
-                        <a href="/workspace" class="underline">{{ t('去工作区创建项目') }}</a>
+                        {{ t('no_projects') }}
+                        <a href="/workspace" class="underline">{{ t('create_a_project_in_workspace') }}</a>
                     </p>
                     <p v-if="selectedProjectID" class="mt-1 text-[11px] text-zinc-500">
-                        {{ t('已绑定仓库：') }}{{ projectRepoCount }} {{ t('个') }}
+                        {{ t('bound_repositories') }}{{ projectRepoCount }} {{ t('item_unit') }}
                     </p>
                 </div>
 
                 <div>
-                    <label class="mb-1 block text-xs font-medium text-zinc-700">{{ t('工作流') }}</label>
+                    <label class="mb-1 block text-xs font-medium text-zinc-700">{{ t('workflows') }}</label>
                     <select
                         v-if="workflows.length"
                         v-model="selectedWorkflowID"
@@ -222,51 +222,51 @@ onMounted(() => {
                         <option v-for="w in workflows" :key="w.id" :value="w.id">{{ w.name }}</option>
                     </select>
                     <p v-else class="text-xs text-amber-700">
-                        {{ t('暂无工作流。') }}
-                        <a href="/orchestration/workflows" class="underline">{{ t('去编排配置工作流') }}</a>
+                        {{ t('no_workflows') }}
+                        <a href="/orchestration/workflows" class="underline">{{ t('configure_workflows_in_orchestration') }}</a>
                     </p>
                     <p v-if="needsRepos && projectRepoCount < 1" class="mt-1 text-xs text-amber-700">
-                        {{ t('该研发流需要至少 1 个已登记仓库。') }}
+                        {{ t('projects_repos_required_hint') }}
                         <a
                             :href="`/orchestration/repos?project_id=${encodeURIComponent(selectedProjectID)}`"
                             class="underline"
-                        >{{ t('去编排 · 仓库登记') }}</a>
+                        >{{ t('go_to_orchestration_repos') }}</a>
                     </p>
                 </div>
 
                 <div>
                     <button type="button" class="text-xs text-zinc-600 underline" @click="showContext = !showContext">
-                        {{ showContext ? t('收起已有资料') : t('使用已有资料（可选）') }}
+                        {{ showContext ? t('hide_existing_context') : t('use_existing_context_optional') }}
                     </button>
-                    <p v-if="props.derivedFromMissionId" class="mt-1 text-[11px] text-zinc-500">{{ t('将记为延续自当前任务，可改选资料。') }}</p>
+                    <p v-if="props.derivedFromMissionId" class="mt-1 text-[11px] text-zinc-500">{{ t('recorded_as_continuing_from_this_mission_you_can_change_the_context') }}</p>
                     <div v-if="showContext" class="mt-2 space-y-1 text-xs text-zinc-700">
                         <label v-for="doc in docChoices" :key="doc.id" class="flex items-center gap-2">
                             <input type="checkbox" :checked="picked.includes('document:' + doc.id)" @change="togglePick('document:' + doc.id)" />
-                            <span class="shrink-0 rounded bg-zinc-100 px-1 text-[10px] text-zinc-500">{{ t('资料') }}</span>
+                            <span class="shrink-0 rounded bg-zinc-100 px-1 text-[10px] text-zinc-500">{{ t('documents') }}</span>
                             <span class="truncate">{{ doc.title }}</span>
                         </label>
                         <label v-for="art in artChoices" :key="art.id" class="flex items-center gap-2">
                             <input type="checkbox" :checked="picked.includes('artifact:' + art.id)" @change="togglePick('artifact:' + art.id)" />
-                            <span class="shrink-0 rounded bg-zinc-100 px-1 text-[10px] text-zinc-500">{{ t('交付物') }}</span>
+                            <span class="shrink-0 rounded bg-zinc-100 px-1 text-[10px] text-zinc-500">{{ t('artifact') }}</span>
                             <span class="truncate">{{ art.name }}</span>
                             <span v-if="art.mission_title" class="truncate text-[10px] text-zinc-400">· {{ art.mission_title }}</span>
                         </label>
-                        <p v-if="docChoices.length + artChoices.length === 0" class="text-zinc-400">{{ t('这个项目还没有资料或交付物。') }}</p>
+                        <p v-if="docChoices.length + artChoices.length === 0" class="text-zinc-400">{{ t('this_project_has_no_documents_or_artifacts_yet') }}</p>
                     </div>
                 </div>
 
                 <label class="flex items-center gap-2 text-xs text-zinc-700">
                     <input v-model="executeNow" type="checkbox" class="rounded border-zinc-300" />
-                    {{ t('创建后立即执行') }}
+                    {{ t('execute_immediately_after_creation') }}
                 </label>
-                <p class="text-[11px] text-zinc-400">{{ t('默认不勾选：仅建单，可在任务列表点「执行」。') }}</p>
+                <p class="text-[11px] text-zinc-400">{{ t('unchecked_by_default_creates_the_mission_only_click_run_in_the_mission_list_later') }}</p>
 
                 <p v-if="errorMsg" class="text-xs text-red-600">{{ errorMsg }}</p>
             </div>
 
             <div class="flex items-center justify-end gap-2 border-t border-zinc-200 px-4 py-3">
                 <button type="button" class="rounded border border-zinc-300 px-3 py-1.5 text-xs" @click="emit('close')">
-                    {{ t('取消') }}
+                    {{ t('cancel') }}
                 </button>
                 <button
                     type="button"
@@ -274,7 +274,7 @@ onMounted(() => {
                     :disabled="submitting || !canSubmit"
                     @click="submit"
                 >
-                    {{ submitting ? t('创建中…') : t('创建') }}
+                    {{ submitting ? t('creating_2') : t('create') }}
                 </button>
             </div>
         </div>

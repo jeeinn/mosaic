@@ -208,7 +208,7 @@
 
 ### 4.1 实现要点
 
-1. 新增 `resources/js/lib/i18n/`：`zh-CN.ts`、`en-US.ts`、`index.ts`。轻量字典 + `t(key, params?)` + 响应式 `locale` 状态；`zh-CN.ts` 为 key 源，`en-US.ts` 通过 `Record<MessageKey, string>` 类型约束保证完整性；缺失 key 回退 `zh-CN` 或 key；不引入 `vue-i18n`。初始化读取 Inertia 共享 prop `locale`，游客默认 `zh-CN`；切换时调用偏好接口并整页刷新（或 Inertia reload），刷新后更新 `document.documentElement.lang`。
+1. 新增 `resources/js/lib/i18n/`：`zh-CN.ts`、`en-US.ts`、`index.ts`。轻量字典 + `t(key, params?)` + 响应式 `locale` 状态；**`en-US.ts` 为基准/默认字典与 key 源（语义化英文 key）**，`zh-CN.ts` 以 `Partial<Record<MessageKey, string>>` 扩展外围语言，缺失 key 回退 `en-US` 或 key；不引入 `vue-i18n`。初始化读取根模板 `<html lang>`，游客默认 `zh-CN`；切换时调用偏好接口并整页刷新（或 Inertia reload），刷新后更新 `document.documentElement.lang`。
 2. 全量文案替换范围（实测 `resources/js` 含中文的 **25 个文件、约 626 行 / 447 条去重中文文案**，不是早期估计的约 80 处）：
    - 页面：`pages/**` 全部含文案页面（Home、Missions、Artifacts、Workspace、Projects、Orchestration、Settings、Auth、Error）；
    - 组件与布局：`components/MissionRunDetail.vue`、`NewMissionWizard.vue`、`ConfirmDialog.vue`、`ResourceCreateModal.vue`、`components/ui/AppModal.vue`、`layouts/AppShell.vue`；

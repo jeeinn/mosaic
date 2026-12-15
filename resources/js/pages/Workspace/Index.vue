@@ -77,7 +77,7 @@ function openCreateProject() {
 async function createWorkspace() {
     workspaceError.value = '';
     if (!workspaceForm.value.name.trim()) {
-        workspaceError.value = t('请填写工作区名称');
+        workspaceError.value = t('enter_a_workspace_name');
         return;
     }
     const json = await apiFetch('/api/v1/workspaces', {
@@ -87,17 +87,17 @@ async function createWorkspace() {
     if (json.code === 0) {
         showCreateWorkspace.value = false;
         workspaceForm.value.name = '';
-        toast.success(t('工作区已创建'));
+        toast.success(t('workspace_created'));
         await load();
         return;
     }
-    workspaceError.value = json.message || t('创建失败');
+    workspaceError.value = json.message || t('creation_failed');
 }
 
 async function createProject() {
     projectError.value = '';
     if (!projectForm.value.workspace_id || !projectForm.value.name.trim()) {
-        projectError.value = t('请选择工作区并填写项目名称');
+        projectError.value = t('select_a_workspace_and_enter_a_project_name');
         return;
     }
     const json = await apiFetch('/api/v1/projects', {
@@ -111,11 +111,11 @@ async function createProject() {
     });
     if (json.code === 0) {
         showCreateProject.value = false;
-        toast.success(t('项目已创建'));
+        toast.success(t('project_created'));
         await load();
         return;
     }
-    projectError.value = json.message || t('创建失败');
+    projectError.value = json.message || t('creation_failed');
 }
 
 function openRenameWorkspace(ws: WorkspaceSummary) {
@@ -128,7 +128,7 @@ async function renameWorkspace() {
     if (!renameWs.value) return;
     const name = renameWsName.value.trim();
     if (!name) {
-        renameError.value = t('请填写工作区名称');
+        renameError.value = t('enter_a_workspace_name');
         return;
     }
     const json = await apiFetch(`/api/v1/workspaces/${renameWs.value.id}`, {
@@ -136,11 +136,11 @@ async function renameWorkspace() {
         body: JSON.stringify({ name }),
     });
     if (json.code !== 0) {
-        renameError.value = json.message || t('重命名失败');
+        renameError.value = json.message || t('rename_failed');
         return;
     }
     renameWs.value = null;
-    toast.success(t('工作区已更新'));
+    toast.success(t('workspace_updated'));
     await load();
 }
 
@@ -148,10 +148,10 @@ async function toggleArchiveProject(p: ProjectSummary) {
     const archived = (p.status || 'active') === 'archived';
     const json = await apiFetch(`/api/v1/projects/${p.id}/${archived ? 'unarchive' : 'archive'}`, { method: 'POST' });
     if (json.code === 0) {
-        toast.success(archived ? t('项目已恢复') : t('项目已归档'));
+        toast.success(archived ? t('project_restored') : t('project_archived'));
         await load();
     } else {
-        toast.error(json.message || t('操作失败'));
+        toast.error(json.message || t('operation_failed'));
     }
 }
 
@@ -161,11 +161,11 @@ async function deleteProject() {
     try {
         const json = await apiFetch(`/api/v1/projects/${deleteTarget.value.id}`, { method: 'DELETE' });
         if (json.code === 0) {
-            toast.success(t('项目已删除'));
+            toast.success(t('project_deleted'));
             deleteTarget.value = null;
             await load();
         } else {
-            toast.error(json.message || t('删除失败'));
+            toast.error(json.message || t('delete_failed'));
         }
     } finally {
         deleteBusy.value = false;
@@ -204,17 +204,17 @@ async function saveDocument() {
 </script>
 
 <template>
-    <AppShell v-bind="props" :title="t('工作区')" @ready="load" @context-changed="load">
+    <AppShell v-bind="props" :title="t('workspace')" @ready="load" @context-changed="load">
         <p class="mb-3 text-xs text-zinc-500">
-            {{ t('智能体 / 团队 / 工作流 / 仓库请到') }}
-            <a href="/orchestration/agents" class="underline">{{ t('编排') }}</a>
-            {{ t('配置。') }}
+            {{ t('manage_agents_teams_workflows_repos_in') }}
+            <a href="/orchestration/agents" class="underline">{{ t('orchestration') }}</a>
+            {{ t('to_configure') }}
         </p>
         <nav class="mb-4 flex flex-wrap gap-1.5">
             <button
                 v-for="p in [
-                    { key: 'resources', label: t('工作区与项目') },
-                    { key: 'documents', label: t('项目资料') },
+                    { key: 'resources', label: t('workspaces_and_projects') },
+                    { key: 'documents', label: t('project_documents') },
                 ]"
                 :key="p.key"
                 type="button"
@@ -229,8 +229,8 @@ async function saveDocument() {
         <div v-if="panel === 'resources'" class="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <section>
                 <div class="mb-3 flex items-center justify-between gap-2">
-                    <h2 class="text-sm font-medium text-zinc-800">{{ t('工作区') }}</h2>
-                    <button type="button" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white" @click="openCreateWorkspace">{{ t('添加') }}</button>
+                    <h2 class="text-sm font-medium text-zinc-800">{{ t('workspace') }}</h2>
+                    <button type="button" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white" @click="openCreateWorkspace">{{ t('add') }}</button>
                 </div>
                 <ul class="space-y-2">
                     <li
@@ -240,22 +240,22 @@ async function saveDocument() {
                     >
                         {{ ws.name }}
                         <button type="button" class="shrink-0 text-[11px] text-zinc-500 underline decoration-dotted hover:text-zinc-800" @click="openRenameWorkspace(ws)">
-                            {{ t('重命名') }}
+                            {{ t('rename') }}
                         </button>
                     </li>
                 </ul>
-                <p v-if="workspaces.length === 0" class="text-xs text-zinc-500">{{ t('暂无工作区。点击「添加」创建。') }}</p>
+                <p v-if="workspaces.length === 0" class="text-xs text-zinc-500">{{ t('no_workspaces_yet_click_add_to_create_one') }}</p>
             </section>
             <section>
                 <div class="mb-3 flex items-center justify-between gap-2">
-                    <h2 class="text-sm font-medium text-zinc-800">{{ t('项目') }}</h2>
+                    <h2 class="text-sm font-medium text-zinc-800">{{ t('projects') }}</h2>
                     <button
                         type="button"
                         class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
                         :disabled="!workspaces.length"
                         @click="openCreateProject"
                     >
-                        {{ t('添加') }}
+                        {{ t('add') }}
                     </button>
                 </div>
                 <ul class="space-y-2">
@@ -265,28 +265,28 @@ async function saveDocument() {
                                 {{ p.name }}
                             </Link>
                             <div class="flex shrink-0 items-center gap-2">
-                                <span v-if="(p.status || 'active') === 'archived'" class="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-500">{{ t('已归档') }}</span>
+                                <span v-if="(p.status || 'active') === 'archived'" class="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-500">{{ t('archived') }}</span>
                                 <span class="text-zinc-500">{{ kindText(p.kind) }}</span>
                             </div>
                         </div>
                         <div class="mt-1.5 flex gap-3 text-[11px] text-zinc-500">
                             <button type="button" class="underline decoration-dotted hover:text-zinc-800" @click="toggleArchiveProject(p)">
-                                {{ (p.status || 'active') === 'archived' ? t('取消归档') : t('归档') }}
+                                {{ (p.status || 'active') === 'archived' ? t('unarchive') : t('archive') }}
                             </button>
-                            <button type="button" class="underline decoration-dotted hover:text-red-700" @click="deleteTarget = p">{{ t('删除') }}</button>
+                            <button type="button" class="underline decoration-dotted hover:text-red-700" @click="deleteTarget = p">{{ t('delete') }}</button>
                         </div>
                     </li>
                 </ul>
-                <p v-if="projects.length === 0" class="text-xs text-zinc-500">{{ t('暂无项目。点击「添加」创建。') }}</p>
+                <p v-if="projects.length === 0" class="text-xs text-zinc-500">{{ t('no_projects_yet_click_add_to_create_one') }}</p>
                 <label v-else class="mt-2 flex items-center gap-2 text-[11px] text-zinc-500">
                     <input v-model="showArchived" type="checkbox" class="rounded border-zinc-300" />
-                    {{ t('显示已归档') }}
+                    {{ t('show_archived') }}
                 </label>
             </section>
         </div>
 
         <section v-else class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
-            <h2 class="text-sm font-medium">{{ t('项目资料') }}</h2>
+            <h2 class="text-sm font-medium">{{ t('project_documents') }}</h2>
             <select
                 v-model="documentProjectID"
                 class="mt-3 w-full rounded border border-zinc-300 px-3 py-2 text-sm"
@@ -303,69 +303,69 @@ async function saveDocument() {
                 </li>
             </ul>
             <form class="mt-3 space-y-2 border-t border-zinc-100 pt-3" @submit.prevent="saveDocument">
-                <input v-model="docTitle" required :placeholder="t('资料标题')" class="w-full rounded border border-zinc-300 px-3 py-2 text-sm" />
-                <textarea v-model="docContent" rows="3" :placeholder="t('正文')" class="w-full rounded border border-zinc-300 px-3 py-2 text-sm" />
+                <input v-model="docTitle" required :placeholder="t('document_title')" class="w-full rounded border border-zinc-300 px-3 py-2 text-sm" />
+                <textarea v-model="docContent" rows="3" :placeholder="t('content_2')" class="w-full rounded border border-zinc-300 px-3 py-2 text-sm" />
                 <button type="submit" :disabled="docSaving" class="rounded bg-zinc-900 px-4 py-1.5 text-xs text-white disabled:opacity-50">
-                    {{ docSaving ? t('保存中…') : t('保存资料') }}
+                    {{ docSaving ? t('saving') : t('save_document') }}
                 </button>
             </form>
         </section>
 
-        <ResourceCreateModal :open="showCreateWorkspace" :title="t('添加工作区')" @close="showCreateWorkspace = false">
+        <ResourceCreateModal :open="showCreateWorkspace" :title="t('add_workspace')" @close="showCreateWorkspace = false">
             <form class="space-y-2" @submit.prevent="createWorkspace">
                 <input
                     v-model="workspaceForm.name"
                     required
-                    :placeholder="t('工作区名称')"
+                    :placeholder="t('workspace_name')"
                     class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
                 />
                 <p v-if="workspaceError" class="text-xs text-red-600">{{ workspaceError }}</p>
-                <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('创建') }}</button>
+                <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('create') }}</button>
             </form>
         </ResourceCreateModal>
 
-        <ResourceCreateModal :open="showCreateProject" :title="t('添加项目')" :subtitle="t('归属工作区并选择类型')" @close="showCreateProject = false">
+        <ResourceCreateModal :open="showCreateProject" :title="t('add_project')" :subtitle="t('choose_workspace_and_type')" @close="showCreateProject = false">
             <form class="space-y-2" @submit.prevent="createProject">
                 <select v-model="projectForm.workspace_id" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
-                    <option value="" disabled>{{ t('选择工作区') }}</option>
+                    <option value="" disabled>{{ t('select_workspace') }}</option>
                     <option v-for="ws in workspaces" :key="ws.id" :value="ws.id">{{ ws.name }}</option>
                 </select>
                 <div class="flex gap-2">
                     <input
                         v-model="projectForm.name"
                         required
-                        :placeholder="t('项目名称')"
+                        :placeholder="t('project_name')"
                         class="flex-1 rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
                     />
                     <select v-model="projectForm.kind" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
-                        <option value="general">{{ t('通用') }}</option>
-                        <option value="research">{{ t('调研') }}</option>
-                        <option value="content">{{ t('内容') }}</option>
-                        <option value="development">{{ t('研发') }}</option>
+                        <option value="general">{{ t('general') }}</option>
+                        <option value="research">{{ t('research') }}</option>
+                        <option value="content">{{ t('content') }}</option>
+                        <option value="development">{{ t('development') }}</option>
                     </select>
                 </div>
                 <input
                     v-model="projectForm.description"
-                    :placeholder="t('描述（可选）')"
+                    :placeholder="t('description_optional')"
                     class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
                 />
                 <p v-if="projectError" class="text-xs text-red-600">{{ projectError }}</p>
-                <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('创建项目') }}</button>
+                <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('create_project') }}</button>
             </form>
         </ResourceCreateModal>
-        <ResourceCreateModal :open="!!renameWs" :title="t('重命名工作区')" @close="renameWs = null">
+        <ResourceCreateModal :open="!!renameWs" :title="t('rename_workspace')" @close="renameWs = null">
             <form class="space-y-2" @submit.prevent="renameWorkspace">
-                <input v-model="renameWsName" required :placeholder="t('工作区名称')" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                <input v-model="renameWsName" required :placeholder="t('workspace_name')" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
                 <p v-if="renameError" class="text-xs text-red-600">{{ renameError }}</p>
-                <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('保存') }}</button>
+                <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('save') }}</button>
             </form>
         </ResourceCreateModal>
 
         <ConfirmDialog
             :open="!!deleteTarget"
-            :title="t('删除项目「{name}」？', { name: deleteTarget?.name || '' })"
-            :message="t('仅当项目没有任何任务、资料、交付物与仓库时可删除。有历史请改用「归档」。')"
-            :confirm-label="t('删除')"
+            :title="t('delete_project_name', { name: deleteTarget?.name || '' })"
+            :message="t('projects_delete_hint')"
+            :confirm-label="t('delete')"
             danger
             :loading="deleteBusy"
             @confirm="deleteProject"
