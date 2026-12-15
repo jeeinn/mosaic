@@ -59,8 +59,8 @@ Mosaic 将全部配置按使用频率与作用域划分为 **四层（L0–L3）
 | 层级 | 作用域 | 包含配置 | 新用户默认状态（零门槛机制） |
 |---|---|---|---|
 | **L0 全局** | 实例 / 个人账户 | 用户账号、默认模型提供商 Key | 首次登录引导或一键配置 1 个 Model Provider Key 即可开干（本地调试支持 Mock Provider） |
-| **L1 组织** | Organization / Workspace | 成员与 RBAC、默认 Workspace、配额、审计设置 | **首登自动置备** `Default Organization` + `Default Workspace` |
-| **L2 项目与团队** | Project / Team / Agent / Workflow | 项目背景资料、多 Agent 团队、自定义 Workflow 模板 | **首登自动置备** `Default Project` + `Default Research Team` + `1 个内置默认 Agent` |
+| **L1 组织** | Organization / Workspace | 成员与 RBAC、默认 Workspace、配额、审计设置 | **首登自动置备** 默认组织（`{用户名}的组织`）+ 默认工作区（`默认工作区`）；名称/说明随注册 locale 生成（首期 zh-CN / en-US） |
+| **L2 项目与团队** | Project / Team / Agent / Workflow | 项目背景资料、多 Agent 团队、自定义 Workflow 模板 | **首登自动置备** 默认项目（`默认调研项目`）+ 默认调研团队 + `1 个内置默认智能体`；名称/说明随注册 locale 生成，语言切换不重命名已置备实体 |
 | **L3 任务** | Mission / MissionRun | 用户目标描述、附加输入、人工审批决策 | **用户唯一必填层**：Quick Ask 或「新建任务」向导提交目标 |
 
 ### 3.1 首登自动置备（Auto-Provision）产品要求
@@ -70,6 +70,7 @@ Mosaic 将全部配置按使用频率与作用域划分为 **四层（L0–L3）
    - 1 个默认 `Workspace`
    - 1 个默认 `Project`
    - 1 个默认 `Team` 与至少 1 个可用的内置通用 `Agent`（含默认 `AgentVersion`）
+   - 上述默认实体的名称/说明随注册 locale 生成（首期 zh-CN 默认 / en-US），语言切换不重命名已置备实体。
 2. 置备过程必须幂等（唯一约束 + 事务，见 `DOMAIN-MODEL.md §4.3`），并发请求绝不能产生重复的默认实体。
 3. 新用户从打开首页到产出首份调研报告，**前置配置步骤 = 0（模型 Key 已就绪前提下），操作步数 ≤ 3 步**：
    - 第 1 步：在首页 **Quick Ask** 输入目标，或打开「新建任务」向导；
@@ -271,6 +272,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 | **AC-18** | 任务详情可把已有任务显式改挂到任一项目（Quick Ask 等创建路径总会带项目，本项解决挂错/挂默认后的归位）；有上下文引用或 `derived_from`（任一方向）时入口隐藏且接口拒绝；有产物时产物随任务迁移 | V1.6 | P2 | ✅ 已完成 | V1.6 收官项；`PATCH /api/v1/missions/{mission}`；负面测试含引用/关系（父子双向）/跨租户拒绝 |
 | **AC-19** | 完成后可把该次交付物存成项目资料，或基于此任务继续并默认勾选这些交付物；空项目概览提示先写说明或从报告接着做 | V1.6 | P2 | ✅ 已完成 | 零新表；复制当时正文，不建 `document_versions`；不自动勾选其他历史 |
 | **AC-20** | 工作区可改名；项目可归档/取消归档（历史保留、拒新建任务）与删除（仅空项目与非默认项目，否则 409 提示归档）；归档项目默认隐藏并显示只读横幅 | V1.6 | P2 | ✅ 已完成 | `projects.status`（active/archived）；删除 D1 语义；负面测试含非空/默认/跨租户 |
+| **AC-21** | 支持简体中文（zh-CN，默认）/ 英文（en-US）双语：语言偏好归属用户账号（`users.locale`，注册时可指定、设置页可切换、重新登录/跨设备保持）；UI 文案、后端响应 `message`、系统置备的默认与 preset 实体名称/说明按语言生成；语言切换不重命名已置备实体；用户自建内容、`instructions`、`stages_json` 与既有哈希不变 | V1.7 | P1 | 🔲 未开始 | 见 `ROADMAP.md §3.10`；执行方案 `docs/decisions/2026-12-15-i18n-zh-en-execution-plan.md`；负面测试含非法 locale、未登录/越权偏好修改；跨语言重复 preset 不新建（复用原实体）；SQLite + PG 双库绿 |
 
 ---
 
@@ -284,6 +286,6 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 4. **不做重型基础设施**：不引入 Kubernetes、Kafka、NATS、向量数据库；无真实压测证据前不引入 Redis。
 5. **不做多种数据库隔离模式**：仅采用 Shared Database + Shared Schema + `organization_id`（PG RLS 留作云端 SaaS 阶段纵深防御）。
 6. **不做云端商业化与企业级合规运营**：不做自动支付/账单/计费网关、不做云托管多区域运营后台、不做 SSO/SAML 或复杂多级企业审批流。
-7. **不做生态市场与独立移动端应用**：不做 Agent 市场、第三方插件分发平台、原生移动 App、多语言国际化界面。允许响应式 Web（侧栏在小屏变为抽屉）查看与发起任务。
+7. **不做生态市场与独立移动端应用**：不做 Agent 市场、第三方插件分发平台、原生移动 App。**V1.7 起**允许 **简体中文（zh-CN，默认）/ 英文（en-US）** 双语界面与用户级语言偏好（见 AC-21、`ROADMAP.md §3.10`）；仍不做其他语言、机器翻译、语言路由前缀（`/zh/`、`/en/`）与浏览器自动语言探测。允许响应式 Web（侧栏在小屏变为抽屉）查看与发起任务。
 8. **不做外部 Harness 全面接入与自研模型网关**：仅内置 `NativeRuntime` 与轻量 HTTP `ModelProvider`。`ExecutionHarness` 仍不启动外部进程。`VCSProvider` 仅只读克隆。**V1.3 起**允许经 `ToolProvider` 接入 **HTTP JSON-RPC MCP**（PolicyEngine + SSRF 护栏）；仍不嵌入进程式 MCP SDK、不做自研模型网关。
 9. **不做完整长期记忆引擎**：仅做 Project 基础文档管理与基础检索。

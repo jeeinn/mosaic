@@ -7,6 +7,7 @@ import (
 	"time"
 
 	appgov "mosaic/application/governance"
+	"mosaic/application/localization"
 	"mosaic/application/ports"
 	"mosaic/domain/shared"
 	"mosaic/domain/tenancy"
@@ -124,7 +125,7 @@ func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (t
 	} else if ok {
 		// Users bootstrapped before workflows were provisioned get an idempotent backfill so the
 		// 「新建任务」wizard is never a dead end (audit U-1). Best-effort: a failure must not block login.
-		seed, seedErr := defaultWorkflowSeed(existing.DefaultOrganizationID, existing.DefaultAgentID, s.clock.NowUTC())
+		seed, seedErr := defaultWorkflowSeed(existing.DefaultOrganizationID, existing.DefaultAgentID, s.clock.NowUTC(), localization.DefaultLocale)
 		if seedErr != nil {
 			return tenancy.BootstrapState{}, seedErr
 		}
@@ -137,6 +138,7 @@ func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (t
 	}
 
 	now := s.clock.NowUTC()
+	seedText := localization.SeedTextFor(localization.DefaultLocale)
 	orgID := shared.NewID(shared.PrefixOrganization)
 	wsID := shared.NewID(shared.PrefixWorkspace)
 	projID := shared.NewID(shared.PrefixProject)
@@ -147,7 +149,7 @@ func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (t
 
 	org := tenancy.Organization{
 		ID:              orgID,
-		Name:            user.Name + "'s Organization",
+		Name:            localization.OrganizationName(localization.DefaultLocale, user.Name),
 		Slug:            "org-" + strings.ToLower(orgID[len("org_"):]),
 		CreatedByUserID: user.ID,
 		CreatedAt:       now,
@@ -164,7 +166,7 @@ func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (t
 	ws := tenancy.Workspace{
 		ID:             wsID,
 		OrganizationID: orgID,
-		Name:           "Default Workspace",
+		Name:           seedText.WorkspaceName,
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
@@ -173,8 +175,8 @@ func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (t
 		OrganizationID: orgID,
 		WorkspaceID:    wsID,
 		Kind:           tenancy.ProjectKindResearch,
-		Name:           "Default Research Project",
-		Description:    "Auto-provisioned project for zero-config Research and Quick Ask.",
+		Name:           seedText.ProjectName,
+		Description:    seedText.ProjectDescription,
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
@@ -198,8 +200,8 @@ func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (t
 		AgentID:         agentID,
 		VersionID:       agentVerID,
 		OrganizationID:  orgID,
-		Name:            "Default Research Agent",
-		Description:     "Auto-provisioned default agent for Quick Ask and Research missions.",
+		Name:            seedText.AgentName,
+		Description:     seedText.AgentDescription,
 		Instructions:    agentPayload["instructions"].(string),
 		ModelName:       "default",
 		CapabilitiesRaw: string(capsJSON),
@@ -220,8 +222,8 @@ func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (t
 		VersionID:      teamVerID,
 		OrganizationID: orgID,
 		WorkspaceID:    wsID,
-		Name:           "Default Research Team",
-		Description:    "Auto-provisioned default team.",
+		Name:           seedText.TeamName,
+		Description:    seedText.TeamDescription,
 		MembersRaw:     string(membersJSON),
 		PayloadHash:    teamHash,
 		CreatedAt:      now,
@@ -237,7 +239,7 @@ func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (t
 		BootstrappedAt:        now,
 	}
 
-	workflowSeed, err := defaultWorkflowSeed(orgID, agentID, now)
+	workflowSeed, err := defaultWorkflowSeed(orgID, agentID, now, localization.DefaultLocale)
 	if err != nil {
 		return tenancy.BootstrapState{}, err
 	}
@@ -277,7 +279,8 @@ func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (t
 // defaultWorkflowSeed builds the zero-config Research flow provisioned with every new organization.
 // Stages are pinned to the default agent so Orchestrator can resolve a covering team without extra
 // configuration; the final stage is a Human Gate so the approval path is exercised on first use.
-func defaultWorkflowSeed(orgID, agentID string, now time.Time) (tenancy.DefaultWorkflowSeed, error) {
+func defaultWorkflowSeed(orgID, agentID string, now time.Time, locale string) (tenancy.DefaultWorkflowSeed, error) {
+	seedText := localization.SeedTextFor(locale)
 	stages := []domwf.StageSpec{
 		{Name: "planning", Required: true, AgentID: agentID, StageRole: domwf.RolePlanning},
 		{Name: "research", Required: true, AgentID: agentID, StageRole: domwf.RoleResearch},
@@ -292,8 +295,8 @@ func defaultWorkflowSeed(orgID, agentID string, now time.Time) (tenancy.DefaultW
 		TemplateID:     shared.NewID(shared.PrefixWorkflow),
 		VersionID:      shared.NewID(shared.PrefixWorkflowVer),
 		OrganizationID: orgID,
-		Name:           "Default Research Flow",
-		Description:    "Auto-provisioned zero-config flow: planning -> research -> report -> human approval.",
+		Name:           seedText.WorkflowName,
+		Description:    seedText.WorkflowDescription,
 		StagesRaw:      string(stagesJSON),
 		PayloadHash:    payloadHash,
 		CreatedAt:      now,

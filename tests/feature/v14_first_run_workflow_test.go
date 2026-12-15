@@ -136,7 +136,37 @@ func TestV14WorkflowBackfillOnLogin(t *testing.T) {
 	}).AssertOK()
 
 	after := scoped.GetJSON("/api/v1/workflows").AssertOK()
-	if !strings.Contains(after.Body, "Default Research Flow") {
+	if !strings.Contains(after.Body, "默认调研流程") {
 		t.Fatalf("backfill did not recreate the default workflow: %s", after.Body)
+	}
+}
+
+// TestV14FirstRunDefaultSeedNamesZhCN locks the stage-1 Chinese copy written by
+// auto-provision into the main tables (names/descriptions only; version payloads stay untouched).
+func TestV14FirstRunDefaultSeedNamesZhCN(t *testing.T) {
+	client := tests.New(t)
+	user := registerUser(t, client, "SeedCheck", "seed-check@mosaic.dev", "password123")
+	scoped := client.WithHeader("X-Organization-ID", user.Bootstrap.DefaultOrganizationID)
+
+	checks := []struct {
+		path string
+		want string
+	}{
+		{"/api/v1/organizations", "SeedCheck的组织"},
+		{"/api/v1/workspaces", "默认工作区"},
+		{"/api/v1/projects", "默认调研项目"},
+		{"/api/v1/projects", "自动创建，用于零配置调研与快速提问。"},
+		{"/api/v1/agents", "默认调研智能体"},
+		{"/api/v1/agents", "自动创建，用于快速提问和调研任务。"},
+		{"/api/v1/teams", "默认调研团队"},
+		{"/api/v1/teams", "自动创建的默认团队。"},
+		{"/api/v1/workflows", "默认调研流程"},
+		{"/api/v1/workflows", "自动创建的零配置流程：规划 → 调研 → 报告 → 人工确认。"},
+	}
+	for _, c := range checks {
+		res := scoped.GetJSON(c.path).AssertOK()
+		if !strings.Contains(res.Body, c.want) {
+			t.Fatalf("%s missing %q: %s", c.path, c.want, res.Body)
+		}
 	}
 }

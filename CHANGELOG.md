@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **i18n seed copy (stage 1)**: newly registered accounts get Chinese auto-provisioned default entity names/descriptions (`默认工作区`, `默认调研项目`, `默认调研智能体`, `默认调研团队`, `默认调研流程`, `<用户名>的组织`). Only main-table name/description change; `agent_versions`/`workflow_versions` payload hashes stay unchanged. Bilingual UI and backend messages follow in stages 2A/2B (PRD AC-21, ROADMAP §3.10).
 - **V1.4 Stage C**: Multi-repo Development clones (`.../{run}/{repo_id}/`, primary = first by id); `GET /api/v1/model-providers/{id}/models`; Agent/Team/Workflow publish on dedicated pages; Workspace list + create modals.
 - **V1.4 Stage B (landed, 2026-12-14)**: SSH Deploy Key (`deploy_credentials`, private key only in `secrets`), SSH clone/probe, and controlled `git push` to `ai/task-*` after a `completed` run with a real `change.patch`. No auto-PR, no force push. Live check: audit §5.6.
 - **V1.5 S1–S4 (landed, 2026-12-14)**: `application/` talks to VCS, webhooks, and the model catalog through domain Ports; `archcheck` rejects `providers`, `os/exec`, and `path/filepath` there. Integrity inspection and clone-directory GC are background jobs (`202` + poll), not request-path scans.

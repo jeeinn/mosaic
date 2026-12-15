@@ -356,6 +356,20 @@ Manifest 正文落 `run_context_manifests`（Append-Only），不写入 `evidenc
 
 ---
 
+## 3.10 V1.7：中 / 英双语（i18n）— 范围已批准，未开工
+
+> **排期入口**：验收见 `PRD.md §9` AC-21；产品边界见 `PRD.md §10` 第 7 条（已批准 carve out zh-CN / en-US）。执行方案 [docs/decisions/2026-12-15-i18n-zh-en-execution-plan.md](docs/decisions/2026-12-15-i18n-zh-en-execution-plan.md) 仅作设计输入，不是 SSOT；表结构/接口口径分别以 `DOMAIN-MODEL.md` / `ARCHITECTURE.md` 为准。
+
+| 序 | 项 | 依赖 |
+|---|---|---|
+| 1 | 阶段 1：默认置备种子名/说明中文化（zh-CN，仅主表 name/description） | 无；不写存量迁移 |
+| 2 | 阶段 2A：后端双语基础（`users.locale`、用户级偏好接口、注册 locale、后端 `message` 国际化、preset 完整本地化 + 稳定 `seed_key`） | 阶段 1 |
+| 3 | 阶段 2B：前端双语字典、全量 UI 文案 `t()`、设置页语言切换、注册页语言选择 | 阶段 2A |
+
+> **范围与边界（2026-12-15 批准）**：首期仅 zh-CN（默认）/ en-US；语言偏好归属用户账号（非组织/租户设置，未来时区等用户级偏好复用同一归属与接口概念）；注册时可指定 locale，置备按当时 locale 固化，**语言切换不重命名已置备实体**；用户自建内容不翻译；`agent_versions.instructions` 与 `workflow_versions.stages_json` 不翻译；不做语言路由前缀、机器翻译、其他语言与审计/事件机器标识翻译。Agent、Team、Workflow 组织内共用一份，`seed_key` 唯一范围是 `(organization_id, seed_key)`。不改已有名称；阶段 2A 仅当名称仍是系统已知名时写入 `seed_key`。
+
+---
+
 ## 4. 测试策略与质量门禁
 
 | 测试层级 | 覆盖重点 | 强制要求 |
