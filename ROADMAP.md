@@ -24,13 +24,13 @@
 [x] V1.3 (3–4w)   │ 真实外部集成与执行引擎增强（MCP ToolProvider + 自定义 Team Mission + 沙箱测试接入 + Webhook/重试）
 [x] 编排中心     │ 侧栏「编排」二级（Agents/Teams/Workflows/仓库）；向导=目标→项目→工作流→开始；project-repos + archive；仍不做拖拽编辑器
 [x] 编排 UX      │ Tools 只读目录 + Agent `allowed_tools` 勾选；Workflow 阶段名预设 + 上下箭头排序（无拖拽画布）
-[x] V1.4-C       │ 阶段 C 产品打磨（多仓语义 / 模型目录 / 发版 UX / Workspace 表单）已落地；阶段 B 仍待红线闸门
-[ ] V1.4-B       │ 阶段 B：SSH Deploy Key + 全链路 clone/探测 + `ai/task-*` 受控 push（不做自动 PR）
+[x] V1.4-C       │ 阶段 C 产品打磨（多仓语义 / 模型目录 / 发版 UX / Workspace 表单）已落地
+[x] V1.4-B       │ 阶段 B：SSH Deploy Key + 全链路 clone/探测 + `ai/task-*` 受控 push 已落地（审计 §5.6）；仍不做自动 PR
 ```
 
 > **核心策略**：第 5 周（M2.5）即交付可用产品闭环，避免走到第 10 周仍无端到端产物；双库 CI 后移至 M3 准入门禁，不拖慢 M0–M2 单人起盘节奏。
 
-> **进度注（2026-12-14）**：私仓只读、埋点叙事与 **V1.4 阶段 C** 已落地；阶段 B 闸门已开并推进中。审计止损：`sessions.user_id` TEXT（PG）、push 须 `completed`+`change.patch`、HTTPS clone 去凭据、双库 JSON 断言修复。仍不做自动 PR / Workflow 拖拽编辑器。
+> **进度注（2026-12-14）**：私仓只读、埋点叙事与 **V1.4 阶段 C** 已落地。**阶段 B（B1–B3）已落地**（审计 §5.6：审批后 `ai/task-*` 写回，远端文件与补丁一致，二次 push 409）。审计止损：`sessions.user_id` TEXT（PG）、push 须 `completed`+`change.patch`、HTTPS clone 去凭据、双库 JSON 断言修复。仍不做自动 PR / Workflow 拖拽编辑器。V1.5-P2-1 真 DAG 与 P2-3 孤儿 run 修复已落地（§3.8）；下一步是 V1.6（见 §3.9）。
 
 ---
 
@@ -252,11 +252,11 @@
 
 ---
 
-## 3.7 V1.4 演进规划：产品打磨 → 研发写回（分期）— ✅ 阶段 C 完成 · 🔲 阶段 B 待闸门
+## 3.7 V1.4 演进规划：产品打磨 → 研发写回（分期）— ✅ 阶段 C 与阶段 B 均已落地
 
 > **规划目标**：先收口多仓与模型/编排 UX 体验（**阶段 C**，不触碰 Git 写红线）；再单独立项研发写回闭环（**阶段 B**，开工前必须改 SSOT）。  
 > **代码版本对应**：阶段 C 收口规划 SemVer `v0.4.0`；阶段 B 同版或升 `v0.5.0` 于发版时裁定。  
-> **本议题（③-D）范围**：立项写清两阶段与闸门；**禁止**在未过阶段 B 闸门前编写 push/PR/写入类凭据代码。阶段 C 业务实现已另案落地（见总览 V1.4-C）。
+> **本议题（③-D）范围**：两阶段与闸门已写清。阶段 B 闸门已过，B1–B3 已落地（审计 §5.6）。自动 PR、force push 与任意分支写入仍然禁止。阶段 C 业务实现见总览 V1.4-C。
 
 ### 阶段 C：产品打磨包（约 1–2 周，不改红线 10）— ✅ 已完成
 
@@ -267,13 +267,13 @@
 | **Week 1–2** | **V1.4-C3** ✅ | **发版 UX 对齐** | Agent/Team/Workflow 发版从行内展开改为与编排一致的独立页 | 与 ConfirmDialog / 列表+创建模式一致；`vue-tsc` 绿 |
 | **Week 2** | **V1.4-C4** ✅ | **Workspace 表单统一** | 工作区页改为列表 + 添加模态（对齐编排资源页） | 创建/切换/权限负面路径不回归 |
 
-### 阶段 B：SSH 写回闭环 — 🔲 收口中（闸门已开）
+### 阶段 B：SSH 写回闭环 — ✅ 已落地（审计 §5.6）
 
 | 周期 | 任务编号 | 任务名称 | 核心交付 |
 |---|---|---|---|
 | **Week 1** | **V1.4-B1** ✅ | **DeployCredential** | `deploy_credentials` + 私钥密存 `secrets`；project/workspace 作用域；公钥展示 |
 | **Week 1** | **V1.4-B2** ✅ | **全链路 SSH** | 新仓仅 SSH URL；探测 `ls-remote`；develop/test 用 SSH clone（受信私网） |
-| **Week 1–2** | **V1.4-B3** 🔧 | **受控 push** | `ai/task-*` + Human Gate（仅 `completed`）+ 应用 `change.patch`；禁 force/覆盖；空提交拒绝；审计/脱敏；不做自动 PR |
+| **Week 1–2** | **V1.4-B3** ✅ | **受控 push** | `ai/task-*` + Human Gate（仅 `completed`）+ 应用 `change.patch`；禁 force/覆盖；空提交拒绝；审计/脱敏；不做自动 PR。真机见审计 §5.6 |
 
 ### V1.4 明确边界（继续不做）
 - 仍不做自动 PR / 自动 rebase / force push / 任意分支写入；
@@ -288,7 +288,7 @@
 > **规划目标**：修复审计发现的「声明已隔离、实现仍穿透」问题，让 `application/` 真正零基础设施依赖，从而可脱离真实文件系统/网络做单测；并把同步巡检移出请求链路。  
 > **约束**：不改任何业务语义、不改 API 契约、不改红线 10；每个任务必须带回归测试并保持双库矩阵绿。
 
-### 阶段 S1：外部系统 Port 化 — 🔲 进行中（ADR-012）
+### 阶段 S1：外部系统 Port 化 — ✅ 已完成（ADR-012）
 
 | 周期 | 任务编号 | 任务名称 | 核心交付 | 验收标准与必补测试 |
 |---|---|---|---|---|
@@ -312,9 +312,11 @@
 | 周期 | 任务编号 | 任务名称 | 核心交付 | 验收标准与必补测试 |
 |---|---|---|---|---|
 | **Week 3** | **V1.5-P2-2** ✅ | **`stage_role` 显式语义** | `StageSpec.stage_role`（`planning｜research｜report｜writing｜develop｜test｜review｜other`）贯通 `stages_json → PlanNode.role → work_items.stage_role`；执行器改按 role 分派；迁移回填历史行；Human Gate 改认 `requires_approval` | 1) 改名阶段（如 `test`→`验证`）行为不变；2) 历史数据回填后行为不变；3) 空 role 回退有单测；4) 双库绿 |
-| **Week 4** | **V1.5-P2-1** 🔲 | **Planner 真 DAG** | 依据 `stage_role` 与显式 `depends_on` 生成并行分支（如 research ∥ writing 汇聚到 report）；移除 `idx % len(enabled)` 静默错配，改为显式告警 | 成环/悬空依赖被拒；并行分支可执行且汇聚正确；快照记录 DAG 形状 |
+| **Week 4** | **V1.5-P2-1** ✅ | **Planner 真 DAG** | `StageSpec.depends_on`（空则保持「依赖上一非审批阶段」）；按依赖生成分支；去掉 `idx % len(enabled)`，匹配失败即报错；单 worker 按就绪领取（失败不误杀兄弟，汇聚等齐） | 新能力：显式依赖、分支、错配报错、就绪调度。回归：上游未成功已阻断、汇聚、`plan_snapshot` 已含 DAG、租约崩溃恢复不新做。新快照 `schema_version=1` 且 `context.manifest_hash` 为空串；旧快照缺字段视为版本 0 |
 
 > **P2-2 落地记录（2026-12-14）**：契约先行（提交 `600979d`：`DOMAIN-MODEL §4.1a`、`ARCHITECTURE §4.3a`、ROADMAP P2 表）；实现 `691925a`。`StageSpec.stage_role`（8 类）贯通 `stages_json → PlanNode.role → work_items.stage_role`，执行器按 role 分派而非匹配阶段名；Human Gate 改认 `requires_approval`，改名阶段不改变行为。迁移 `000140` 增列并从 `stage_name` 回填历史行，空 role 由 `domain/workflow.ResolveStageRole` 回退。测试：`domain/workflow/stage_role_test.go`、`application/orchestrator/plan_role_test.go`、`tests/feature/v15_stage_role_test.go`；SQLite 全量 + PG16 `tests/feature -count=1` 双库绿；`archcheck` 0 违规；`vue-tsc` / `vp build` 通过。
+>
+> **P2-1 / P2-3 落地记录（2026-12-15）**：`StageSpec.depends_on` 贯通 `stages_json → PlanNode.DependsOn → WorkItem.depends_on_json`。整份版本都没写依赖时保持线性链（上一非审批阶段）；任一阶段写了依赖，空列表即根节点可并行，非空列表只连点名阶段。Agent 匹配三级回退（`agent_id` → 职责 → 阶段名），仍无匹配即计划失败，删除 `idx % len(enabled)` 轮转。调度仍单 worker：`PartitionReady` 按就绪领取，失败分支只阻塞其下游（兄弟继续、汇聚等齐），`stepFailure` 只记首个失败。P2-3：`workflows.Start` 失败时 Run 经 CAS `queued→failed`（`failQueuedRun`，两处调用点），不再留孤儿 run。快照定稿 `schema_version=1`（含空 `context.manifest_hash`，缺字段的历史快照视为版本 0 不重算）；Manifest 正文将来落独立 Append-Only 表（裁决 §8）。契约先行（`ARCHITECTURE §4.3b`、`DOMAIN-MODEL §4.1/§6.1`）同批落地。测试：`domain/workflow/schedule_test.go`、`application/orchestrator/{plan_role_test,start_failure_test}.go`、`tests/feature/v15_dag_test.go`（并行汇聚、失败不误杀兄弟）+ 改名阶段回归；SQLite 全量 + PG16 `tests/feature -count=1` 双库绿；`archcheck` 0 违规；`vue-tsc` 0 错。
 >
 > **UI 收尾落地记录（2026-12-14）**：U-10「取消执行」降级为弱化的虚线下划线文本并加二次确认（`ConfirmDialog`，取消→保留执行、确认→`POST /cancel`）；U-13 Settings 为每个模型提供商加「测试连接」，调用 `/model-providers/{id}/models` 并回显可用模型数或失败原因；U-14 单组织/单工作区时顶栏下拉折叠为纯文本。真机 CDP DOM 断言三项全通过。**P2-1 前置**：`stage_role` 已稳定，下一步可直接基于 role + 显式 `depends_on` 构造真 DAG。
 
@@ -322,6 +324,25 @@
 - 不做 `providers/` 内部架构重写（仅抽 Port，不改协议实现）；
 - 不为 `adapters/` 增加新框架能力；
 - 不引入依赖注入框架（保持组合根手工装配）。
+
+### 未排期（不单开里程碑）
+- **U-15**：侧栏「编排」与折叠控件的图标体系统一。
+- **U-16**：Workflows 空态说明阶段需要绑定执行者。
+- **Playwright 截图**：长轮询页的视觉回归；当前以 DOM 断言为准（审计 §5.7 / §5.12）。
+
+---
+
+## 3.9 V1.6：Project 工作台与上下文继承 — 范围已裁决，未开工
+
+> **排期入口**：本节只定顺序与准出归属。砍留清单以 [docs/decisions/2026-12-14-v1.6-scope-decision.md](docs/decisions/2026-12-14-v1.6-scope-decision.md) 为准，该记录不是第六份 SSOT。设计提案 [docs/V1.6ProjectWorkspace&MissionContextContinuity.md](docs/V1.6ProjectWorkspace&MissionContextContinuity.md) 只作输入归档。
+
+| 序 | 项 | 依赖 |
+|---|---|---|
+| 1 | **V1.5-P2-1** ✅ 真 DAG，同批 **P2-3**（`workflows.Start` 失败则 Run `queued→failed`） | 已落地（2026-12-15，见 §3.8 落地记录）。V1.6 产品面可开工 |
+| 2 | **V1.6-A** Project 工作台（三 Tab，零新表） | 与 P2-1 无技术依赖；单人仍排在 P2-1 之后 |
+| 3 | **V1.6-B** 上下文最小闭环 | 快照已是 `schema_version=1`；只填写 `context.manifest_hash`，不改载荷形状 |
+
+Manifest 正文将来落独立 Append-Only 表，不写入 `evidence_ledger`。PRD 验收从 **AC-15** 续编，不使用提案里的 `AC-16-*`。
 
 ---
 

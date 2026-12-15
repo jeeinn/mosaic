@@ -12,8 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **V1.4 Stage C**: Multi-repo Development clones (`.../{run}/{repo_id}/`, primary = first by id); `GET /api/v1/model-providers/{id}/models`; Agent/Team/Workflow publish on dedicated pages; Workspace list + create modals.
-- **V1.4 Stage B (planned)**: Controlled git write-back after red-line 10 / PRD §10.1. Target SemVer `v0.4.0` for Stage C closeout.
-- **Private HTTPS read-only clone**: `project_repos.secret_id` binds org Secret for ephemeral authenticated clone; push/PR still forbidden.
+- **V1.4 Stage B (landed, 2026-12-14)**: SSH Deploy Key (`deploy_credentials`, private key only in `secrets`), SSH clone/probe, and controlled `git push` to `ai/task-*` after a `completed` run with a real `change.patch`. No auto-PR, no force push. Live check: audit §5.6.
+- **V1.5 S1–S4 (landed, 2026-12-14)**: `application/` talks to VCS, webhooks, and the model catalog through domain Ports; `archcheck` rejects `providers`, `os/exec`, and `path/filepath` there. Integrity inspection and clone-directory GC are background jobs (`202` + poll), not request-path scans.
+- **V1.5 P2-2 (landed, 2026-12-14)**: `stage_role` is the source of stage semantics (`stages_json` → plan → `work_items.stage_role`). Renaming a stage does not change dispatch. Human Gate keys off `requires_approval`.
+- **V1.5 P2-1 (landed, 2026-12-15)**: workflow stages may declare `depends_on` (same-version stage names). A version with no dependencies keeps the legacy linear chain; once any stage declares one, an empty list is a parallel root. Agent matching falls back `agent_id` → responsibility → stage name and fails the plan when nothing matches (the `idx % len(enabled)` rotation is gone). The durable workflow still runs on a single worker, dispatching ready work items in dependency order: a failed branch blocks only its dependents, and join nodes wait for every dependency.
+- **P2-3 (landed, 2026-12-15)**: if `workflows.Start` fails after the run row is committed, the run is CAS'd `queued → failed` instead of being orphaned. Config snapshots now carry `schema_version: 1` plus an empty `context.manifest_hash` (older snapshots count as version 0 and are not rehashed).
+- **UI closeout (landed, 2026-12-14)**: cancel-run asks for confirmation (U-10); each model provider has a connection test (U-13); a single org/workspace header is plain text (U-14).
+- **Private HTTPS read-only clone**: `project_repos.secret_id` binds org Secret for ephemeral authenticated clone. New write-back is the Stage B SSH path above; historical HTTPS tokens stay read-only.
 - **Telemetry rename**: `mission_intent` replaces `scene_card_click`; `mission_submit.entry_source` is `quick_ask` \| `wizard` \| `preset`.
 - **V1.3 UI surfaces**: Settings「Webhook / MCP」子页（Webhook Secret/端点 CRUD）；Run 详情失败 WorkItem「受控重试」；MCP ToolProvider 只读接入说明。
 

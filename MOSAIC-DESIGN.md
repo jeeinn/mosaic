@@ -1,10 +1,12 @@
 # Mosaic — AI Collaboration Platform
 
+> **归档**：本文是 v0.1 历史初稿，不是权威文档。与 `PRD.md`、`DOMAIN-MODEL.md`、`ARCHITECTURE.md`、`ROADMAP.md`、`AGENTS.md` 冲突时，以那五份为准。
+
 > 项目总体设计文档  
 > 版本：v0.1  
-> 状态：Architecture Baseline / MVP Design  
+> 状态：历史初稿（已被上述五份 SSOT 取代）  
 > 项目代号：Mosaic  
-> 文档性质：产品与技术总体设计基线  
+> 文档性质：背景材料，不新增规则  
 > 技术路线：Laravel Go + SQLite + Inertia + Vue 3 + TypeScript
 
 ---
