@@ -20,6 +20,7 @@ const toast = useToast();
 const previewArtifact = ref<{ artifact: { id: string; name: string }; content: string } | null>(null);
 const savedDocs = ref<Record<string, boolean>>({});
 const savingArtifactID = ref('');
+const agentNames = ref<Record<string, string>>({});
 let pollToken = 0;
 
 // Human-readable run states (audit U-8: no bare machine status in the UI).
@@ -43,6 +44,59 @@ const workItemLabel: Record<string, string> = {
     cancelled: t('cancelled'),
 };
 
+type LeadPlanNode = {
+    key: string;
+    title?: string;
+    agent_id?: string;
+    depends_on?: string[];
+    brief?: string;
+    role?: string;
+};
+
+type LeadPlanDoc = {
+    declined?: boolean;
+    reason?: string;
+    nodes?: LeadPlanNode[];
+};
+
+function parseLeadPlan(raw: string): LeadPlanDoc | null {
+    const text = (raw || '').trim();
+    if (!text) return null;
+    let candidate = text;
+    const fence = candidate.indexOf('```');
+    if (fence >= 0) {
+        candidate = candidate.slice(fence + 3).replace(/^json/, '');
+        const endFence = candidate.lastIndexOf('```');
+        if (endFence >= 0) candidate = candidate.slice(0, endFence);
+    }
+    const start = candidate.indexOf('{');
+    const end = candidate.lastIndexOf('}');
+    if (start < 0 || end <= start) return null;
+    try {
+        const parsed = JSON.parse(candidate.slice(start, end + 1)) as LeadPlanDoc;
+        return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+        return null;
+    }
+}
+
+function shortAgent(id?: string): string {
+    if (!id) return '';
+    return id.length > 12 ? `${id.slice(0, 10)}…` : id;
+}
+
+function agentLabel(id?: string): string {
+    if (!id) return '';
+    return agentNames.value[id] || shortAgent(id);
+}
+
+async function loadAgentNames() {
+    const json = await apiFetch<{ items: { id: string; name: string }[] }>('/api/v1/agents');
+    if (json.code === 0 && json.data) {
+        agentNames.value = Object.fromEntries(json.data.items.map((a) => [a.id, a.name]));
+    }
+}
+
 // Snapshot agent ids arrive as a JSON array string; render them as a readable list (audit U-7).
 const groupedWork = computed(() => {
     const items = activeRun.value?.work_items || [];
@@ -57,13 +111,23 @@ const groupedWork = computed(() => {
             roots.push(wi);
         }
     }
-    return roots.map((item) => ({
-        item,
-        children: children.get(item.node_key || '') || [],
-        plan: item.team_version_id
+    return roots.map((item) => {
+        const planRaw = item.team_version_id
             ? activeRun.value?.executions.find((ex) => ex.work_item_id === item.id)?.output_text || ''
-            : '',
-    }));
+            : '';
+        const planDoc = planRaw ? parseLeadPlan(planRaw) : null;
+        const planNodes = planDoc?.nodes || [];
+        const groupChildren = (children.get(item.node_key || '') || []).map((child) => ({
+            child,
+            planNode: planNodes.find((n) => n.key.toLowerCase() === (child.stage_name || '').toLowerCase()),
+        }));
+        return {
+            item,
+            children: groupChildren,
+            planRaw,
+            planDoc,
+        };
+    });
 });
 
 const agentVersionIDs = computed(() => {
@@ -81,6 +145,7 @@ async function loadFullRun(runID: string) {
     const json = await apiFetch<RunDetail>(`/api/v1/mission-runs/${runID}`);
     if (json.code === 0 && json.data) {
         activeRun.value = json.data;
+        if (Object.keys(agentNames.value).length === 0) void loadAgentNames();
         emit('status', json.data.mission_run.status);
     }
 }
@@ -286,7 +351,9 @@ defineExpose({ pollRun, loadFullRun });
             <div class="mt-2 space-y-2">
                 <div v-for="group in groupedWork" :key="group.item.id" class="rounded border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-[11px]">
                     <div class="flex flex-wrap items-center gap-1.5">
+                        <span v-if="group.item.team_version_id" class="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] text-indigo-700">{{ t('agent_team_node') }}</span>
                         <span class="font-medium">{{ group.item.stage_name || group.item.title }}</span>
+                        <span v-if="group.item.agent_id" class="font-mono text-[10px] text-zinc-400">{{ agentLabel(group.item.agent_id) }}</span>
                         <span :class="group.item.status === 'failed' ? 'text-red-700' : 'text-emerald-700'">{{ workItemLabel[group.item.status] || group.item.status }}</span>
                         <button
                             v-if="group.item.status === 'failed'"
@@ -298,19 +365,42 @@ defineExpose({ pollRun, loadFullRun });
                             {{ retryingWorkItemID === group.item.id ? t('retrying') : t('retry') }}
                         </button>
                     </div>
-                    <pre v-if="group.plan" class="mt-1 max-h-24 overflow-auto whitespace-pre-wrap text-[10px] text-zinc-600">{{ group.plan }}</pre>
-                    <div v-if="group.children.length" class="mt-1 space-y-1 border-l border-zinc-200 pl-2">
-                        <div v-for="child in group.children" :key="child.id" class="flex flex-wrap items-center gap-1.5">
-                            <span>{{ child.stage_name || child.title }}</span>
-                            <span :class="child.status === 'failed' ? 'text-red-700' : 'text-emerald-700'">{{ workItemLabel[child.status] || child.status }}</span>
+                    <div v-if="group.planDoc" class="mt-1.5 rounded border border-zinc-200 bg-white p-2">
+                        <p class="mb-1 text-[10px] font-medium text-zinc-500">{{ t('lead_plan') }}</p>
+                        <p v-if="group.planDoc.declined" class="text-[11px] text-red-700">
+                            {{ t('lead_plan_declined') }}：{{ group.planDoc.reason || '—' }}
+                        </p>
+                        <ul v-else-if="group.planDoc.nodes?.length" class="space-y-1">
+                            <li v-for="node in group.planDoc.nodes" :key="node.key" class="text-[11px] text-zinc-700">
+                                <span class="font-medium">{{ node.title || node.key }}</span>
+                                <span v-if="node.agent_id" class="ml-1 font-mono text-[10px] text-zinc-400">{{ agentLabel(node.agent_id) }}</span>
+                                <span v-if="node.depends_on?.length" class="ml-1 text-[10px] text-zinc-400">← {{ node.depends_on.join(', ') }}</span>
+                                <span v-if="node.brief" class="mt-0.5 block text-[10px] leading-relaxed text-zinc-500">{{ node.brief }}</span>
+                            </li>
+                        </ul>
+                        <details class="mt-1.5">
+                            <summary class="cursor-pointer text-[10px] text-zinc-400">{{ t('view_raw_lead_plan') }}</summary>
+                            <pre class="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-[10px] text-zinc-500">{{ group.planRaw }}</pre>
+                        </details>
+                    </div>
+                    <details v-else-if="group.planRaw" class="mt-1.5">
+                        <summary class="cursor-pointer text-[10px] text-zinc-400">{{ t('view_raw_lead_plan') }}</summary>
+                        <pre class="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-[10px] text-zinc-600">{{ group.planRaw }}</pre>
+                    </details>
+                    <div v-if="group.children.length" class="mt-1.5 space-y-1 border-l-2 border-indigo-100 pl-2">
+                        <div v-for="entry in group.children" :key="entry.child.id" class="flex flex-wrap items-center gap-1.5">
+                            <span class="font-medium">{{ entry.planNode?.title || entry.child.title || entry.child.stage_name }}</span>
+                            <span v-if="entry.child.stage_name === 'synthesis'" class="rounded bg-zinc-100 px-1 text-[10px] text-zinc-500">{{ t('lead_synthesis') }}</span>
+                            <span v-if="entry.child.agent_id || entry.planNode?.agent_id" class="font-mono text-[10px] text-zinc-400">{{ agentLabel(entry.child.agent_id || entry.planNode?.agent_id) }}</span>
+                            <span :class="entry.child.status === 'failed' ? 'text-red-700' : 'text-emerald-700'">{{ workItemLabel[entry.child.status] || entry.child.status }}</span>
                             <button
-                                v-if="child.status === 'failed'"
+                                v-if="entry.child.status === 'failed'"
                                 type="button"
                                 class="rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[10px] text-amber-800 disabled:opacity-50"
-                                :disabled="retryingWorkItemID === child.id"
-                                @click="retryFailedWorkItem(child.id)"
+                                :disabled="retryingWorkItemID === entry.child.id"
+                                @click="retryFailedWorkItem(entry.child.id)"
                             >
-                                {{ retryingWorkItemID === child.id ? t('retrying') : t('retry') }}
+                                {{ retryingWorkItemID === entry.child.id ? t('retrying') : t('retry') }}
                             </button>
                         </div>
                     </div>

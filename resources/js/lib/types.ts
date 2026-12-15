@@ -61,6 +61,7 @@ export interface WorkItemDetail {
     title: string;
     description?: string;
     status: string;
+    agent_id?: string;
     agent_version_id: string;
     parent_node_key?: string;
     team_version_id?: string;
@@ -263,6 +264,7 @@ export interface TeamVersionRow {
     id: string;
     version_number: number;
     members_json: string;
+    lead_agent_id?: string;
 }
 
 export interface WorkflowVersionRow {

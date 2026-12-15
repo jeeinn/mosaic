@@ -19,6 +19,10 @@ const showCreate = ref(false);
 const archiveTargetID = ref('');
 
 type MemberDraft = { agent_id: string; responsibility: string; enabled: boolean };
+function agentName(id?: string): string {
+    return agents.value.find((a) => a.id === id)?.name || id || '—';
+}
+
 const createForm = ref({
     workspace_id: '',
     name: '',
@@ -78,6 +82,10 @@ async function createTeam() {
     }
     if (createForm.value.members.some((m) => !m.agent_id || !m.responsibility.trim())) {
         toast.error(t('select_an_agent_and_responsibility_for_each_member'));
+        return;
+    }
+    if (!createForm.value.lead_agent_id || !createForm.value.members.some((m) => m.agent_id === createForm.value.lead_agent_id)) {
+        toast.error(t('team_lead_must_be_a_member'));
         return;
     }
     const json = await apiFetch('/api/v1/teams', {
@@ -176,9 +184,7 @@ async function confirmArchive() {
                 <label class="block text-[11px] text-zinc-500">
                     {{ t('team_lead') }}
                     <select v-model="createForm.lead_agent_id" class="mt-1 w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
-                        <option v-for="m in createForm.members" :key="m.agent_id" :value="m.agent_id">
-                            {{ agents.find((a) => a.id === m.agent_id)?.name || m.agent_id }}
-                        </option>
+                        <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>
                     </select>
                 </label>
                 <div v-for="(m, idx) in createForm.members" :key="idx" class="flex flex-wrap gap-2">

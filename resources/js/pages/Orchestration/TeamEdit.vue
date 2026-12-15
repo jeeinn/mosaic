@@ -18,6 +18,10 @@ const versions = ref<TeamVersionRow[]>([]);
 const editMembers = ref<MemberDraft[]>([]);
 const leadAgentID = ref('');
 
+function agentName(id?: string): string {
+    return agents.value.find((a) => a.id === id)?.name || id || '—';
+}
+
 function memberLines(membersJSON: string): string[] {
     try {
         const members = JSON.parse(membersJSON) as { responsibility?: string; agent_id?: string }[];
@@ -73,6 +77,10 @@ async function publish() {
         toast.error(t('complete_the_member_configuration'));
         return;
     }
+    if (!leadAgentID.value || !editMembers.value.some((m) => m.agent_id === leadAgentID.value)) {
+        toast.error(t('team_lead_must_be_a_member'));
+        return;
+    }
     const json = await apiFetch(`/api/v1/teams/${props.team_id}`, {
         method: 'PUT',
         body: JSON.stringify({ members: editMembers.value, lead_agent_id: leadAgentID.value }),
@@ -97,7 +105,7 @@ async function publish() {
             <h2 class="text-sm font-medium">{{ t('version_history') }}</h2>
             <div class="mt-2 space-y-2 font-mono text-[11px] text-zinc-600">
                 <p v-for="ver in versions" :key="ver.id">
-                    v{{ ver.version_number }}
+                    v{{ ver.version_number }} · {{ t('team_lead') }}：{{ agentName(ver.lead_agent_id) }}
                     <span v-for="line in memberLines(ver.members_json)" :key="line" class="block">{{ line }}</span>
                 </p>
             </div>
@@ -108,9 +116,7 @@ async function publish() {
                 <label class="block text-[11px] text-zinc-500">
                     {{ t('team_lead') }}
                     <select v-model="leadAgentID" class="mt-1 w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
-                        <option v-for="m in editMembers" :key="m.agent_id" :value="m.agent_id">
-                            {{ agents.find((a) => a.id === m.agent_id)?.name || m.agent_id }}
-                        </option>
+                        <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>
                     </select>
                 </label>
                 <div v-for="(m, idx) in editMembers" :key="idx" class="flex flex-wrap gap-2">

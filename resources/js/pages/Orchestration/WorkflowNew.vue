@@ -20,6 +20,33 @@ const STAGE_PRESETS = [
     'human_approval',
 ] as const;
 
+const STAGE_ROLES = [
+    { value: 'planning', label: t('planning') },
+    { value: 'research', label: t('research') },
+    { value: 'report', label: t('report') },
+    { value: 'writing', label: t('writing') },
+    { value: 'develop', label: t('encoding_clone_repo') },
+    { value: 'test', label: t('test_sandbox_run') },
+    { value: 'review', label: t('review') },
+    { value: 'other', label: t('other_no_special_behavior') },
+] as const;
+
+const ROLE_BY_STAGE_NAME: Record<string, string> = {
+    planning: 'planning',
+    research: 'research',
+    report: 'report',
+    writing: 'writing',
+    develop: 'develop',
+    test: 'test',
+    review: 'review',
+    human_approval: 'review',
+};
+
+function deriveRole(name: string, explicit?: string): string {
+    if (explicit) return explicit;
+    return ROLE_BY_STAGE_NAME[name] || 'other';
+}
+
 type StageDraft = {
     name: string;
     required: boolean;
@@ -27,6 +54,8 @@ type StageDraft = {
     executor_kind: 'agent' | 'team';
     agent_id: string;
     team_id: string;
+    stage_role: string;
+    depends_on: string[];
     nameMode: 'preset' | 'custom';
 };
 
@@ -40,6 +69,8 @@ function toDraft(partial: Partial<StageDraft> & { name?: string }): StageDraft {
         executor_kind: partial.executor_kind || 'agent',
         agent_id: partial.agent_id || '',
         team_id: partial.team_id || '',
+        stage_role: deriveRole(name, partial.stage_role),
+        depends_on: [...(partial.depends_on || [])],
         nameMode: name && !isPreset ? 'custom' : 'preset',
     };
 }
@@ -94,10 +125,12 @@ function onPresetSelect(st: StageDraft, value: string) {
     if (value === '__custom__') {
         st.nameMode = 'custom';
         st.name = '';
+        st.stage_role = 'other';
         return;
     }
     st.nameMode = 'preset';
     st.name = value;
+    st.stage_role = deriveRole(value);
     if (value === 'human_approval') {
         st.requires_approval = true;
         st.agent_id = '';
@@ -109,11 +142,27 @@ function onApprovalToggle(st: StageDraft) {
     if (st.requires_approval) {
         st.agent_id = '';
         st.team_id = '';
+        st.stage_role = 'review';
     }
     if (st.requires_approval && !st.name.trim()) {
         st.name = 'human_approval';
         st.nameMode = 'preset';
     }
+}
+
+function otherStageNames(idx: number): string[] {
+    const own = form.value.stages[idx]?.name.trim();
+    const names: string[] = [];
+    form.value.stages.forEach((s, i) => {
+        const name = s.name.trim();
+        if (i !== idx && name && name !== own && !names.includes(name)) names.push(name);
+    });
+    return names;
+}
+
+function toggleDep(st: StageDraft, name: string) {
+    const has = st.depends_on.includes(name);
+    st.depends_on = has ? st.depends_on.filter((d) => d !== name) : [...st.depends_on, name];
 }
 
 async function submit() {
@@ -134,14 +183,20 @@ async function submit() {
         toast.error(t('each_team_stage_must_select_a_team'));
         return;
     }
-    const stages = filled.map((s) => ({
-        name: s.name.trim(),
-        required: s.required !== false,
-        requires_approval: !!s.requires_approval,
-        executor_kind: s.requires_approval ? undefined : s.executor_kind,
-        agent_id: s.requires_approval || s.executor_kind !== 'agent' ? undefined : s.agent_id,
-        team_id: s.requires_approval || s.executor_kind !== 'team' ? undefined : s.team_id,
-    }));
+    const stages = filled.map((s) => {
+        const name = s.name.trim();
+        const deps = (s.depends_on || []).map((d) => d.trim()).filter((d) => d && d !== name);
+        return {
+            name,
+            required: s.required !== false,
+            requires_approval: !!s.requires_approval,
+            executor_kind: s.requires_approval ? undefined : s.executor_kind,
+            agent_id: s.requires_approval || s.executor_kind !== 'agent' ? undefined : s.agent_id,
+            team_id: s.requires_approval || s.executor_kind !== 'team' ? undefined : s.team_id,
+            stage_role: s.stage_role || undefined,
+            depends_on: deps.length ? deps : undefined,
+        };
+    });
     const json = await apiFetch('/api/v1/workflows', {
         method: 'POST',
         body: JSON.stringify({
@@ -175,7 +230,7 @@ async function submit() {
                 <div
                     v-for="(st, idx) in form.stages"
                     :key="'c-' + idx"
-                    class="grid gap-2 rounded border border-zinc-100 bg-zinc-50 p-2 lg:grid-cols-[minmax(8rem,1fr)_7rem_minmax(8rem,1fr)_auto]"
+                    class="grid gap-2 rounded border border-zinc-100 bg-zinc-50 p-2 lg:grid-cols-[minmax(7rem,1fr)_6rem_6rem_minmax(8rem,1fr)_auto]"
                 >
                     <div class="space-y-1">
                         <select
@@ -195,6 +250,9 @@ async function submit() {
                             </button>
                         </template>
                     </div>
+                    <select v-model="st.stage_role" class="rounded border border-zinc-300 px-2 py-1 text-xs" :title="t('execution_role_renaming_does_not_affect_behavior')">
+                        <option v-for="r in STAGE_ROLES" :key="r.value" :value="r.value">{{ r.label }}</option>
+                    </select>
                     <select v-model="st.executor_kind" :disabled="st.requires_approval" class="rounded border border-zinc-300 px-2 py-1 text-xs disabled:bg-zinc-100 disabled:text-zinc-400">
                         <option value="agent">{{ t('single_agent_node') }}</option>
                         <option value="team">{{ t('agent_team_node') }}</option>
@@ -207,7 +265,15 @@ async function submit() {
                         <option value="" disabled>{{ st.requires_approval ? t('human_gate_no_agent') : t('select_agent') }}</option>
                         <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>
                     </select>
-                    <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-600 lg:col-span-5">
+                        <span>{{ t('dependencies') }}</span>
+                        <span v-if="otherStageNames(idx).length === 0">{{ t('reuse_previous_stage_when_no_other_stages_exist') }}</span>
+                        <label v-for="other in otherStageNames(idx)" :key="other" class="flex items-center gap-1">
+                            <input type="checkbox" :checked="st.depends_on.includes(other)" @change="toggleDep(st, other)" />
+                            {{ other }}
+                        </label>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 text-xs lg:col-span-5">
                         <label class="flex items-center gap-1">
                             <input v-model="st.requires_approval" type="checkbox" @change="onApprovalToggle(st)" />
                             {{ t('human_approval') }}

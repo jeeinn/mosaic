@@ -16,7 +16,21 @@ const submitting = ref(false);
 const wizardOpen = ref(false);
 const recent = ref<MissionListItem[]>([]);
 const hasRealProvider = ref(true);
+const hasMockProvider = ref(false);
 const providerStateLoaded = ref(false);
+
+const statusLabel: Record<string, string> = {
+    draft: t('draft'),
+    ready: t('ready'),
+    queued: t('queued'),
+    planning: t('planning_2'),
+    running: t('running'),
+    waiting_approval: t('waiting_approval'),
+    paused: t('paused'),
+    completed: t('completed'),
+    failed: t('failed'),
+    cancelled: t('cancelled'),
+};
 
 async function loadRecent() {
     if (!props.user) return;
@@ -30,6 +44,7 @@ async function loadProviderState() {
     const json = await apiFetch<{ items: { provider_type: string }[] }>('/api/v1/model-providers');
     if (json.code === 0 && json.data) {
         hasRealProvider.value = json.data.items.some((p) => p.provider_type !== 'mock');
+        hasMockProvider.value = json.data.items.some((p) => p.provider_type === 'mock');
     }
     providerStateLoaded.value = true;
 }
@@ -97,8 +112,14 @@ async function submitQuickAsk() {
                 v-if="user && providerStateLoaded && !hasRealProvider"
                 class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
             >
-                <span>{{ t('no_real_model_is_connected_answers_will_be_generated_by') }}<strong>{{ t('built_in_test_model') }}</strong>{{ t('generated_for_trying_out_the_flow_only') }}</span>
-                <Link href="/settings" class="font-medium underline">{{ t('connect_a_model_in_settings') }}</Link>
+                <template v-if="hasMockProvider">
+                    <span>{{ t('mock_provider_only_banner') }}</span>
+                    <Link href="/settings" class="font-medium underline">{{ t('connect_real_model') }}</Link>
+                </template>
+                <template v-else>
+                    <span>{{ t('no_real_model_is_connected_answers_will_be_generated_by') }}<strong>{{ t('built_in_test_model') }}</strong>{{ t('generated_for_trying_out_the_flow_only') }}</span>
+                    <Link href="/settings" class="font-medium underline">{{ t('connect_a_model_in_settings') }}</Link>
+                </template>
             </div>
 
             <form v-if="user" class="mt-4 space-y-3" @submit.prevent="submitQuickAsk">
@@ -140,8 +161,8 @@ async function submitQuickAsk() {
                         class="flex items-center justify-between gap-3 px-4 py-3 text-sm hover:bg-zinc-50"
                     >
                         <span class="min-w-0 truncate font-medium">{{ m.title }}</span>
-                        <span class="shrink-0 font-mono text-[11px] text-zinc-500">
-                            {{ m.latest_run_status || m.status }}
+                        <span class="shrink-0 text-[11px] text-zinc-500">
+                            {{ statusLabel[m.latest_run_status || m.status] || m.latest_run_status || m.status }}
                         </span>
                     </Link>
                 </li>

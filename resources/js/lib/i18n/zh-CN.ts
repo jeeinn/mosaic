@@ -471,4 +471,11 @@ export const zhCN: Partial<Record<MessageKey, string>> = {
     "select_team": "选择智能体团队",
     "each_team_stage_must_select_a_team": "每个智能体团队阶段都必须选择一支团队",
     "team_lead": "团长",
+    "team_lead_must_be_a_member": "\u56e2\u957f\u5fc5\u987b\u662f\u8be5\u667a\u80fd\u4f53\u56e2\u961f\u7684\u6210\u5458",
+    "mock_provider_only_banner": "\u5f53\u524d\u4ec5\u63a5\u5165\u5185\u7f6e\u6d4b\u8bd5\u6a21\u578b\uff0c\u56de\u7b54\u5c06\u7531\u5185\u7f6e\u6d4b\u8bd5\u6a21\u578b\u751f\u6210\uff0c\u4ec5\u7528\u4e8e\u4f53\u9a8c\u6d41\u7a0b\u3002",
+    "connect_real_model": "\u53bb\u8bbe\u7f6e\u63a5\u5165\u771f\u5b9e\u6a21\u578b \u2192",
+    "lead_plan": "\u56e2\u957f\u8ba1\u5212",
+    "lead_plan_declined": "\u56e2\u957f\u62d2\u7edd\u6d3e\u53d1",
+    "lead_synthesis": "\u56e2\u957f\u6536\u5c3e",
+    "view_raw_lead_plan": "\u67e5\u770b\u56e2\u957f\u8ba1\u5212\u539f\u6587",
 };

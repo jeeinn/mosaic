@@ -240,7 +240,6 @@ async function moveProject() {
             </p>
             <p class="mt-1 text-xs text-zinc-600">
                 {{ t('status') }}<span class="font-medium">{{ statusLabel[headerStatus] || headerStatus }}</span>
-                <span class="ml-1 font-mono text-[11px] text-zinc-400">{{ headerStatus }}</span>
             </p>
             <button
                 v-if="mission.can_execute"

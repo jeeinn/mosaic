@@ -27,6 +27,7 @@ const showContext = ref(false);
 const docChoices = ref<{ id: string; title: string }[]>([]);
 const artChoices = ref<{ id: string; name: string; mission_title?: string }[]>([]);
 const picked = ref<string[]>([]);
+const loadingOptions = ref(false);
 
 const selectedProject = computed(() => projects.value.find((p) => p.id === selectedProjectID.value));
 const selectedWorkflow = computed(() => workflows.value.find((w) => w.id === selectedWorkflowID.value));
@@ -38,31 +39,36 @@ const needsRepos = computed(() => {
 });
 
 const canSubmit = computed(() => {
-    if (!goal.value.trim() || !selectedProjectID.value || !selectedWorkflowID.value) return false;
+    if (loadingOptions.value || !goal.value.trim() || !selectedProjectID.value || !selectedWorkflowID.value) return false;
     if (needsRepos.value && projectRepoCount.value < 1) return false;
     return true;
 });
 
 async function loadOptions() {
-    const [p, wf] = await Promise.all([
-        apiFetch<{ items: ProjectSummary[] }>('/api/v1/projects'),
-        apiFetch<{ items: WorkflowRow[] }>('/api/v1/workflows'),
-    ]);
-    if (p.code === 0 && p.data) projects.value = p.data.items;
-    if (wf.code === 0 && wf.data) workflows.value = wf.data.items;
-    // V1.6-A: a preset project (workbench entry) wins over the auto-pick below.
-    if (props.projectId && projects.value.some((x) => x.id === props.projectId)) {
-        selectedProjectID.value = props.projectId;
+    loadingOptions.value = true;
+    try {
+        const [p, wf] = await Promise.all([
+            apiFetch<{ items: ProjectSummary[] }>('/api/v1/projects'),
+            apiFetch<{ items: WorkflowRow[] }>('/api/v1/workflows'),
+        ]);
+        if (p.code === 0 && p.data) projects.value = p.data.items;
+        if (wf.code === 0 && wf.data) workflows.value = wf.data.items;
+        // V1.6-A: a preset project (workbench entry) wins over the auto-pick below.
+        if (props.projectId && projects.value.some((x) => x.id === props.projectId)) {
+            selectedProjectID.value = props.projectId;
+        }
+        if (!selectedProjectID.value && projects.value.length) {
+            const preferDev = projects.value.find((x) => x.kind === 'development');
+            selectedProjectID.value = preferDev?.id || projects.value[0].id;
+        }
+        if (!selectedWorkflowID.value && workflows.value.length) {
+            selectedWorkflowID.value = workflows.value[0].id;
+        }
+        await refreshRepoCount();
+        await loadContextChoices(true);
+    } finally {
+        loadingOptions.value = false;
     }
-    if (!selectedProjectID.value && projects.value.length) {
-        const preferDev = projects.value.find((x) => x.kind === 'development');
-        selectedProjectID.value = preferDev?.id || projects.value[0].id;
-    }
-    if (!selectedWorkflowID.value && workflows.value.length) {
-        selectedWorkflowID.value = workflows.value[0].id;
-    }
-    await refreshRepoCount();
-    await loadContextChoices(true);
 }
 
 async function loadContextChoices(applyPreset = false) {
@@ -195,8 +201,9 @@ onMounted(() => {
 
                 <div>
                     <label class="mb-1 block text-xs font-medium text-zinc-700">{{ t('projects') }}</label>
+                    <p v-if="loadingOptions" class="text-xs text-zinc-400">{{ t('loading') }}</p>
                     <select
-                        v-if="projects.length"
+                        v-else-if="projects.length"
                         v-model="selectedProjectID"
                         class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
                     >
@@ -213,8 +220,9 @@ onMounted(() => {
 
                 <div>
                     <label class="mb-1 block text-xs font-medium text-zinc-700">{{ t('workflows') }}</label>
+                    <p v-if="loadingOptions" class="text-xs text-zinc-400">{{ t('loading') }}</p>
                     <select
-                        v-if="workflows.length"
+                        v-else-if="workflows.length"
                         v-model="selectedWorkflowID"
                         class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
                     >
