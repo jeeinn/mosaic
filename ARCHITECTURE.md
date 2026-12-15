@@ -438,6 +438,8 @@ Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。�
 
 `GET /api/v1/documents?project_id=` 已存在，资料 Tab 直接复用。三条增量均零新表、零迁移。
 
+资料管理补齐（2026-12-15）：`PATCH /api/v1/documents/{document}`（改 `title`/`content`）与 `DELETE /api/v1/documents/{document}`。资料是可变的当前知识；已冻结的 Run 清单持有自身副本，删除或修改资料不影响历史执行。
+
 ### 8.8 上下文继承 API（V1.6-B 增量）
 
 执行器在拼提示词时附上该 Run 已冻结的清单节选（有长度上限）。计划生成器不读取上下文。向导里这一步可选，默认收起；界面只显示资料标题和交付物名称。
