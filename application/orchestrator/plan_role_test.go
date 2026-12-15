@@ -4,20 +4,12 @@ import (
 	"errors"
 	"testing"
 
-	domtm "mosaic/domain/team"
 	domwf "mosaic/domain/workflow"
 )
 
-func testMembers() []domtm.MemberSpec {
-	return []domtm.MemberSpec{
-		{AgentID: "agt_1", AgentVersionID: "agv_1", Responsibility: "research"},
-		{AgentID: "agt_2", AgentVersionID: "agv_2", Responsibility: "writing"},
-	}
-}
-
 // 改名不影响语义：显式 stage_role 必须原样落到 PlanNode.Role。
 func TestBuildDefaultDAGPlanKeepsExplicitRole(t *testing.T) {
-	plan, err := buildDefaultDAGPlan("目标", testMembers(), []domwf.StageSpec{
+	plan, err := buildDefaultDAGPlan("目标", []domwf.StageSpec{
 		{Name: "研究", StageRole: domwf.RoleResearch, AgentID: "agt_1"},
 		{Name: "验证", StageRole: domwf.RoleTest, AgentID: "agt_2"},
 	})
@@ -40,7 +32,7 @@ func TestBuildDefaultDAGPlanKeepsExplicitRole(t *testing.T) {
 
 // 旧版本 stages_json 无 role：按名称回退，行为与改造前一致。
 func TestBuildDefaultDAGPlanFallsBackToLegacyName(t *testing.T) {
-	plan, err := buildDefaultDAGPlan("目标", testMembers(), []domwf.StageSpec{
+	plan, err := buildDefaultDAGPlan("目标", []domwf.StageSpec{
 		{Name: "develop", AgentID: "agt_1"},
 		{Name: "test", AgentID: "agt_2"},
 	})
@@ -54,7 +46,7 @@ func TestBuildDefaultDAGPlanFallsBackToLegacyName(t *testing.T) {
 
 // Human Gate 以 requires_approval 为准：改名后的审批阶段不再生成 WorkItem。
 func TestBuildDefaultDAGPlanSkipsGateByFlag(t *testing.T) {
-	plan, err := buildDefaultDAGPlan("目标", testMembers(), []domwf.StageSpec{
+	plan, err := buildDefaultDAGPlan("目标", []domwf.StageSpec{
 		{Name: "research", StageRole: domwf.RoleResearch, AgentID: "agt_1"},
 		{Name: "合规复核", RequiresApproval: true},
 	})
@@ -70,7 +62,7 @@ func TestBuildDefaultDAGPlanSkipsGateByFlag(t *testing.T) {
 }
 
 func TestBuildDefaultDAGPlanJoinsExplicitBranches(t *testing.T) {
-	plan, err := buildDefaultDAGPlan("目标", testMembers(), []domwf.StageSpec{
+	plan, err := buildDefaultDAGPlan("目标", []domwf.StageSpec{
 		{Name: "调研甲", AgentID: "agt_1"},
 		{Name: "调研乙", AgentID: "agt_2"},
 		{Name: "汇总", AgentID: "agt_1", DependsOn: []string{"调研甲", "调研乙"}},
@@ -86,8 +78,8 @@ func TestBuildDefaultDAGPlanJoinsExplicitBranches(t *testing.T) {
 	}
 }
 
-func TestBuildDefaultDAGPlanRejectsUnmatchedAgent(t *testing.T) {
-	_, err := buildDefaultDAGPlan("目标", testMembers(), []domwf.StageSpec{
+func TestBuildDefaultDAGPlanRejectsMissingAgent(t *testing.T) {
+	_, err := buildDefaultDAGPlan("目标", []domwf.StageSpec{
 		{Name: "nobody", StageRole: domwf.RoleOther},
 	})
 	if err == nil {
@@ -100,7 +92,7 @@ func TestExplicitCycleIsRejectedByValidator(t *testing.T) {
 		{Name: "甲", AgentID: "agt_1", DependsOn: []string{"乙"}},
 		{Name: "乙", AgentID: "agt_2", DependsOn: []string{"甲"}},
 	}
-	plan, err := buildDefaultDAGPlan("目标", testMembers(), stages)
+	plan, err := buildDefaultDAGPlan("目标", stages)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +103,7 @@ func TestExplicitCycleIsRejectedByValidator(t *testing.T) {
 }
 
 func TestBuildDefaultDAGPlanRejectsUnknownDependency(t *testing.T) {
-	_, err := buildDefaultDAGPlan("目标", testMembers(), []domwf.StageSpec{
+	_, err := buildDefaultDAGPlan("目标", []domwf.StageSpec{
 		{Name: "调研", AgentID: "agt_1", DependsOn: []string{"不存在"}},
 	})
 	if err == nil {

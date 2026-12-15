@@ -68,6 +68,7 @@ type teamVerRow struct {
 	TeamID         string    `db:"team_id"`
 	VersionNumber  int64     `db:"version_number"`
 	MembersJSON    string    `db:"members_json"`
+	LeadAgentID    string    `db:"lead_agent_id"`
 	PayloadHash    string    `db:"payload_hash"`
 	CreatedAt      time.Time `db:"created_at"`
 }
@@ -79,6 +80,7 @@ func (r teamVerRow) toDomain() team.TeamVersion {
 		TeamID:         r.TeamID,
 		VersionNumber:  int(r.VersionNumber),
 		MembersJSON:    r.MembersJSON,
+		LeadAgentID:    r.LeadAgentID,
 		PayloadHash:    r.PayloadHash,
 		CreatedAt:      r.CreatedAt.UTC(),
 	}
@@ -105,9 +107,9 @@ func (TeamRepository) CreateWithVersion(ctx context.Context, tc tenancy.TenantCo
 		return err
 	}
 	_, err := db.Exec(ctx,
-		`INSERT INTO team_versions (id, organization_id, team_id, version_number, members_json, payload_hash, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		v.ID, tc.OrganizationID, v.TeamID, v.VersionNumber, v.MembersJSON, v.PayloadHash, v.CreatedAt.UTC())
+		`INSERT INTO team_versions (id, organization_id, team_id, version_number, members_json, lead_agent_id, payload_hash, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		v.ID, tc.OrganizationID, v.TeamID, v.VersionNumber, v.MembersJSON, v.LeadAgentID, v.PayloadHash, v.CreatedAt.UTC())
 	return err
 }
 
@@ -116,9 +118,9 @@ func (TeamRepository) AppendVersion(ctx context.Context, tc tenancy.TenantContex
 		return shared.ErrCrossTenantAccess
 	}
 	if _, err := db.Exec(ctx,
-		`INSERT INTO team_versions (id, organization_id, team_id, version_number, members_json, payload_hash, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		v.ID, tc.OrganizationID, teamID, v.VersionNumber, v.MembersJSON, v.PayloadHash, v.CreatedAt.UTC()); err != nil {
+		`INSERT INTO team_versions (id, organization_id, team_id, version_number, members_json, lead_agent_id, payload_hash, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		v.ID, tc.OrganizationID, teamID, v.VersionNumber, v.MembersJSON, v.LeadAgentID, v.PayloadHash, v.CreatedAt.UTC()); err != nil {
 		return err
 	}
 	res, err := db.Exec(ctx,
@@ -237,7 +239,7 @@ func (r TeamRepository) StampSeedKeyByNames(ctx context.Context, tc tenancy.Tena
 
 func (TeamRepository) FindVersionByID(ctx context.Context, tc tenancy.TenantContext, versionID string) (team.TeamVersion, error) {
 	row, err := db.SelectOne[teamVerRow](ctx,
-		`SELECT id, organization_id, team_id, version_number, members_json, payload_hash, created_at
+		`SELECT id, organization_id, team_id, version_number, members_json, lead_agent_id, payload_hash, created_at
 		 FROM team_versions WHERE organization_id = ? AND id = ?`, tc.OrganizationID, versionID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
@@ -250,7 +252,7 @@ func (TeamRepository) FindVersionByID(ctx context.Context, tc tenancy.TenantCont
 
 func (TeamRepository) ListVersions(ctx context.Context, tc tenancy.TenantContext, teamID string) ([]team.TeamVersion, error) {
 	rows, err := db.Select[teamVerRow](ctx,
-		`SELECT id, organization_id, team_id, version_number, members_json, payload_hash, created_at
+		`SELECT id, organization_id, team_id, version_number, members_json, lead_agent_id, payload_hash, created_at
 		 FROM team_versions WHERE organization_id = ? AND team_id = ? ORDER BY version_number ASC`, tc.OrganizationID, teamID)
 	if err != nil {
 		return nil, err

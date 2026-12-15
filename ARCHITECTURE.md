@@ -204,7 +204,8 @@ ExecutionLoop (护栏检查：循环次数/Token/超时/取消)
 ### 4.3b 阶段依赖与就绪调度（P2-1）
 
 - `StageSpec.depends_on` 引用同一 `WorkflowVersion` 内的阶段名。整份版本都没写该字段时，生成器把节点连到上一个非审批阶段，既有线性预设不变。任一阶段写了依赖后，空列表是根节点，非空列表只连到点名的阶段。
-- Agent 匹配顺序：阶段 `agent_id` → 成员职责 → 阶段名。仍无匹配则计划失败，不按成员下标轮转。
+- **阶段执行者**：非人工审批阶段的 `executor_kind` 为 `agent`（`agent_id`）或 `team`（`team_id`）。人工审批阶段两者都不填。不再按职责或阶段名匹配，也不再 `idx % len` 轮转。
+- **团队节点**：`TeamVersion.lead_agent_id` 指向一名启用成员。外层计划先冻结一张团长工单。团长经 `AgentRuntime` 返回 JSON；编排器校验后把子工单写入同一 Run，并把下游依赖改到收尾工单。子工单开跑前，内部计划写入 `evidence_ledger`（`team_plan`），不回写 `run_snapshots`。Durable Workflow 每完成一张工单从数据库重读未完成节点。
 - Durable Workflow 仍是单个 worker：按依赖领取就绪 WorkItem。一个分支失败只阻塞它的下游，不取消无关兄弟；汇聚节点等全部依赖 `succeeded`。不在 SQLite 写池 = 1 上改成多 worker 真并行。
 - `workflows.Start` 发生在建 Run 的事务提交之后。`Start` 返回错误时，该 Run 从 `queued` CAS 到 `failed`。`Start` 已成功则不改状态。
 
@@ -225,7 +226,7 @@ ExecutionLoop (护栏检查：循环次数/Token/超时/取消)
 ### 5.1 固定模板 + 动态规划
 
 - **`WorkflowTemplate`**：定义必需阶段、阶段约束、是否需要人工审批。
-- **`Planner` Agent**：根据用户 Mission 目标生成候选 `MissionPlan`（DAG 节点与依赖）。
+- **外层流程**由用户固定编排。**团队节点的 Planner** 是该团队的团长：根据本次目标、上游产出和成员名单生成候选子 DAG，或拒绝派发。
 - **`Orchestrator`**：**绝对控制中心**，负责：
   1. 校验 Planner 产出的 DAG（无环检测、必需阶段完整、引用 Agent 权限合法、预估并发/成本未超限）；
   2. 将合法 `MissionPlan` 冻结为快照（`run_snapshots`），拆出 `WorkItem`；
@@ -409,7 +410,7 @@ V1.0 自部署默认使用 SQLite，必须配置：
 
 ### 8.6 编排中心相关 API（增量）
 
-Inertia 页面：`/orchestration` → `/orchestration/agents`；另有 `/orchestration/teams`、`/orchestration/workflows`、`/orchestration/repos`。工作区页不再承载 Agent/Team/Workflow 编辑。
+Inertia 页面：`/orchestration` → `/orchestration/agents`；另有 `/orchestration/teams`、`/orchestration/workflows`、`/orchestration/repos`。工作区页不再承载 Agent/Team/Workflow 编辑。中文界面中 Team 统一称“智能体团队”（Agent Team），不是注册账号用户团队；路由与实体名 `Team` 保持不变。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|

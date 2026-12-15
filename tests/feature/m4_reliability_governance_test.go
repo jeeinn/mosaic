@@ -82,8 +82,8 @@ func TestM4HumanApprovalAC06AndCancellation(t *testing.T) {
 	wfRes := client.PostJSON("/api/v1/workflows", map[string]any{
 		"name": "Research with Human Gate",
 		"stages": []map[string]any{
-			{"name": "research", "required": true},
-			{"name": "report", "required": true},
+			{"name": "research", "required": true, "agent_id": rID},
+			{"name": "report", "required": true, "agent_id": wID},
 			{"name": "human_approval", "required": true, "requires_approval": true},
 		},
 	}).AssertStatus(http.StatusCreated)

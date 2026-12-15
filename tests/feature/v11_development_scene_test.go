@@ -137,7 +137,7 @@ func TestV11DevelopmentSceneAC12c(t *testing.T) {
 	for _, wi := range paused.WorkItems {
 		stages[wi.StageName] = true
 	}
-	for _, name := range []string{"planning", "develop", "test", "review"} {
+	for _, name := range []string{"team", "develop", "test", "review", "synthesis"} {
 		if !stages[name] {
 			t.Fatalf("missing stage %s in %+v", name, paused.WorkItems)
 		}
@@ -183,7 +183,7 @@ func TestV11DevelopmentSceneAC12c(t *testing.T) {
 		} `json:"integrity"`
 	}
 	_ = json.Unmarshal(decodeEnv(t, finalRes.Body).Data, &final)
-	if final.MissionRun.Status != "completed" || !final.Integrity.Verified || final.Integrity.CheckedEntries != 7 || final.Integrity.CheckedArtifacts != 1 {
+	if final.MissionRun.Status != "completed" || !final.Integrity.Verified || final.Integrity.CheckedEntries != 9 || final.Integrity.CheckedArtifacts != 1 {
 		t.Fatalf("completion %+v status=%s", final.Integrity, final.MissionRun.Status)
 	}
 }

@@ -33,7 +33,7 @@ func TestWorkspaceCatalogVersionsAndRunSnapshot(t *testing.T) {
 		"name":        "Catalog Stages",
 		"description": "read only",
 		"stages": []map[string]any{
-			{"name": "planning", "required": true},
+			{"name": "planning", "required": true, "agent_id": agents.Items[0].ID},
 			{"name": "human_approval", "required": true, "requires_approval": true},
 		},
 	}).AssertStatus(http.StatusCreated)

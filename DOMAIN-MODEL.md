@@ -37,7 +37,7 @@
 | Identity & Tenancy | `User` | `users` | `usr_` | 平台登录账号（含 `locale`：`zh-CN` / `en-US`） |
 | Identity & Tenancy | `Organization` | `organizations` | `org_` | 租户、隔离与配额主边界 |
 | Identity & Tenancy | `OrganizationMember` | `organization_members` | `mem_` | 用户在组织中的角色成员关系 |
-| Identity & Tenancy | `Workspace` | `workspaces` | `ws_` | 组织内的项目与团队容器 |
+| Identity & Tenancy | `Workspace` | `workspaces` | `ws_` | 组织内的项目与智能体团队容器 |
 | Project & Knowledge | `Project` | `projects` | `prj_` | 工作上下文、资料与成果容器（含 `kind`） |
 | Project & Knowledge | `Document` | `documents` | `doc_` | 项目参考资料与文本上下文 |
 | Project & Knowledge | `ProjectRepo` | `project_repos` | `rep_` | 项目关联代码仓（V1.4-B 主路径为 SSH URL）；可选 `deploy_credential_id`；历史 `secret_id` HTTPS 只读可暂存 |
@@ -47,8 +47,8 @@
 | Agent & Capability | `Agent` | `agents` | `agt_` | 智能体逻辑标识（`status`: `active` / `archived`；可选 `seed_key` 标识系统预设） |
 | Agent & Capability | `AgentVersion` | `agent_versions` | `agv_` | 不可变的 Agent 配置快照（指令 / `model_provider_id`+`model_name` / 策略）；同名模型靠 Provider 区分网关 |
 | Agent & Capability | `ToolPermission` | `tool_permissions` | `tpm_` | Agent/策略级工具授权声明 |
-| Team & Workflow | `Team` | `teams` | `tm_` | 多 Agent 协作组织（`status`: `active` / `archived`；可选 `seed_key`） |
-| Team & Workflow | `TeamVersion` | `team_versions` | `tmv_` | 不可变的 Team 成员与职责快照 |
+| Team & Workflow | `Team` | `teams` | `tm_` | 智能体团队（Agent Team，非注册用户团队）：可复用 Agent 组合，可作为工作流阶段执行者（`status`: `active` / `archived`；可选 `seed_key`） |
+| Team & Workflow | `TeamVersion` | `team_versions` | `tmv_` | 不可变成员快照，含 `lead_agent_id`（必须是启用成员）。职责标签供团长派活，不用于阶段名匹配 |
 | Team & Workflow | `WorkflowTemplate` | `workflow_templates` | `wft_` | 协作流程模板定义（`status`: `active` / `archived`；可选 `seed_key`） |
 | Team & Workflow | `WorkflowVersion` | `workflow_versions` | `wfv_` | 不可变的 Workflow 模板快照 |
 | Mission & Execution | `Mission` | `missions` | `msn_` | 用户提交的目标定义 |
@@ -118,7 +118,7 @@ Organization (org_)
 
 | 运行形态 | `mission.team_id` | `project.kind` | `project_repos` 数量 | 执行路径 |
 |---|---|---|---|---|
-| **Quick Ask（快速提问）** | `NULL`（业务语义等价 `team_id=0`，无团队绑定） | `general` / 任意 | `0` | 直连单 Agent `NativeRuntime`（跳过 Planner/Orchestrator） |
+| **Quick Ask（快速提问）** | `NULL`（业务语义等价 `team_id=0`，无智能体团队绑定） | `general` / 任意 | `0` | 直连单 Agent `NativeRuntime`（跳过 Planner/Orchestrator） |
 | **M2.5 单 Agent Research 切片** | `NULL`（指定 `default_agent_id`） | `research` | `0` | 单 Research Agent + 工具，生成 Markdown Artifact |
 | **多 Agent 协作 Mission** | 非空 `tm_...` | `research` / `content` | `0` | Planner 生成 DAG → Orchestrator 调度多 Agent |
 | **Development 只读 Patch（V1.1）** | 非空 `tm_...`（或单 Agent） | `development` | `>= 1` | 只读克隆**项目已登记**仓库 → 本地生成 Patch Artifact → 人工审批 |
@@ -133,11 +133,12 @@ Organization (org_)
 - **归档**：Agent / Team / WorkflowTemplate 的产品「删除」= `status=archived`；列表与向导下拉仅显 `active`；版本表仍 Append-Only（禁止物理删 version 行）。
 - **Project 工作台（V1.6-A）**：`projects.name` / `projects.description` 可经 `PATCH /api/v1/projects/{project}` 修改（`kind` 创建后不可变）；任务/交付物/资料的 `project_id` 过滤是查询参数，不新增实体或关联表。
 - **任务补挂项目（V1.6 收官）**：`missions.project_id` 可经 `PATCH /api/v1/missions/{mission}` 显式改挂到正确项目（Quick Ask 未指定项目时落默认项目，创建路径总会带项目；「未归属」仅为防御态）。前置：目标 Project 同租户存在；任务**没有**上下文引用、**没有** `derived_from` 关系（任一方向）。有 Run 时同事务把其 `artifacts.project_id` 随迁（产物证据哈希不含 `project_id`，历史证据链不受影响）；冻结清单不改。不支持"取消挂接"（`project_id` 不允许清空）。
-- **结构化发起**：`POST /api/v1/team-missions` 以 `project_id` + `workflow_template_id` + `goal` 为主；可选 `execute_now`（默认 `true`）。`false` 时仅建 `ready` Mission（持久化 `workflow_template_id`），不建 Run；`POST /api/v1/missions/{id}/execute` 再建 Run 并启动。`team_id` 可空：有覆盖工作流钉死 Agent 的 Team 则绑定；否则 **`team_id=NULL` 独立 Agent**（`default_agent_id` + 工作流 `agent_id` / 组织可用 Agent，`team_version_id` 可空）。显式传入的 `team_id` 仍须覆盖计划内 Agent。Development preset 入参为 `project_id`（+ topic），拒绝裸 `repo_url` 成功路径；`<1` 仓则明确错误。
-- **StageSpec**：可选 `agent_id` / `responsibility` / **`stage_role`** / **`depends_on`**。Planner 优先显式 `agent_id`，再按职责，再按阶段名；三者都空则报错，禁止 `idx % len` 静默改派。`depends_on` 是同一版本内的阶段名。整份版本都没写 `depends_on` 时，每个节点依赖上一个非审批阶段。任一阶段写了 `depends_on` 之后，空列表表示没有上游（可以和其他根并行），非空列表只连到点名的阶段。成环与悬空依赖由既有 DAG 校验拒绝。
+- **结构化发起**：`POST /api/v1/team-missions` 以 `project_id` + `workflow_template_id` + `goal` 为主；可选 `execute_now`（默认 `true`）。`false` 时仅建 `ready` Mission（持久化 `workflow_template_id`），不建 Run；`POST /api/v1/missions/{id}/execute` 再建 Run 并启动。`team_id` 可空：它只表示任务关联的智能体团队，不要求覆盖每个单智能体阶段。阶段执行者写在 `StageSpec` 上。preset 任务仍绑定智能体团队，外层流程是一个团队节点加人工确认。Development preset 入参为 `project_id`（+ topic），拒绝裸 `repo_url` 成功路径；`<1` 仓则明确错误。旧 preset 工作流若还是钉死 Agent 的阶段链，预设置备会追加新版本，不回写。
+- **StageSpec**：`name` / **`executor_kind`**（`agent`｜`team`）/ **`agent_id`** / **`team_id`** / **`stage_role`** / **`depends_on`** / `requires_approval`。非人工审批阶段二选一：`agent` 必须指向同租户 active Agent，`team` 必须指向同租户 active Team 且其当前版本有团长。人工审批阶段不绑定执行者。不再按职责或阶段名匹配，也不再 `idx % len`。`depends_on` 是同一版本内的阶段名；整份版本都没写 `depends_on` 时，每个节点依赖上一个非审批阶段；任一阶段写了 `depends_on` 后，空列表为无上游根节点，非空列表只连点名阶段。成环与悬空依赖由既有 DAG 校验拒绝。
 - **配置快照 `schema_version`（P2-1 起为 1）**：新 Run 的配置根载荷必须带 `schema_version=1`、既有四段配置引用、`plan_snapshot`，以及 `context.manifest_hash`（尚无上下文时为空字符串）。缺 `schema_version` 的历史快照视为版本 0，完整性校验不重算其哈希。V1.6-B 只填写 `manifest_hash`，不改变载荷形状。Manifest 正文将来落独立 Append-Only 表，不写入 `evidence_ledger`。
 - **`stage_role`（V1.5 / P2-2，显式语义，禁止再靠阶段名猜）**：取值 `planning｜research｜report｜writing｜develop｜test｜review｜other`，落 `workflow_versions.stages_json` 与 `work_items.stage_role`。执行器按 **role** 决定特殊行为（`report/writing` 的提示前缀、`develop/test` 的仓库克隆与 `sandbox.test.run` 工作目录）；`stage_name` 仅作展示，用户可任意重命名而不改变行为。
 - **兼容与回退**：`stage_role` 为空时按旧规则从 `stage_name`（`report`/`writing`/`develop`/`test`）推断，仅用于历史版本；新建/改版工作流必须显式写入 role。`human_approval` 阶段以 `requires_approval=true` 为准，名称判断仅为兼容。
+- **智能体团队节点**：`Team` 不是注册账号用户团队。团队版本记录 `lead_agent_id`。团队节点先跑团长；通过校验的子工单带 `parent_node_key`，收尾工单依赖全部出口。内部计划以 `team_plan` 证据冻结，不回写 Append-Only 的 `run_snapshots`。成员之间不通信。
 - **JSON 列消费**：`tool_calls_json` / `payload_json` / 快照类列在跨库（SQLite TEXT vs PG JSONB）回读时空白可能不同；**禁止**把 DB 原文当字符串参与哈希/幂等/测试断言，须先 `json.Unmarshal`（或 Canonical JSON）再比较。框架表 `sessions` / `jobs` / `cache` / `workflow_*` 由 Laravel Go 管理：`sessions.user_id` 必须为 TEXT（与 `usr_` ULID 对齐）；其余框架表类型豁免业务十条禁令但不得被业务代码依赖其方言特性。
 
 ### 4.2 `Event` 与 `AuditLog` 严格边界

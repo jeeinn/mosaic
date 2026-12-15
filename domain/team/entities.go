@@ -39,6 +39,7 @@ type TeamVersion struct {
 	TeamID         string    `json:"team_id"`
 	VersionNumber  int       `json:"version_number"`
 	MembersJSON    string    `json:"members_json"`
+	LeadAgentID    string    `json:"lead_agent_id,omitempty"`
 	PayloadHash    string    `json:"payload_hash"`
 	CreatedAt      time.Time `json:"created_at"`
 }

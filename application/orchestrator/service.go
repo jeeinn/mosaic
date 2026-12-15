@@ -28,12 +28,14 @@ type CreateTeamInput struct {
 	Name        string
 	Description string
 	SeedKey     string
+	LeadAgentID string
 	Members     []domtm.MemberSpec
 }
 
 type UpdateTeamInput struct {
 	Name        string
 	Description string
+	LeadAgentID string
 	Members     []domtm.MemberSpec
 }
 
@@ -210,13 +212,18 @@ func (s *Service) CreateTeam(ctx context.Context, tc tenancy.TenantContext, in C
 		})
 	}
 
-	now := s.clock.NowUTC()
-	teamID := shared.NewID(shared.PrefixTeam)
-	verID := shared.NewID(shared.PrefixTeamVersion)
-	payloadHash, membersJSON, err := shared.PayloadHash(resolved)
+	leadID, err := pickLead(in.LeadAgentID, resolved)
 	if err != nil {
 		return domtm.Team{}, domtm.TeamVersion{}, err
 	}
+	payloadHash, membersJSON, err := teamVersionPayload(leadID, resolved)
+	if err != nil {
+		return domtm.Team{}, domtm.TeamVersion{}, err
+	}
+
+	now := s.clock.NowUTC()
+	teamID := shared.NewID(shared.PrefixTeam)
+	verID := shared.NewID(shared.PrefixTeamVersion)
 
 	tm := domtm.Team{
 		ID:               teamID,
@@ -236,6 +243,7 @@ func (s *Service) CreateTeam(ctx context.Context, tc tenancy.TenantContext, in C
 		TeamID:         teamID,
 		VersionNumber:  1,
 		MembersJSON:    string(membersJSON),
+		LeadAgentID:    leadID,
 		PayloadHash:    payloadHash,
 		CreatedAt:      now,
 	}
@@ -295,7 +303,11 @@ func (s *Service) UpdateTeam(ctx context.Context, tc tenancy.TenantContext, team
 	if desc == "" {
 		desc = existing.Description
 	}
-	payloadHash, membersJSON, err := shared.PayloadHash(resolved)
+	leadID, err := pickLead(in.LeadAgentID, resolved)
+	if err != nil {
+		return domtm.Team{}, domtm.TeamVersion{}, err
+	}
+	payloadHash, membersJSON, err := teamVersionPayload(leadID, resolved)
 	if err != nil {
 		return domtm.Team{}, domtm.TeamVersion{}, err
 	}
@@ -306,6 +318,7 @@ func (s *Service) UpdateTeam(ctx context.Context, tc tenancy.TenantContext, team
 		TeamID:         teamID,
 		VersionNumber:  nextVerNum,
 		MembersJSON:    string(membersJSON),
+		LeadAgentID:    leadID,
 		PayloadHash:    payloadHash,
 		CreatedAt:      now,
 	}
@@ -388,17 +401,71 @@ func normalizeStages(stages []domwf.StageSpec) ([]domwf.StageSpec, error) {
 			seenDep[strings.ToLower(dep)] = true
 			deps = append(deps, dep)
 		}
+		requiresApproval := st.RequiresApproval || domwf.IsApprovalStage(st)
+		kind := strings.ToLower(strings.TrimSpace(st.ExecutorKind))
+		agentID := strings.TrimSpace(st.AgentID)
+		teamID := strings.TrimSpace(st.TeamID)
+		if requiresApproval {
+			kind, agentID, teamID = "", "", ""
+		} else if kind == domwf.ExecutorTeam || (kind == "" && teamID != "") {
+			kind = domwf.ExecutorTeam
+			agentID = ""
+			if teamID == "" {
+				return nil, fmt.Errorf("%w: stage %q must bind an existing team", shared.ErrInvalidArgument, name)
+			}
+		} else {
+			kind = domwf.ExecutorAgent
+			teamID = ""
+			if agentID == "" {
+				return nil, fmt.Errorf("%w: stage %q must bind an existing agent", shared.ErrInvalidArgument, name)
+			}
+		}
 		out = append(out, domwf.StageSpec{
 			Name:             name,
 			Required:         st.Required,
-			RequiresApproval: st.RequiresApproval || domwf.IsApprovalStage(st),
-			AgentID:          strings.TrimSpace(st.AgentID),
-			Responsibility:   strings.TrimSpace(st.Responsibility),
+			RequiresApproval: requiresApproval,
+			ExecutorKind:     kind,
+			AgentID:          agentID,
+			TeamID:           teamID,
 			StageRole:        role,
 			DependsOn:        deps,
 		})
 	}
 	return out, nil
+}
+
+// validateStageAgents ensures every non-approval stage pins an active agent or a team that has a lead.
+func (s *Service) validateStageAgents(ctx context.Context, tc tenancy.TenantContext, stages []domwf.StageSpec) error {
+	for _, st := range stages {
+		if domwf.IsApprovalStage(st) {
+			continue
+		}
+		if st.ExecutorKind == domwf.ExecutorTeam {
+			tm, err := s.teams.FindByID(ctx, tc, st.TeamID)
+			if err != nil {
+				return fmt.Errorf("%w: stage %q team %s not found", shared.ErrInvalidArgument, st.Name, st.TeamID)
+			}
+			if tm.Status == domtm.StatusArchived || tm.CurrentVersionID == "" {
+				return fmt.Errorf("%w: stage %q team %s is not usable", shared.ErrInvalidArgument, st.Name, st.TeamID)
+			}
+			ver, err := s.teams.FindVersionByID(ctx, tc, tm.CurrentVersionID)
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(ver.LeadAgentID) == "" {
+				return fmt.Errorf("%w: stage %q team %s has no lead", shared.ErrInvalidArgument, st.Name, st.TeamID)
+			}
+			continue
+		}
+		agt, err := s.agents.FindByID(ctx, tc, st.AgentID)
+		if err != nil {
+			return fmt.Errorf("%w: stage %q agent %s not found", shared.ErrInvalidArgument, st.Name, st.AgentID)
+		}
+		if agt.Status == domagt.StatusArchived || agt.CurrentVersionID == "" {
+			return fmt.Errorf("%w: stage %q agent %s is not usable", shared.ErrInvalidArgument, st.Name, st.AgentID)
+		}
+	}
+	return nil
 }
 
 func (s *Service) CreateWorkflowTemplate(ctx context.Context, tc tenancy.TenantContext, in CreateWorkflowInput) (domwf.Template, domwf.Version, error) {
@@ -410,6 +477,9 @@ func (s *Service) CreateWorkflowTemplate(ctx context.Context, tc tenancy.TenantC
 	}
 	stages, err := normalizeStages(in.Stages)
 	if err != nil {
+		return domwf.Template{}, domwf.Version{}, err
+	}
+	if err := s.validateStageAgents(ctx, tc, stages); err != nil {
 		return domwf.Template{}, domwf.Version{}, err
 	}
 
@@ -461,6 +531,9 @@ func (s *Service) UpdateWorkflowTemplate(ctx context.Context, tc tenancy.TenantC
 	}
 	stages, err := normalizeStages(in.Stages)
 	if err != nil {
+		return domwf.Template{}, domwf.Version{}, err
+	}
+	if err := s.validateStageAgents(ctx, tc, stages); err != nil {
 		return domwf.Template{}, domwf.Version{}, err
 	}
 	versions, err := s.wfTemplates.ListVersions(ctx, tc, templateID)
@@ -597,7 +670,7 @@ func (s *Service) SubmitTeamMission(ctx context.Context, tc tenancy.TenantContex
 		in.TeamID = ""
 		plan := in.CandidatePlan
 		if plan == nil {
-			auto, buildErr := s.buildPlanForMembers(ctx, tc, members, tpl.CurrentVersionID, goal)
+			auto, buildErr := s.buildPlanForMembers(ctx, tc, tpl.CurrentVersionID, goal)
 			if buildErr != nil {
 				return SubmitTeamMissionResult{}, buildErr
 			}
@@ -1007,7 +1080,13 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 		}
 	}
 
-	plan, err := buildDefaultDAGPlan(msn.Goal, members, stages)
+	plan, err := buildDefaultDAGPlan(msn.Goal, stages)
+	if err != nil {
+		_ = s.missions.TransitionRunStatus(ctx, tc, run.ID, dommsn.RunPlanning, dommsn.RunFailed, err.Error(), s.clock.NowUTC())
+		_ = s.missions.TransitionMissionStatus(ctx, tc, msn.ID, dommsn.MissionRunning, dommsn.MissionFailed, s.clock.NowUTC())
+		return PlanFreezeResult{}, err
+	}
+	plan, err = s.materializeTeamNodes(ctx, tc, msn.Goal, plan)
 	if err != nil {
 		_ = s.missions.TransitionRunStatus(ctx, tc, run.ID, dommsn.RunPlanning, dommsn.RunFailed, err.Error(), s.clock.NowUTC())
 		_ = s.missions.TransitionMissionStatus(ctx, tc, msn.ID, dommsn.MissionRunning, dommsn.MissionFailed, s.clock.NowUTC())
@@ -1029,6 +1108,17 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 			memberVerMap[m.AgentID] = m.AgentVersionID
 			agentVerIDs = append(agentVerIDs, m.AgentVersionID)
 		}
+	}
+	for _, node := range orderedNodes {
+		if _, ok := memberVerMap[node.AgentID]; ok || node.AgentID == "" {
+			continue
+		}
+		agt, findErr := s.agents.FindByID(ctx, tc, node.AgentID)
+		if findErr != nil {
+			return PlanFreezeResult{}, findErr
+		}
+		memberVerMap[node.AgentID] = agt.CurrentVersionID
+		agentVerIDs = append(agentVerIDs, agt.CurrentVersionID)
 	}
 
 	workItems := make([]dommsn.WorkItem, 0, len(orderedNodes))
@@ -1055,6 +1145,7 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 			AgentID:        node.AgentID,
 			AgentVersionID: memberVerMap[node.AgentID],
 			DependsOnJSON:  string(depJSON),
+			TeamVersionID:  node.TeamVersionID,
 			Status:         st,
 			Version:        1,
 			Priority:       node.Priority,
@@ -1233,34 +1324,9 @@ func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantCont
 		return cause
 	}
 
-	promptText := fmt.Sprintf("Mission Goal: %s\nStage: %s\nTask: %s%s", msn.Goal, wi.StageName, wi.Description, upstreamBuf.String())
-	switch domwf.ResolveStageRole(wi.StageRole, wi.StageName) {
-	case domwf.RoleReport:
-		promptText = "[Research] " + msn.Goal + upstreamBuf.String()
-	case domwf.RoleWriting:
-		promptText = "[Content] " + msn.Goal + upstreamBuf.String()
-	case domwf.RoleDevelop:
-		listing, primaryDir, err := s.ensureProjectReposCloned(ctx, tc, msn.ProjectID, run.ID)
-		if err != nil {
-			return failRunningWI(err)
-		}
-		promptText = "[Development] " + msn.Goal + upstreamBuf.String() +
-			"\n\n### Read-only clones\n" + listing +
-			"\n\n### Primary workdir (sandbox default)\n" + primaryDir
-	case domwf.RoleTest:
-		listing, primaryDir, err := s.ensureProjectReposCloned(ctx, tc, msn.ProjectID, run.ID)
-		if err != nil {
-			return failRunningWI(err)
-		}
-		promptText = "[Development Test] " + msn.Goal + upstreamBuf.String() +
-			"\n\n### Read-only clones\n" + listing +
-			"\n\n### Sandbox workdir (primary)\n" + primaryDir +
-			"\nUse tool sandbox.test.run with command=go and args=[\"test\",\"./...\"] (or npm test / pytest). Do not push."
-	}
-	if block, blockErr := s.contextPrompt(ctx, tc, run.ID); blockErr != nil {
-		return failRunningWI(blockErr)
-	} else if block != "" {
-		promptText += "\n\n" + block
+	promptText, promptErr := s.workItemPrompt(ctx, tc, msn, run, wi, upstreamBuf.String(), allItems, execOutByWI)
+	if promptErr != nil {
+		return failRunningWI(promptErr)
 	}
 	_, inputRaw, _ := shared.PayloadHash(map[string]any{"work_item_id": wi.ID, "stage": wi.StageName, "prompt": promptText})
 
@@ -1313,10 +1379,20 @@ func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantCont
 	exeStatus := dommsn.ExecutionSucceeded
 	wiStatus := dommsn.WorkItemSucceeded
 	errMsg := ""
+	var dispatched []dispatchedItem
 	if execErr != nil {
 		exeStatus = dommsn.ExecutionFailed
 		wiStatus = dommsn.WorkItemFailed
 		errMsg = execErr.Error()
+	} else if strings.TrimSpace(wi.TeamVersionID) != "" {
+		var prepErr error
+		dispatched, prepErr = s.prepareLeadDispatch(ctx, tc, wi, execRes.OutputText, finishedAt)
+		if prepErr != nil {
+			exeStatus = dommsn.ExecutionFailed
+			wiStatus = dommsn.WorkItemFailed
+			errMsg = prepErr.Error()
+			execErr = prepErr
+		}
 	}
 
 	exePayload := map[string]any{
@@ -1380,6 +1456,11 @@ func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantCont
 		}
 		if err := s.appendEvidence(txCtx, tc, run.ID, domgov.EvidenceExecutionSealed, exe.ID, exeCanonical, payloadHash, finishedAt); err != nil {
 			return err
+		}
+		if len(dispatched) > 0 {
+			if err := s.persistLeadDispatch(txCtx, tc, wi.NodeKey, dispatched, finishedAt); err != nil {
+				return err
+			}
 		}
 		if err := s.missions.TransitionWorkItemStatus(txCtx, tc, wi.ID, dommsn.WorkItemRunning, wiStatus, finishedAt); err != nil {
 			return err
@@ -1563,7 +1644,7 @@ func (s *Service) resolveSoloMembers(ctx context.Context, tc tenancy.TenantConte
 	return members, members[0].AgentID, nil
 }
 
-func (s *Service) buildPlanForMembers(ctx context.Context, tc tenancy.TenantContext, members []domtm.MemberSpec, wfVerID, goal string) (domwf.MissionPlan, error) {
+func (s *Service) buildPlanForMembers(ctx context.Context, tc tenancy.TenantContext, wfVerID, goal string) (domwf.MissionPlan, error) {
 	wfVer, err := s.wfTemplates.FindVersionByID(ctx, tc, wfVerID)
 	if err != nil {
 		return domwf.MissionPlan{}, err
@@ -1572,7 +1653,11 @@ func (s *Service) buildPlanForMembers(ctx context.Context, tc tenancy.TenantCont
 	if err := json.Unmarshal([]byte(wfVer.StagesJSON), &stages); err != nil {
 		return domwf.MissionPlan{}, err
 	}
-	return buildDefaultDAGPlan(goal, members, stages)
+	plan, err := buildDefaultDAGPlan(goal, stages)
+	if err != nil {
+		return domwf.MissionPlan{}, err
+	}
+	return s.materializeTeamNodes(ctx, tc, goal, plan)
 }
 
 func (s *Service) validatePlanWithMembers(ctx context.Context, tc tenancy.TenantContext, members []domtm.MemberSpec, wfVerID string, plan domwf.MissionPlan) ([]domwf.PlanNode, error) {
@@ -1595,6 +1680,11 @@ func (s *Service) validatePlanWithMembers(ctx context.Context, tc tenancy.Tenant
 	for _, m := range members {
 		if memberActive(m) {
 			allowed[m.AgentID] = true
+		}
+	}
+	for _, n := range plan.Nodes {
+		if n.TeamID != "" && n.AgentID != "" {
+			allowed[n.AgentID] = true
 		}
 	}
 	return domwf.ValidatePlan(plan, agentStages, allowed, 32)
@@ -1649,23 +1739,22 @@ func (s *Service) teamCoversAgents(ctx context.Context, tc tenancy.TenantContext
 }
 
 func (s *Service) buildPlanForVersions(ctx context.Context, tc tenancy.TenantContext, teamVerID, wfVerID, goal string) (domwf.MissionPlan, error) {
-	teamVer, err := s.teams.FindVersionByID(ctx, tc, teamVerID)
-	if err != nil {
+	if _, err := s.teams.FindVersionByID(ctx, tc, teamVerID); err != nil {
 		return domwf.MissionPlan{}, err
 	}
 	wfVer, err := s.wfTemplates.FindVersionByID(ctx, tc, wfVerID)
 	if err != nil {
 		return domwf.MissionPlan{}, err
 	}
-	var members []domtm.MemberSpec
-	if err := json.Unmarshal([]byte(teamVer.MembersJSON), &members); err != nil {
-		return domwf.MissionPlan{}, err
-	}
 	var stages []domwf.StageSpec
 	if err := json.Unmarshal([]byte(wfVer.StagesJSON), &stages); err != nil {
 		return domwf.MissionPlan{}, err
 	}
-	return buildDefaultDAGPlan(goal, members, stages)
+	plan, err := buildDefaultDAGPlan(goal, stages)
+	if err != nil {
+		return domwf.MissionPlan{}, err
+	}
+	return s.materializeTeamNodes(ctx, tc, goal, plan)
 }
 
 func (s *Service) validateCandidatePlan(ctx context.Context, tc tenancy.TenantContext, teamVerID, wfVerID string, plan domwf.MissionPlan) ([]domwf.PlanNode, error) {
@@ -1696,7 +1785,89 @@ func (s *Service) validateCandidatePlan(ctx context.Context, tc tenancy.TenantCo
 			allowedAgents[m.AgentID] = true
 		}
 	}
+	for _, st := range stages {
+		if id := strings.TrimSpace(st.AgentID); id != "" {
+			allowedAgents[id] = true
+		}
+	}
+	for _, n := range plan.Nodes {
+		if n.TeamID != "" && n.AgentID != "" {
+			allowedAgents[n.AgentID] = true
+		}
+	}
 	return domwf.ValidatePlan(plan, agentStages, allowedAgents, 32)
+}
+
+func (s *Service) materializeTeamNodes(ctx context.Context, tc tenancy.TenantContext, goal string, plan domwf.MissionPlan) (domwf.MissionPlan, error) {
+	for i, n := range plan.Nodes {
+		if strings.TrimSpace(n.TeamID) == "" {
+			continue
+		}
+		tm, err := s.teams.FindByID(ctx, tc, n.TeamID)
+		if err != nil {
+			return domwf.MissionPlan{}, err
+		}
+		if tm.Status == domtm.StatusArchived || tm.CurrentVersionID == "" {
+			return domwf.MissionPlan{}, fmt.Errorf("%w: team %s is not usable", shared.ErrInvalidArgument, n.TeamID)
+		}
+		ver, err := s.teams.FindVersionByID(ctx, tc, tm.CurrentVersionID)
+		if err != nil {
+			return domwf.MissionPlan{}, err
+		}
+		if strings.TrimSpace(ver.LeadAgentID) == "" {
+			return domwf.MissionPlan{}, fmt.Errorf("%w: team %s has no lead", shared.ErrInvalidArgument, n.TeamID)
+		}
+		var members []domtm.MemberSpec
+		if err := json.Unmarshal([]byte(ver.MembersJSON), &members); err != nil {
+			return domwf.MissionPlan{}, err
+		}
+		roster := make([]leadRosterMember, 0, len(members))
+		for _, m := range members {
+			if !memberActive(m) {
+				continue
+			}
+			agtVer, vErr := s.agents.FindVersionByID(ctx, tc, m.AgentVersionID)
+			if vErr != nil {
+				return domwf.MissionPlan{}, vErr
+			}
+			var pol domagt.Policies
+			_ = json.Unmarshal([]byte(agtVer.PoliciesJSON), &pol)
+			roster = append(roster, leadRosterMember{
+				AgentID:        m.AgentID,
+				Responsibility: m.Responsibility,
+				Instructions:   agtVer.Instructions,
+				Tools:          strings.Join(pol.AllowedTools, ","),
+			})
+		}
+		plan.Nodes[i].AgentID = ver.LeadAgentID
+		plan.Nodes[i].TeamVersionID = ver.ID
+		plan.Nodes[i].Role = domwf.RolePlanning
+		plan.Nodes[i].Description = leadDispatchPrompt(goal, ver.LeadAgentID, roster)
+	}
+	return plan, nil
+}
+
+func (s *Service) ListSchedulableWork(ctx context.Context, tc tenancy.TenantContext, runID string) ([]PlannedWorkItem, error) {
+	items, err := s.missions.ListWorkItemsByRun(ctx, tc, runID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PlannedWorkItem, 0, len(items))
+	for _, wi := range items {
+		if wi.Status != dommsn.WorkItemPending && wi.Status != dommsn.WorkItemReady {
+			continue
+		}
+		var deps []string
+		_ = json.Unmarshal([]byte(wi.DependsOnJSON), &deps)
+		out = append(out, PlannedWorkItem{
+			WorkItemID: wi.ID,
+			NodeKey:    wi.NodeKey,
+			StageName:  wi.StageName,
+			StageRole:  wi.StageRole,
+			DependsOn:  deps,
+		})
+	}
+	return out, nil
 }
 
 // ensureProjectReposCloned clones every registered project_repo under the run root
@@ -2010,14 +2181,7 @@ func stageTitle(name string) string {
 	return name
 }
 
-func buildDefaultDAGPlan(goal string, members []domtm.MemberSpec, stages []domwf.StageSpec) (domwf.MissionPlan, error) {
-	byResp := make(map[string]string, len(members))
-	for _, m := range members {
-		if memberActive(m) {
-			byResp[strings.ToLower(m.Responsibility)] = m.AgentID
-		}
-	}
-
+func buildDefaultDAGPlan(goal string, stages []domwf.StageSpec) (domwf.MissionPlan, error) {
 	type staged struct {
 		spec domwf.StageSpec
 		idx  int
@@ -2049,16 +2213,14 @@ func buildDefaultDAGPlan(goal string, members []domtm.MemberSpec, stages []domwf
 	var prevKey string
 	for _, st := range built {
 		agentID := strings.TrimSpace(st.spec.AgentID)
-		if agentID == "" {
-			if resp := strings.ToLower(strings.TrimSpace(st.spec.Responsibility)); resp != "" {
-				agentID = byResp[resp]
+		teamID := strings.TrimSpace(st.spec.TeamID)
+		if st.spec.ExecutorKind == domwf.ExecutorTeam || teamID != "" {
+			if teamID == "" {
+				return domwf.MissionPlan{}, fmt.Errorf("%w: stage %q must bind an existing team", shared.ErrInvalidArgument, st.spec.Name)
 			}
-		}
-		if agentID == "" {
-			agentID = byResp[st.name]
-		}
-		if agentID == "" {
-			return domwf.MissionPlan{}, fmt.Errorf("%w: stage %q has no matching agent", shared.ErrInvalidArgument, st.spec.Name)
+			agentID = ""
+		} else if agentID == "" {
+			return domwf.MissionPlan{}, fmt.Errorf("%w: stage %q must bind an existing agent", shared.ErrInvalidArgument, st.spec.Name)
 		}
 		var deps []string
 		if graphMode {
@@ -2083,6 +2245,7 @@ func buildDefaultDAGPlan(goal string, members []domtm.MemberSpec, stages []domwf
 			Stage:       st.name,
 			Role:        domwf.ResolveStageRole(st.spec.StageRole, st.spec.Name),
 			AgentID:     agentID,
+			TeamID:      teamID,
 			DependsOn:   deps,
 			Priority:    len(stages) - st.idx,
 		})

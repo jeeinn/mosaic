@@ -68,8 +68,8 @@ func TestM5DemoAFull5AgentResearchTeamE2E(t *testing.T) {
 	if pausedDetail.MissionRun.Status != "waiting_approval" {
 		t.Fatalf("Demo A expected waiting_approval, got %q", pausedDetail.MissionRun.Status)
 	}
-	if len(pausedDetail.WorkItems) != 5 || len(pausedDetail.Executions) != 5 {
-		t.Fatalf("Demo A expected 5 work items & 5 executions (Planner/Researcher/Analyst/Writer/Reviewer), got wi=%d exe=%d",
+	if len(pausedDetail.WorkItems) != 6 || len(pausedDetail.Executions) != 6 {
+		t.Fatalf("Demo A expected lead + 4 members + synthesis, got wi=%d exe=%d",
 			len(pausedDetail.WorkItems), len(pausedDetail.Executions))
 	}
 	distinctAgents := map[string]bool{}
@@ -113,8 +113,8 @@ func TestM5DemoAFull5AgentResearchTeamE2E(t *testing.T) {
 	if finalDetail.Mission.Status != "completed" || finalDetail.MissionRun.Status != "completed" {
 		t.Fatalf("Demo A expected completed, got mission=%s run=%s", finalDetail.Mission.Status, finalDetail.MissionRun.Status)
 	}
-	if !finalDetail.Integrity.Verified || finalDetail.Integrity.CheckedEntries != 8 || finalDetail.Integrity.CheckedArtifacts != 1 {
-		t.Fatalf("Demo A expected verified 8-node SHA-256 evidence chain, got: %+v", finalDetail.Integrity)
+	if !finalDetail.Integrity.Verified || finalDetail.Integrity.CheckedEntries != 10 || finalDetail.Integrity.CheckedArtifacts != 1 {
+		t.Fatalf("Demo A expected verified 10-node SHA-256 evidence chain, got: %+v", finalDetail.Integrity)
 	}
 
 	dlRes := client.Get("/api/v1/artifacts/" + pausedDetail.Artifacts[0].ID + "/download").AssertOK()

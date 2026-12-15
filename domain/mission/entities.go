@@ -43,22 +43,26 @@ type MissionRun struct {
 }
 
 type WorkItem struct {
-	ID             string         `json:"id"`
-	OrganizationID string         `json:"organization_id"`
-	MissionRunID   string         `json:"mission_run_id"`
-	NodeKey        string         `json:"node_key,omitempty"`
-	StageName      string         `json:"stage_name,omitempty"`
-	StageRole      string         `json:"stage_role,omitempty"`
-	Title          string         `json:"title"`
-	Description    string         `json:"description"`
-	AgentID        string         `json:"agent_id"`
-	AgentVersionID string         `json:"agent_version_id"`
-	DependsOnJSON  string         `json:"depends_on_json"`
-	Status         WorkItemStatus `json:"status"`
-	Version        int            `json:"version"`
-	Priority       int            `json:"priority"`
-	CreatedAt      time.Time      `json:"created_at"`
-	UpdatedAt      time.Time      `json:"updated_at"`
+	ID             string `json:"id"`
+	OrganizationID string `json:"organization_id"`
+	MissionRunID   string `json:"mission_run_id"`
+	NodeKey        string `json:"node_key,omitempty"`
+	StageName      string `json:"stage_name,omitempty"`
+	StageRole      string `json:"stage_role,omitempty"`
+	Title          string `json:"title"`
+	Description    string `json:"description"`
+	AgentID        string `json:"agent_id"`
+	AgentVersionID string `json:"agent_version_id"`
+	DependsOnJSON  string `json:"depends_on_json"`
+	// ParentNodeKey groups a team lead's child work items under the outer team node.
+	ParentNodeKey string `json:"parent_node_key,omitempty"`
+	// TeamVersionID is set only on the lead dispatch work item.
+	TeamVersionID string         `json:"team_version_id,omitempty"`
+	Status        WorkItemStatus `json:"status"`
+	Version       int            `json:"version"`
+	Priority      int            `json:"priority"`
+	CreatedAt     time.Time      `json:"created_at"`
+	UpdatedAt     time.Time      `json:"updated_at"`
 }
 
 type Execution struct {
@@ -145,6 +149,7 @@ type MissionRepository interface {
 	FindWorkItem(ctx context.Context, tc tenancy.TenantContext, workItemID string) (WorkItem, error)
 	ListWorkItemsByRun(ctx context.Context, tc tenancy.TenantContext, runID string) ([]WorkItem, error)
 	TransitionWorkItemStatus(ctx context.Context, tc tenancy.TenantContext, workItemID string, from, to WorkItemStatus, updatedAt time.Time) error
+	UpdateWorkItemDepends(ctx context.Context, tc tenancy.TenantContext, workItemID, dependsJSON string, updatedAt time.Time) error
 
 	FindExecution(ctx context.Context, tc tenancy.TenantContext, executionID string) (Execution, error)
 	ListExecutionsByRun(ctx context.Context, tc tenancy.TenantContext, runID string) ([]Execution, error)

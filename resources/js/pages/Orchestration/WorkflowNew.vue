@@ -4,7 +4,7 @@ import { router } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import { apiFetch } from '@/lib/api';
 import { useToast } from '@/composables/useToast';
-import type { AgentRow, AppPageProps } from '@/lib/types';
+import type { AgentRow, AppPageProps, TeamRow } from '@/lib/types';
 import { t } from '@/lib/i18n';
 
 const props = defineProps<AppPageProps>();
@@ -24,8 +24,9 @@ type StageDraft = {
     name: string;
     required: boolean;
     requires_approval: boolean;
+    executor_kind: 'agent' | 'team';
     agent_id: string;
-    responsibility: string;
+    team_id: string;
     nameMode: 'preset' | 'custom';
 };
 
@@ -36,26 +37,32 @@ function toDraft(partial: Partial<StageDraft> & { name?: string }): StageDraft {
         name,
         required: partial.required !== false,
         requires_approval: !!partial.requires_approval,
+        executor_kind: partial.executor_kind || 'agent',
         agent_id: partial.agent_id || '',
-        responsibility: partial.responsibility || '',
+        team_id: partial.team_id || '',
         nameMode: name && !isPreset ? 'custom' : 'preset',
     };
 }
 
 const agents = ref<AgentRow[]>([]);
+const teams = ref<TeamRow[]>([]);
 const form = ref({
     name: '',
     description: '',
     stages: [
-        toDraft({ name: 'planning', responsibility: 'planning' }),
+        toDraft({ name: 'planning' }),
         toDraft({ name: 'execution' }),
         toDraft({ name: 'human_approval', requires_approval: true }),
     ] as StageDraft[],
 });
 
 async function load() {
-    const ag = await apiFetch<{ items: AgentRow[] }>('/api/v1/agents');
+    const [ag, tm] = await Promise.all([
+        apiFetch<{ items: AgentRow[] }>('/api/v1/agents'),
+        apiFetch<{ items: TeamRow[] }>('/api/v1/teams'),
+    ]);
     if (ag.code === 0 && ag.data) agents.value = ag.data.items;
+    if (tm.code === 0 && tm.data) teams.value = tm.data.items;
 }
 
 function addStage() {
@@ -91,10 +98,18 @@ function onPresetSelect(st: StageDraft, value: string) {
     }
     st.nameMode = 'preset';
     st.name = value;
-    if (value === 'human_approval') st.requires_approval = true;
+    if (value === 'human_approval') {
+        st.requires_approval = true;
+        st.agent_id = '';
+        st.team_id = '';
+    }
 }
 
 function onApprovalToggle(st: StageDraft) {
+    if (st.requires_approval) {
+        st.agent_id = '';
+        st.team_id = '';
+    }
     if (st.requires_approval && !st.name.trim()) {
         st.name = 'human_approval';
         st.nameMode = 'preset';
@@ -106,19 +121,27 @@ async function submit() {
         toast.error(t('enter_a_name'));
         return;
     }
-    const stages = form.value.stages
-        .filter((s) => s.name.trim())
-        .map((s) => ({
-            name: s.name.trim(),
-            required: s.required !== false,
-            requires_approval: !!s.requires_approval,
-            agent_id: s.agent_id || undefined,
-            responsibility: s.responsibility.trim() || undefined,
-        }));
-    if (stages.length === 0) {
+    const filled = form.value.stages.filter((s) => s.name.trim());
+    if (filled.length === 0) {
         toast.error(t('at_least_one_stage_is_required'));
         return;
     }
+    if (filled.some((s) => !s.requires_approval && s.executor_kind === 'agent' && !s.agent_id)) {
+        toast.error(t('each_non_approval_stage_must_select_an_agent'));
+        return;
+    }
+    if (filled.some((s) => !s.requires_approval && s.executor_kind === 'team' && !s.team_id)) {
+        toast.error(t('each_team_stage_must_select_a_team'));
+        return;
+    }
+    const stages = filled.map((s) => ({
+        name: s.name.trim(),
+        required: s.required !== false,
+        requires_approval: !!s.requires_approval,
+        executor_kind: s.requires_approval ? undefined : s.executor_kind,
+        agent_id: s.requires_approval || s.executor_kind !== 'agent' ? undefined : s.agent_id,
+        team_id: s.requires_approval || s.executor_kind !== 'team' ? undefined : s.team_id,
+    }));
     const json = await apiFetch('/api/v1/workflows', {
         method: 'POST',
         body: JSON.stringify({
@@ -152,7 +175,7 @@ async function submit() {
                 <div
                     v-for="(st, idx) in form.stages"
                     :key="'c-' + idx"
-                    class="grid gap-2 rounded border border-zinc-100 bg-zinc-50 p-2 lg:grid-cols-[minmax(8rem,1fr)_minmax(8rem,1fr)_minmax(6rem,1fr)_auto]"
+                    class="grid gap-2 rounded border border-zinc-100 bg-zinc-50 p-2 lg:grid-cols-[minmax(8rem,1fr)_7rem_minmax(8rem,1fr)_auto]"
                 >
                     <div class="space-y-1">
                         <select
@@ -172,11 +195,18 @@ async function submit() {
                             </button>
                         </template>
                     </div>
-                    <select v-model="st.agent_id" class="rounded border border-zinc-300 px-2 py-1 text-xs">
-                        <option value="">{{ t('matched_by_responsibility') }}</option>
+                    <select v-model="st.executor_kind" :disabled="st.requires_approval" class="rounded border border-zinc-300 px-2 py-1 text-xs disabled:bg-zinc-100 disabled:text-zinc-400">
+                        <option value="agent">{{ t('single_agent_node') }}</option>
+                        <option value="team">{{ t('agent_team_node') }}</option>
+                    </select>
+                    <select v-if="st.executor_kind === 'team'" v-model="st.team_id" :disabled="st.requires_approval" class="rounded border border-zinc-300 px-2 py-1 text-xs disabled:bg-zinc-100 disabled:text-zinc-400">
+                        <option value="" disabled>{{ st.requires_approval ? t('human_gate_no_agent') : t('select_team') }}</option>
+                        <option v-for="tm in teams" :key="tm.id" :value="tm.id">{{ tm.name }}</option>
+                    </select>
+                    <select v-else v-model="st.agent_id" :disabled="st.requires_approval" class="rounded border border-zinc-300 px-2 py-1 text-xs disabled:bg-zinc-100 disabled:text-zinc-400">
+                        <option value="" disabled>{{ st.requires_approval ? t('human_gate_no_agent') : t('select_agent') }}</option>
                         <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>
                     </select>
-                    <input v-model="st.responsibility" :placeholder="t('responsibility_optional')" class="rounded border border-zinc-300 px-2 py-1 text-xs" />
                     <div class="flex flex-wrap items-center gap-2 text-xs">
                         <label class="flex items-center gap-1">
                             <input v-model="st.requires_approval" type="checkbox" @change="onApprovalToggle(st)" />

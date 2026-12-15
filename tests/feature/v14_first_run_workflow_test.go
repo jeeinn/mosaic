@@ -158,8 +158,8 @@ func TestV14FirstRunDefaultSeedNamesZhCN(t *testing.T) {
 		{"/api/v1/projects", "自动创建，用于零配置调研与快速提问。"},
 		{"/api/v1/agents", "默认调研智能体"},
 		{"/api/v1/agents", "自动创建，用于快速提问和调研任务。"},
-		{"/api/v1/teams", "默认调研团队"},
-		{"/api/v1/teams", "自动创建的默认团队。"},
+		{"/api/v1/teams", "默认调研智能体团队"},
+		{"/api/v1/teams", "自动创建的默认智能体团队。"},
 		{"/api/v1/workflows", "默认调研流程"},
 		{"/api/v1/workflows", "自动创建的零配置流程：规划 → 调研 → 报告 → 人工确认。"},
 	}

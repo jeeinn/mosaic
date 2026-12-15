@@ -40,9 +40,9 @@ func (MissionRepository) CreateMissionBundle(ctx context.Context, tc tenancy.Ten
 		return err
 	}
 	if _, err := db.Exec(ctx,
-		`INSERT INTO work_items (id, organization_id, mission_run_id, node_key, stage_name, stage_role, title, description, agent_id, agent_version_id, depends_on_json, status, version, priority, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		wi.ID, tc.OrganizationID, wi.MissionRunID, wi.NodeKey, wi.StageName, wi.StageRole, wi.Title, wi.Description, wi.AgentID, wi.AgentVersionID, wi.DependsOnJSON, string(wi.Status), wi.Version, wi.Priority, wi.CreatedAt.UTC(), wi.UpdatedAt.UTC()); err != nil {
+		`INSERT INTO work_items (id, organization_id, mission_run_id, node_key, stage_name, stage_role, title, description, agent_id, agent_version_id, depends_on_json, parent_node_key, team_version_id, status, version, priority, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		wi.ID, tc.OrganizationID, wi.MissionRunID, wi.NodeKey, wi.StageName, wi.StageRole, wi.Title, wi.Description, wi.AgentID, wi.AgentVersionID, wi.DependsOnJSON, wi.ParentNodeKey, wi.TeamVersionID, string(wi.Status), wi.Version, wi.Priority, wi.CreatedAt.UTC(), wi.UpdatedAt.UTC()); err != nil {
 		return err
 	}
 	_, err := db.Exec(ctx,
@@ -96,9 +96,9 @@ func (MissionRepository) CreateWorkItems(ctx context.Context, tc tenancy.TenantC
 			return shared.ErrCrossTenantAccess
 		}
 		if _, err := db.Exec(ctx,
-			`INSERT INTO work_items (id, organization_id, mission_run_id, node_key, stage_name, stage_role, title, description, agent_id, agent_version_id, depends_on_json, status, version, priority, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			wi.ID, tc.OrganizationID, wi.MissionRunID, wi.NodeKey, wi.StageName, wi.StageRole, wi.Title, wi.Description, wi.AgentID, wi.AgentVersionID, wi.DependsOnJSON, string(wi.Status), wi.Version, wi.Priority, wi.CreatedAt.UTC(), wi.UpdatedAt.UTC()); err != nil {
+			`INSERT INTO work_items (id, organization_id, mission_run_id, node_key, stage_name, stage_role, title, description, agent_id, agent_version_id, depends_on_json, parent_node_key, team_version_id, status, version, priority, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			wi.ID, tc.OrganizationID, wi.MissionRunID, wi.NodeKey, wi.StageName, wi.StageRole, wi.Title, wi.Description, wi.AgentID, wi.AgentVersionID, wi.DependsOnJSON, wi.ParentNodeKey, wi.TeamVersionID, string(wi.Status), wi.Version, wi.Priority, wi.CreatedAt.UTC(), wi.UpdatedAt.UTC()); err != nil {
 			return err
 		}
 	}
@@ -353,6 +353,8 @@ type workItemRow struct {
 	AgentID        string    `db:"agent_id"`
 	AgentVersionID string    `db:"agent_version_id"`
 	DependsOnJSON  string    `db:"depends_on_json"`
+	ParentNodeKey  string    `db:"parent_node_key"`
+	TeamVersionID  string    `db:"team_version_id"`
 	Status         string    `db:"status"`
 	Version        int64     `db:"version"`
 	Priority       int64     `db:"priority"`
@@ -373,6 +375,8 @@ func (r workItemRow) toDomain() mission.WorkItem {
 		AgentID:        r.AgentID,
 		AgentVersionID: r.AgentVersionID,
 		DependsOnJSON:  r.DependsOnJSON,
+		ParentNodeKey:  r.ParentNodeKey,
+		TeamVersionID:  r.TeamVersionID,
 		Status:         mission.WorkItemStatus(r.Status),
 		Version:        int(r.Version),
 		Priority:       int(r.Priority),
@@ -383,7 +387,7 @@ func (r workItemRow) toDomain() mission.WorkItem {
 
 func (MissionRepository) FindWorkItem(ctx context.Context, tc tenancy.TenantContext, workItemID string) (mission.WorkItem, error) {
 	row, err := db.SelectOne[workItemRow](ctx,
-		`SELECT id, organization_id, mission_run_id, node_key, stage_name, stage_role, title, description, agent_id, agent_version_id, depends_on_json, status, version, priority, created_at, updated_at
+		`SELECT id, organization_id, mission_run_id, node_key, stage_name, stage_role, title, description, agent_id, agent_version_id, depends_on_json, parent_node_key, team_version_id, status, version, priority, created_at, updated_at
 		 FROM work_items WHERE organization_id = ? AND id = ?`, tc.OrganizationID, workItemID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
@@ -396,7 +400,7 @@ func (MissionRepository) FindWorkItem(ctx context.Context, tc tenancy.TenantCont
 
 func (MissionRepository) ListWorkItemsByRun(ctx context.Context, tc tenancy.TenantContext, runID string) ([]mission.WorkItem, error) {
 	rows, err := db.Select[workItemRow](ctx,
-		`SELECT id, organization_id, mission_run_id, node_key, stage_name, stage_role, title, description, agent_id, agent_version_id, depends_on_json, status, version, priority, created_at, updated_at
+		`SELECT id, organization_id, mission_run_id, node_key, stage_name, stage_role, title, description, agent_id, agent_version_id, depends_on_json, parent_node_key, team_version_id, status, version, priority, created_at, updated_at
 		 FROM work_items WHERE organization_id = ? AND mission_run_id = ? ORDER BY priority DESC, id ASC`, tc.OrganizationID, runID)
 	if err != nil {
 		return nil, err
@@ -420,6 +424,21 @@ func (MissionRepository) TransitionWorkItemStatus(ctx context.Context, tc tenanc
 		return err
 	}
 	return AssertCAS(res)
+}
+
+func (MissionRepository) UpdateWorkItemDepends(ctx context.Context, tc tenancy.TenantContext, workItemID, dependsJSON string, updatedAt time.Time) error {
+	res, err := db.Exec(ctx,
+		`UPDATE work_items SET depends_on_json = ?, updated_at = ?
+		 WHERE organization_id = ? AND id = ? AND status = ?`,
+		dependsJSON, updatedAt.UTC(), tc.OrganizationID, workItemID, string(mission.WorkItemPending))
+	if err != nil {
+		return err
+	}
+	aff, _ := res.RowsAffected()
+	if aff == 0 {
+		return shared.ErrStateConflict
+	}
+	return nil
 }
 
 type executionRow struct {

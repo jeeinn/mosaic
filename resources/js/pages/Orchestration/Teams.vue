@@ -23,6 +23,7 @@ const createForm = ref({
     workspace_id: '',
     name: '',
     description: '',
+    lead_agent_id: '',
     members: [{ agent_id: '', responsibility: 'analyst', enabled: true }] as MemberDraft[],
 });
 
@@ -30,7 +31,9 @@ function resetCreateForm() {
     createForm.value.name = '';
     createForm.value.description = '';
     createForm.value.workspace_id = workspaces.value[0]?.id || '';
-    createForm.value.members = [{ agent_id: agents.value[0]?.id || '', responsibility: 'analyst', enabled: true }];
+    const first = agents.value[0]?.id || '';
+    createForm.value.members = [{ agent_id: first, responsibility: 'analyst', enabled: true }];
+    createForm.value.lead_agent_id = first;
 }
 
 function openCreate() {
@@ -83,6 +86,7 @@ async function createTeam() {
             workspace_id: createForm.value.workspace_id,
             name: createForm.value.name.trim(),
             description: createForm.value.description.trim(),
+            lead_agent_id: createForm.value.lead_agent_id,
             members: createForm.value.members,
         }),
     });
@@ -169,6 +173,14 @@ async function confirmArchive() {
                     <input v-model="createForm.name" required :placeholder="t('name')" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
                 </div>
                 <input v-model="createForm.description" :placeholder="t('description')" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                <label class="block text-[11px] text-zinc-500">
+                    {{ t('team_lead') }}
+                    <select v-model="createForm.lead_agent_id" class="mt-1 w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                        <option v-for="m in createForm.members" :key="m.agent_id" :value="m.agent_id">
+                            {{ agents.find((a) => a.id === m.agent_id)?.name || m.agent_id }}
+                        </option>
+                    </select>
+                </label>
                 <div v-for="(m, idx) in createForm.members" :key="idx" class="flex flex-wrap gap-2">
                     <select v-model="m.agent_id" class="min-w-40 flex-1 rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
                         <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>

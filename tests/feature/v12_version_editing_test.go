@@ -106,8 +106,8 @@ func TestV12ControlledVersionEditingAndIsolation(t *testing.T) {
 		"name":        "Editable Workflow",
 		"description": "v1 stages",
 		"stages": []map[string]any{
-			{"name": "planning", "required": true},
-			{"name": "execution", "required": true},
+			{"name": "planning", "required": true, "agent_id": agtOut.Agent.ID},
+			{"name": "execution", "required": true, "agent_id": agtOut.Agent.ID},
 		},
 	}).AssertStatus(http.StatusCreated)
 	var wfOut struct {
@@ -125,8 +125,8 @@ func TestV12ControlledVersionEditingAndIsolation(t *testing.T) {
 		"name":        "Editable Workflow v2",
 		"description": "with approval",
 		"stages": []map[string]any{
-			{"name": "planning", "required": true},
-			{"name": "execution", "required": true},
+			{"name": "planning", "required": true, "agent_id": agtOut.Agent.ID},
+			{"name": "execution", "required": true, "agent_id": agtOut.Agent.ID},
 			{"name": "human_approval", "required": true, "requires_approval": true},
 		},
 	}).AssertOK()

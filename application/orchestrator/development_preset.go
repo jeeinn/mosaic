@@ -7,7 +7,6 @@ import (
 
 	"mosaic/domain/shared"
 	"mosaic/domain/tenancy"
-	domwf "mosaic/domain/workflow"
 )
 
 func developmentPreset() scenePreset {
@@ -17,7 +16,7 @@ func developmentPreset() scenePreset {
 			{
 				Key:            "planner",
 				Responsibility: "planning",
-				Instructions:   "Break the change request into a small patch plan. Do not push, open a pull request, or request write credentials.",
+				Instructions:   "You are the team lead. Assign development, test, and review to members. Do not write the patch yourself. Do not push or open a pull request. Decline when the roster cannot do the work.",
 				AllowedTools:   []string{"project.read"},
 			},
 			{
@@ -38,13 +37,6 @@ func developmentPreset() scenePreset {
 				Instructions:   "Check the patch is local-only and ready for the user to download, apply, test, and push themselves.",
 				AllowedTools:   []string{"project.read"},
 			},
-		},
-		Stages: []domwf.StageSpec{
-			{Name: "planning", Required: true, StageRole: domwf.RolePlanning},
-			{Name: "develop", Required: true, StageRole: domwf.RoleDevelop},
-			{Name: "test", Required: true, StageRole: domwf.RoleTest},
-			{Name: "review", Required: true, StageRole: domwf.RoleReview},
-			{Name: "human_approval", Required: true, RequiresApproval: true},
 		},
 	}
 }

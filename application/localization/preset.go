@@ -30,8 +30,8 @@ type PresetKnownNames struct {
 var presetTexts = map[string]map[string]PresetText{
 	"research": {
 		LocaleZhCN: {
-			TeamName:            "Mosaic 调研团队（5 个智能体）",
-			TeamDescription:     "自动创建的 5 智能体调研团队（Demo A：规划、调研、分析、撰写、评审）。",
+			TeamName:            "Mosaic 调研智能体团队（5 个智能体）",
+			TeamDescription:     "自动创建的调研智能体团队（Demo A：5 个智能体，覆盖规划、调研、分析、撰写、评审）。",
 			WorkflowName:        "调研 5 智能体 + 人工确认",
 			WorkflowDescription: "规划 → 调研 → 分析 → 报告 → 评审 → 人工确认",
 			AgentNote:           "预设 Demo A ",
@@ -60,8 +60,8 @@ var presetTexts = map[string]map[string]PresetText{
 	},
 	"content": {
 		LocaleZhCN: {
-			TeamName:            "Mosaic 内容团队（5 个智能体）",
-			TeamDescription:     "自动创建的 5 智能体内容团队（规划、调研、撰写、编辑、评审）。",
+			TeamName:            "Mosaic 内容智能体团队（5 个智能体）",
+			TeamDescription:     "自动创建的内容智能体团队（5 个智能体：规划、调研、撰写、编辑、评审）。",
 			WorkflowName:        "内容 5 智能体 + 人工确认",
 			WorkflowDescription: "规划 → 调研 → 撰写 → 编辑 → 评审 → 人工确认",
 			AgentNote:           "预设 Content ",
@@ -90,8 +90,8 @@ var presetTexts = map[string]map[string]PresetText{
 	},
 	"development": {
 		LocaleZhCN: {
-			TeamName:            "Mosaic 研发团队（4 个智能体 + 沙箱）",
-			TeamDescription:     "自动创建的研发团队（规划、开发、测试、评审），支持只读克隆、本地补丁与白名单 sandbox.test.run。",
+			TeamName:            "Mosaic 研发智能体团队（4 个智能体 + 沙箱）",
+			TeamDescription:     "自动创建的研发智能体团队（规划、开发、测试、评审），支持只读克隆、本地补丁与白名单 sandbox.test.run。",
 			WorkflowName:        "研发 4 智能体 + 人工确认",
 			WorkflowDescription: "规划 → 开发 → 测试 → 评审 → 人工确认",
 			AgentNote:           "预设 Development ",

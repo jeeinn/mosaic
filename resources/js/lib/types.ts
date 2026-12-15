@@ -56,10 +56,14 @@ export interface IntegrityReport {
 
 export interface WorkItemDetail {
     id: string;
+    node_key?: string;
     stage_name?: string;
     title: string;
+    description?: string;
     status: string;
     agent_version_id: string;
+    parent_node_key?: string;
+    team_version_id?: string;
 }
 
 export interface ApprovalDetail {

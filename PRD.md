@@ -28,7 +28,7 @@ Mosaic 是一个面向个人开发者与小团队的通用 **AI Collaboration Pl
 
 核心目标：
 
-> **让用户从直接操作 AI，转变为管理一支能够协作完成工作的 AI 团队，并交付可独立验证的工作成果。**
+> **让用户从直接操作 AI，转变为管理一支能够协作完成工作的 AI 智能体团队，并交付可独立验证的工作成果。**
 
 ### 2.2 核心工作模型
 
@@ -60,7 +60,7 @@ Mosaic 将全部配置按使用频率与作用域划分为 **四层（L0–L3）
 |---|---|---|---|
 | **L0 全局** | 实例 / 个人账户 | 用户账号、默认模型提供商 Key | 首次登录引导或一键配置 1 个 Model Provider Key 即可开干（本地调试支持 Mock Provider） |
 | **L1 组织** | Organization / Workspace | 成员与 RBAC、默认 Workspace、配额、审计设置 | **首登自动置备** 默认组织（`{用户名}的组织`）+ 默认工作区（`默认工作区`）；名称/说明随注册 locale 生成（首期 zh-CN / en-US） |
-| **L2 项目与团队** | Project / Team / Agent / Workflow | 项目背景资料、多 Agent 团队、自定义 Workflow 模板 | **首登自动置备** 默认项目（`默认调研项目`）+ 默认调研团队 + `1 个内置默认智能体`；名称/说明随注册 locale 生成，语言切换不重命名已置备实体 |
+| **L2 项目与智能体团队** | Project / Team / Agent / Workflow | 项目背景资料、多 Agent 智能体团队、自定义 Workflow 模板 | **首登自动置备** 默认项目（`默认调研项目`）+ 默认调研智能体团队 + `1 个内置默认智能体`；名称/说明随注册 locale 生成，语言切换不重命名已置备实体 |
 | **L3 任务** | Mission / MissionRun | 用户目标描述、附加输入、人工审批决策 | **用户唯一必填层**：Quick Ask 或「新建任务」向导提交目标 |
 
 ### 3.1 首登自动置备（Auto-Provision）产品要求
@@ -93,6 +93,7 @@ Mosaic 将全部配置按使用频率与作用域划分为 **四层（L0–L3）
    - 固定路径：**目标** → **选 Project** → **选 Workflow** → **开始**。
    - VCS 仓挂在 Project 上（`project_repos`）；向导只展示已绑定仓库数量摘要，不内联登记仓。
    - 向导内**不**新建/编辑 Agent、Team、Workflow、仓库；缺配置时只链到对应编排页或工作区。
+- **术语**：`Team` 是**智能体团队**（Agent Team），由多个 Agent 组成，不是注册账号用户组建的人类团队；组织成员/账号仍称“成员/用户”。中文界面统一使用“智能体团队”。
    - 提交主路径：`POST /api/v1/team-missions`（`project_id` + `workflow_template_id` + `goal`；`team_id` 可选——有覆盖工作流 Agent 的 Team 则绑定，否则 `team_id=NULL` 走独立 Agent）。
    - 首页 **Quick Ask** 一框保留（零门槛，不经向导）。场景 preset API（research/content/development）可保留兼容/测试；UI 主路径不再依赖向导内模板卡。
 
@@ -117,7 +118,7 @@ Mosaic
   ├── Missions（/missions、/missions/{id}：列表、发起、执行详情与审批）
   ├── Artifacts（/artifacts：成果库、预览、下载与 SHA-256 校验状态）
   ├── Workspace（/workspace：Workspace / Project / 项目资料）
-  ├── 编排（/orchestration：二级 Agents · Teams · Workflows · 仓库）
+  ├── 编排（/orchestration：二级 Agents · 智能体团队 · Workflows · 仓库）
   └── Settings（/settings：模型提供商、Secret、成员邀请与 RBAC、Webhook、巡检）
 ```
 
@@ -129,7 +130,7 @@ Mosaic
 5. **Artifact 详情与证据校验视图**（Markdown 渲染、下载、关联快照版本号与 SHA-256 完整性校验结果）。
 6. **Approval 审批抽屉/页面**（展示待审批动作、关联产物预览、批准/驳回及意见）。
 7. Project 列表与详情（背景上下文与文档管理；仓库在编排 · 仓库登记）。
-8. **编排中心**：Agent / Team / Workflow 创建与发版、阶段列表表单（含执行者与人工审批）、仓库按 Project 登记；内建配置「删除」= 归档（`status=archived`）。列表页只展示存量；「添加」与列表分离（Agent / Team / 仓库用弹层，Workflow 用 `/orchestration/workflows/new` 独立页）。
+8. **编排中心**：Agent / 智能体团队（Team）/ Workflow 创建与发版。团队编辑指定团长，不编辑内部流程。工作流阶段选择单智能体或智能体团队；人工审批阶段不绑定执行者。仓库按 Project 登记；内建配置「删除」= 归档（`status=archived`）。列表页只展示存量；「添加」与列表分离（Agent / 智能体团队 / 仓库用弹层，Workflow 用 `/orchestration/workflows/new` 独立页）。
 9. Organization 设置（Model Providers、Secrets 掩码管理、成员 RBAC、配额与只读审计日志）。
 
 > **UI 进度（2026-12-14）**：主导航含顶层「编排」二级导航；工作区仅 Workspace / Project / 资料。新建任务向导收成 目标→项目→工作流→开始。编排四页统一「列表 + 添加」：轻量表单弹层、Workflow 独立新建页。Agents 页 Tools 只读目录 + `allowed_tools` 勾选；Workflow 阶段名预设 + 上下箭头排序。**仍不做可视化 Workflow 拖拽编辑器**。**私仓只读 Token**（`project_repos.secret_id`）已允许；**远端 push / PR** 仍为下一专项（须再改 §10.1 / 红线）。
@@ -179,7 +180,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 
 ### 6.1 多用户、组织与 RBAC
 
-- 支持单用户加入多个 Organization；Organization 下可设多个 Workspace；Workspace 组织 Project 与 Team；Team 可跨 Project 复用。
+- 支持单用户加入多个 Organization；Organization 下可设多个 Workspace；Workspace 组织 Project 与智能体团队（Team）；智能体团队可跨 Project 复用。**Team 是智能体团队（Agent Team），不是注册账号用户组成的团队**；组织成员由 `OrganizationMember` 表达。
 - MVP 提供 4 级组织 RBAC：`Owner`（全部权限）、`Admin`（成员/Workspace/资源管理）、`Member`（在授权范围内发起与执行 Mission）、`Viewer`（只读查看与下载允许的 Artifact）。
 - 租户数据严格按 `organization_id` 隔离，禁止任何跨租户读取或关联引用。
 
@@ -188,6 +189,8 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 - Agent 为配置驱动（非硬编码角色枚举），包含 Identity、Instructions、Model、Capabilities、Policies 五部分。
 - **权限零信任**：Agent 声明的能力不等于实际权限；每次 Tool Call 必须经由后端 `PolicyEngine` 校验，模型提示词无法绕过权限控制。
 - **Human Gate**：对不可逆操作或 Workflow 约定的审批阶段，Mission 暂停进入 `WaitingApproval`，等待人工批准或驳回后继续流转或终止。
+- **阶段执行者（单智能体或智能体团队）**：非人工审批阶段必须显式选择一种执行者。`executor_kind=agent` 时绑定已有 active Agent；`executor_kind=team` 时绑定已有 active 智能体团队。不支持按职责或阶段名回退。人工审批阶段不绑定执行者。
+- **团长派活**：智能体团队不保存内部流程。轮到团队节点时，该版本的团长读任务目标、上游产出和成员名单，返回拒绝或一份最多 8 个节点的任务图。编排器只校验（成员、无环、团长不自派）并冻结子工单。成员只看到自己的任务说明；收尾工单只能汇编成员产出。运行中不增删节点，失败不重规划。见 `ROADMAP.md §3.12`。
 
 ### 6.3 Artifact 与轻量 Knowledge
 
@@ -228,7 +231,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 > **起步路径**：Quick Ask 或新建任务向导 / 兼容 research preset API。
 
 - [x] **阶段 1（M2.5 单 Agent 切片）**：新用户注册首登（自动置备完成）→ Quick Ask 或 research preset 提交调研主题（≤3 步、前置配置=0）→ 单 Agent 执行 → 生成并查看/下载首份 Markdown Artifact，验证埋点写入 `events` 及配置/执行双快照 SHA-256 校验通过。
-- [x] **阶段 2（M5 多 Agent 团队完整版）**：经向导或 research team preset 使用多 Agent Research Team（Planner / Researcher / Analyst / Writer / Reviewer）→ Planner 生成 DAG → Orchestrator 调度 → Human Approval → 最终 Markdown 报告 Artifact，完整性校验通过。
+- [x] **阶段 2（M5 多 Agent 智能体团队完整版）**：经向导或 research team preset 使用多 Agent Research Team（Planner / Researcher / Analyst / Writer / Reviewer）→ Planner 生成 DAG → Orchestrator 调度 → Human Approval → 最终 Markdown 报告 Artifact，完整性校验通过。
 
 ### Demo B：Development 只读 Patch 场景（V1.1 P2，非 V1.0 阻塞项）— ✅ 已完成
 
@@ -262,7 +265,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 | **AC-10** | 能够准确统计模型 Token/费用，并触发限额保护 | V1.0 | P1 | ✅ 已完成 | 整数最小单位计费 |
 | **AC-11** | Artifact 可查看、鉴权下载、追溯来源并校验内容 SHA-256 | V1.0 | P0 | ✅ 已完成 | 含租户路径隔离 |
 | **AC-12a** | Research 场景通过验证（M2.5 零配置 ≤3 步首报告 + M5 多 Agent Demo A） | V1.0 | **P0** | ✅ 已完成 | V1.0 核心业务闭环 |
-| **AC-12b** | Content 场景通过验证（向导或 content preset API） | V1.1 | P1 | ✅ 已完成 | 5-Agent 内容团队 + `article.md`（标题备选 / 正文 / 引用）+ 人工审批 |
+| **AC-12b** | Content 场景通过验证（向导或 content preset API） | V1.1 | P1 | ✅ 已完成 | 5-Agent 内容智能体团队 + `article.md`（标题备选 / 正文 / 引用）+ 人工审批 |
 | **AC-12c** | Development 只读克隆 → 本地 Patch Artifact 场景通过验证（Demo B） | V1.1 | P2 | ✅ 已完成 | 公开 HTTPS 或绑定只读 Secret 的私仓只读克隆 + `change.patch`；不含远端 PR / push |
 | **AC-13** | SQLite 与 PostgreSQL 双数据库迁移及核心集成测试全部通过 | V1.0（M3 起） | P0 | ✅ 已完成 | 保障混合部署与 PG 演进 |
 | **AC-14** | 凭据接口严禁明文回显，仅返回白名单 DTO 字段 | V1.0 | **P0（不可妥协）** | ✅ 已完成 | 防范凭据泄露风险 |
@@ -273,6 +276,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 | **AC-19** | 完成后可把该次交付物存成项目资料，或基于此任务继续并默认勾选这些交付物；空项目概览提示先写说明或从报告接着做 | V1.6 | P2 | ✅ 已完成 | 零新表；复制当时正文，不建 `document_versions`；不自动勾选其他历史 |
 | **AC-20** | 工作区可改名；项目可归档/取消归档（历史保留、拒新建任务）与删除（仅空项目与非默认项目，否则 409 提示归档）；归档项目默认隐藏并显示只读横幅 | V1.6 | P2 | ✅ 已完成 | `projects.status`（active/archived）；删除 D1 语义；负面测试含非空/默认/跨租户 |
 | **AC-21** | 支持简体中文（zh-CN，默认）/ 英文（en-US）双语：语言偏好归属用户账号（`users.locale`，注册时可指定、设置页可切换、重新登录/跨设备保持）；UI 文案、后端响应 `message`、系统置备的默认与 preset 实体名称/说明按语言生成；语言切换不重命名已置备实体；用户自建内容、`instructions`、`stages_json` 与既有哈希不变 | V1.7 | P1 | ✅ 已完成 | 见 `ROADMAP.md §3.10`；执行方案 `docs/decisions/2026-12-15-i18n-zh-en-execution-plan.md`；负面测试含非法 locale、未登录/越权偏好修改；跨语言重复 preset 不新建（复用原实体）；SQLite + PG 双库绿 |
+| **AC-22** | 工作流阶段执行者是单智能体或智能体团队：单智能体阶段钉 `agent_id`，团队阶段钉 `team_id`；团长按本次上游派活或拒绝，编排器校验后冻结子工单；成员不看团长全文，收尾缺成员产出则失败 | V1.7 修订 | P1 | ✅ 已完成 | 见 `ROADMAP.md §3.12`；负面测试：缺执行者、拒绝派发、非成员、成环、超过 8 节点、团长自派、收尾缺产出 |
 
 ---
 

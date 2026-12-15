@@ -70,6 +70,31 @@ func (m *MockProvider) Generate(ctx context.Context, req domrt.ModelRequest) (*d
 
 	trimmed := strings.TrimSpace(userPrompt)
 
+	if strings.Contains(trimmed, "TEAM_LEAD_DISPATCH") {
+		content := mockLeadDispatch(trimmed)
+		inTok := int64(len(userPrompt)/4 + 24)
+		outTok := int64(len(content)/4 + 16)
+		return &domrt.ModelResponse{
+			Content:      content,
+			InputTokens:  inTok,
+			OutputTokens: outTok,
+			CostMicroUSD: (inTok + outTok) * 2,
+			Model:        modelName,
+		}, nil
+	}
+	if strings.Contains(trimmed, "TEAM_LEAD_SYNTHESIS") {
+		content := "已汇编成员产出，未补充成员未写出的专业内容。"
+		inTok := int64(len(userPrompt)/4 + 24)
+		outTok := int64(len(content)/4 + 8)
+		return &domrt.ModelResponse{
+			Content:      content,
+			InputTokens:  inTok,
+			OutputTokens: outTok,
+			CostMicroUSD: (inTok + outTok) * 2,
+			Model:        modelName,
+		}, nil
+	}
+
 	// V1.3-T3: Development Tester invokes whitelisted sandbox.test.run inside the durable clone.
 	if hasSandboxTool && len(toolOutputs) == 0 && strings.HasPrefix(trimmed, "[Development Test]") {
 		inTok := int64(len(userPrompt)/4 + 48)
@@ -168,6 +193,82 @@ func (m *MockProvider) Generate(ctx context.Context, req domrt.ModelRequest) (*d
 		CostMicroUSD: (inTok + outTok) * 2,
 		Model:        modelName,
 	}, nil
+}
+
+func mockLeadDispatch(prompt string) string {
+	goal := ""
+	lead := ""
+	type member struct{ id, resp string }
+	var members []member
+	for _, line := range strings.Split(prompt, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "Mission goal:"):
+			goal = strings.TrimSpace(strings.TrimPrefix(line, "Mission goal:"))
+		case strings.HasPrefix(line, "Lead:"):
+			lead = strings.TrimSpace(strings.TrimPrefix(line, "Lead:"))
+		case strings.HasPrefix(line, "- id="):
+			id := ""
+			resp := "other"
+			fields := strings.Fields(strings.TrimPrefix(line, "- "))
+			for _, f := range fields {
+				if strings.HasPrefix(f, "id=") {
+					id = strings.TrimPrefix(f, "id=")
+				}
+				if strings.HasPrefix(f, "responsibility=") {
+					resp = strings.TrimPrefix(f, "responsibility=")
+				}
+			}
+			if id != "" && id != lead {
+				members = append(members, member{id: id, resp: resp})
+			}
+		}
+	}
+	if len(members) == 0 {
+		return `{"declined":true,"reason":"no member can take this task"}`
+	}
+	var b strings.Builder
+	b.WriteString(`{"nodes":[`)
+	for i, m := range members {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		role, brief := mockLeadBrief(m.resp, goal)
+		dep := ""
+		if i > 0 {
+			dep = members[i-1].resp
+		}
+		fmt.Fprintf(&b, `{"key":%q,"title":%q,"agent_id":%q,"depends_on":[%s],"brief":%q,"role":%q}`,
+			m.resp, m.resp, m.id, jsonQuoteList(dep), brief, role)
+	}
+	b.WriteString(`]}`)
+	return b.String()
+}
+
+func jsonQuoteList(key string) string {
+	if key == "" {
+		return ""
+	}
+	return fmt.Sprintf("%q", key)
+}
+
+func mockLeadBrief(resp, goal string) (role, brief string) {
+	switch resp {
+	case "report":
+		return "report", "[Research] " + goal
+	case "writing", "editing":
+		return "writing", "[Content] " + goal
+	case "develop":
+		return "develop", "[Development] " + goal
+	case "test":
+		return "test", "[Development Test] " + goal
+	case "research", "analysis":
+		return "research", resp + ": " + goal
+	case "review":
+		return "review", "review: " + goal
+	default:
+		return "other", resp + ": " + goal
+	}
 }
 
 func sceneTopic(prompt, marker string) string {

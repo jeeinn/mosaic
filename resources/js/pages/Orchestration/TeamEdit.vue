@@ -16,6 +16,7 @@ const team = ref<TeamRow | null>(null);
 const agents = ref<AgentRow[]>([]);
 const versions = ref<TeamVersionRow[]>([]);
 const editMembers = ref<MemberDraft[]>([]);
+const leadAgentID = ref('');
 
 function memberLines(membersJSON: string): string[] {
     try {
@@ -60,6 +61,8 @@ async function load() {
                   enabled: m.enabled !== false,
               }))
             : [{ agent_id: agents.value[0]?.id || '', responsibility: 'analyst', enabled: true }];
+        const latestLead = (latest as { lead_agent_id?: string } | undefined)?.lead_agent_id || '';
+        leadAgentID.value = latestLead || editMembers.value[0]?.agent_id || '';
     } catch {
         editMembers.value = [{ agent_id: agents.value[0]?.id || '', responsibility: 'analyst', enabled: true }];
     }
@@ -72,7 +75,7 @@ async function publish() {
     }
     const json = await apiFetch(`/api/v1/teams/${props.team_id}`, {
         method: 'PUT',
-        body: JSON.stringify({ members: editMembers.value }),
+        body: JSON.stringify({ members: editMembers.value, lead_agent_id: leadAgentID.value }),
     });
     if (json.code === 0) {
         toast.success(t('new_version_published'));
@@ -102,6 +105,14 @@ async function publish() {
 
         <section class="rounded-xl border border-zinc-200 bg-white p-5">
             <form class="space-y-2" @submit.prevent="publish">
+                <label class="block text-[11px] text-zinc-500">
+                    {{ t('team_lead') }}
+                    <select v-model="leadAgentID" class="mt-1 w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
+                        <option v-for="m in editMembers" :key="m.agent_id" :value="m.agent_id">
+                            {{ agents.find((a) => a.id === m.agent_id)?.name || m.agent_id }}
+                        </option>
+                    </select>
+                </label>
                 <div v-for="(m, idx) in editMembers" :key="idx" class="flex flex-wrap gap-2">
                     <select v-model="m.agent_id" class="min-w-40 flex-1 rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
                         <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>

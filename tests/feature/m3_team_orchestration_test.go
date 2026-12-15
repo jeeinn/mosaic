@@ -76,9 +76,9 @@ func TestM3MultiAgentTeamCollaborationDAGAndCAS(t *testing.T) {
 		"name":        "Research 3-Stage Pipeline",
 		"description": "Research -> Analysis -> Report",
 		"stages": []map[string]any{
-			{"name": "research", "required": true},
-			{"name": "analysis", "required": true},
-			{"name": "report", "required": true},
+			{"name": "research", "required": true, "agent_id": researcherID},
+			{"name": "analysis", "required": true, "agent_id": analystID},
+			{"name": "report", "required": true, "agent_id": writerID},
 		},
 	}).AssertStatus(http.StatusCreated)
 	var wfData struct {
@@ -210,9 +210,10 @@ func TestM3MultiAgentTeamCollaborationDAGAndCAS(t *testing.T) {
 	}
 }
 
-// TestSubmitRejectsWorkflowAgentOutsideTeam ensures AC-04 mismatch fails at submit
+// TestSubmitAllowsPinnedAgentOutsideMissionTeam: a stage's agent_id is the executor.
+// mission.team_id does not have to cover every pinned agent.
 // (not mid plan-and-freeze), matching the frozen-team integrity failure seen in UI.
-func TestSubmitRejectsWorkflowAgentOutsideTeam(t *testing.T) {
+func TestSubmitAllowsPinnedAgentOutsideMissionTeam(t *testing.T) {
 	client := tests.New(t)
 	user := registerUser(t, client, "TeamMismatch", "team-mismatch@mosaic.dev", "password123")
 
@@ -268,16 +269,23 @@ func TestSubmitRejectsWorkflowAgentOutsideTeam(t *testing.T) {
 	}
 	_ = json.Unmarshal(decodeEnv(t, wfRes.Body).Data, &wfData)
 
-	bad := client.PostJSON("/api/v1/team-missions", map[string]any{
+	// A pinned agent stage does not have to belong to the mission's team.
+	// The stage names its own executor; the team only executes stages that select it.
+	withTeam := client.PostJSON("/api/v1/team-missions", map[string]any{
 		"project_id":           user.Bootstrap.DefaultProjectID,
 		"team_id":              teamData.Team.ID,
 		"workflow_template_id": wfData.Template.ID,
-		"goal":                 "should reject at submit",
+		"goal":                 "pinned agent stays on the stage",
 		"execute_now":          false,
-	}).AssertStatus(http.StatusUnprocessableEntity)
-	env := decodeEnv(t, bad.Body)
-	if env.Code != inertiaadapter.CodeDAGInvalid || env.Message == "" {
-		t.Fatalf("expected localized CodeDAGInvalid message, got %d (%s)", env.Code, bad.Body)
+	}).AssertStatus(http.StatusCreated)
+	var pinned struct {
+		Mission struct {
+			TeamID *string `json:"team_id"`
+		} `json:"mission"`
+	}
+	_ = json.Unmarshal(decodeEnv(t, withTeam.Body).Data, &pinned)
+	if pinned.Mission.TeamID == nil || *pinned.Mission.TeamID != teamData.Team.ID {
+		t.Fatalf("mission should keep the requested team, got %+v", pinned.Mission.TeamID)
 	}
 
 	// No team_id: solo Agent path (team_id NULL) — design allows independent Agent.

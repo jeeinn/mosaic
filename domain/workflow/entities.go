@@ -8,12 +8,19 @@ import (
 	"mosaic/domain/tenancy"
 )
 
+const (
+	ExecutorAgent = "agent"
+	ExecutorTeam  = "team"
+)
+
 type StageSpec struct {
 	Name             string `json:"name"`
 	Required         bool   `json:"required"`
 	RequiresApproval bool   `json:"requires_approval"`
-	AgentID          string `json:"agent_id,omitempty"`
-	Responsibility   string `json:"responsibility,omitempty"`
+	// ExecutorKind is "agent" or "team". Approval stages leave it empty.
+	ExecutorKind string `json:"executor_kind,omitempty"`
+	AgentID      string `json:"agent_id,omitempty"`
+	TeamID       string `json:"team_id,omitempty"`
 	// StageRole drives execution semantics; Name is display-only (ARCHITECTURE.md §4.3a, P2-2).
 	StageRole string `json:"stage_role,omitempty"`
 	// DependsOn names other stages in the same version (ARCHITECTURE.md §4.3b, P2-1).
@@ -109,14 +116,16 @@ type Version struct {
 }
 
 type PlanNode struct {
-	Key         string   `json:"key"`
-	Title       string   `json:"title"`
-	Description string   `json:"description"`
-	Stage       string   `json:"stage"`
-	Role        string   `json:"role,omitempty"`
-	AgentID     string   `json:"agent_id"`
-	DependsOn   []string `json:"depends_on"`
-	Priority    int      `json:"priority"`
+	Key           string   `json:"key"`
+	Title         string   `json:"title"`
+	Description   string   `json:"description"`
+	Stage         string   `json:"stage"`
+	Role          string   `json:"role,omitempty"`
+	AgentID       string   `json:"agent_id"`
+	TeamID        string   `json:"team_id,omitempty"`
+	TeamVersionID string   `json:"team_version_id,omitempty"`
+	DependsOn     []string `json:"depends_on"`
+	Priority      int      `json:"priority"`
 }
 
 type MissionPlan struct {

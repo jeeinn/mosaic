@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"mosaic/domain/tenancy"
-	domwf "mosaic/domain/workflow"
 )
 
 func contentPreset() scenePreset {
@@ -14,7 +13,7 @@ func contentPreset() scenePreset {
 			{
 				Key:            "planner",
 				Responsibility: "planning",
-				Instructions:   "Turn the content brief into an outline: audience, angle, section plan, and the claims that need sources.",
+				Instructions:   "You are the team lead. Assign research, writing, editing, and review only to members who fit. Do not write the article yourself. Decline when the roster cannot do the work.",
 				AllowedTools:   []string{"project.read"},
 			},
 			{
@@ -41,14 +40,6 @@ func contentPreset() scenePreset {
 				Instructions:   "Check the article is publishable and the citations match the body before Human Approval.",
 				AllowedTools:   []string{"project.read"},
 			},
-		},
-		Stages: []domwf.StageSpec{
-			{Name: "planning", Required: true, StageRole: domwf.RolePlanning},
-			{Name: "research", Required: true, StageRole: domwf.RoleResearch},
-			{Name: "writing", Required: true, StageRole: domwf.RoleWriting},
-			{Name: "editing", Required: true, StageRole: domwf.RoleWriting},
-			{Name: "review", Required: true, StageRole: domwf.RoleReview},
-			{Name: "human_approval", Required: true, RequiresApproval: true},
 		},
 	}
 }

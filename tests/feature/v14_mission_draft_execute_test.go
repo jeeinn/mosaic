@@ -45,7 +45,7 @@ func TestMissionCreateWithoutExecuteThenExecute(t *testing.T) {
 	wf := client.PostJSON("/api/v1/workflows", map[string]any{
 		"name": "draft-wf",
 		"stages": []map[string]any{
-			{"name": "execution", "required": true},
+			{"name": "execution", "required": true, "agent_id": agtOut.Agent.ID},
 		},
 	}).AssertStatus(http.StatusCreated)
 	var wfOut struct {

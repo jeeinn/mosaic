@@ -26,6 +26,7 @@ type createTeamReq struct {
 	WorkspaceID string             `json:"workspace_id"`
 	Name        string             `json:"name"`
 	Description string             `json:"description"`
+	LeadAgentID string             `json:"lead_agent_id"`
 	Members     []domtm.MemberSpec `json:"members"`
 }
 
@@ -42,6 +43,7 @@ func (h *OrchestratorHandlers) CreateTeam(r *web.Request) *web.Response {
 		WorkspaceID: req.WorkspaceID,
 		Name:        req.Name,
 		Description: req.Description,
+		LeadAgentID: req.LeadAgentID,
 		Members:     req.Members,
 	})
 	if err != nil {
@@ -53,6 +55,7 @@ func (h *OrchestratorHandlers) CreateTeam(r *web.Request) *web.Response {
 type updateTeamReq struct {
 	Name        string             `json:"name"`
 	Description string             `json:"description"`
+	LeadAgentID string             `json:"lead_agent_id"`
 	Members     []domtm.MemberSpec `json:"members"`
 }
 
@@ -68,6 +71,7 @@ func (h *OrchestratorHandlers) UpdateTeam(r *web.Request) *web.Response {
 	tm, ver, err := h.svc.UpdateTeam(r, tc, r.PathValue("team"), orchestrator.UpdateTeamInput{
 		Name:        req.Name,
 		Description: req.Description,
+		LeadAgentID: req.LeadAgentID,
 		Members:     req.Members,
 	})
 	if err != nil {

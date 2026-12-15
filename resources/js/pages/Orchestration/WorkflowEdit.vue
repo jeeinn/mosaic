@@ -4,7 +4,7 @@ import { router } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import { apiFetch } from '@/lib/api';
 import { useToast } from '@/composables/useToast';
-import type { AgentRow, AppPageProps, WorkflowRow, WorkflowVersionRow } from '@/lib/types';
+import type { AgentRow, AppPageProps, TeamRow, WorkflowRow, WorkflowVersionRow } from '@/lib/types';
 import { t } from '@/lib/i18n';
 
 const props = defineProps<AppPageProps & { workflow_id: string }>();
@@ -53,8 +53,9 @@ type StageDraft = {
     name: string;
     required: boolean;
     requires_approval: boolean;
+    executor_kind: 'agent' | 'team';
     agent_id: string;
-    responsibility: string;
+    team_id: string;
     stage_role: string;
     depends_on: string[];
     nameMode: 'preset' | 'custom';
@@ -67,8 +68,9 @@ function toDraft(partial: Partial<StageDraft> & { name?: string }): StageDraft {
         name,
         required: partial.required !== false,
         requires_approval: !!partial.requires_approval,
+        executor_kind: partial.team_id ? 'team' : partial.executor_kind || 'agent',
         agent_id: partial.agent_id || '',
-        responsibility: partial.responsibility || '',
+        team_id: partial.team_id || '',
         stage_role: deriveRole(name, partial.stage_role),
         depends_on: [...(partial.depends_on || [])],
         nameMode: name && !isPreset ? 'custom' : 'preset',
@@ -77,6 +79,7 @@ function toDraft(partial: Partial<StageDraft> & { name?: string }): StageDraft {
 
 const workflow = ref<WorkflowRow | null>(null);
 const agents = ref<AgentRow[]>([]);
+const teams = ref<TeamRow[]>([]);
 const versions = ref<WorkflowVersionRow[]>([]);
 const editStages = ref<StageDraft[]>([]);
 
@@ -85,7 +88,9 @@ function stageSummary(stagesJSON: string): string {
         const stages = JSON.parse(stagesJSON) as StageDraft[];
         return stages
             .map((s) => {
-                const who = s.agent_id || s.responsibility || '';
+                const who = s.team_id
+                    ? teams.value.find((tm) => tm.id === s.team_id)?.name || s.team_id
+                    : agents.value.find((a) => a.id === s.agent_id)?.name || s.agent_id || '';
                 const gate = s.requires_approval ? t('approval_bracketed') : '';
                 const role = s.stage_role ? `{${s.stage_role}}` : '';
                 return `${s.name}${role}${who ? `(${who})` : ''}${gate}`;
@@ -133,10 +138,18 @@ function onPresetSelect(st: StageDraft, value: string) {
     }
     st.nameMode = 'preset';
     st.name = value;
-    if (value === 'human_approval') st.requires_approval = true;
+    if (value === 'human_approval') {
+        st.requires_approval = true;
+        st.agent_id = '';
+        st.team_id = '';
+    }
 }
 
 function onApprovalToggle(st: StageDraft) {
+    if (st.requires_approval) {
+        st.agent_id = '';
+        st.team_id = '';
+    }
     if (st.requires_approval && !st.name.trim()) {
         st.name = 'human_approval';
         st.stage_role = 'review';
@@ -168,8 +181,9 @@ function normalizeStages(stages: StageDraft[]) {
                 name: s.name.trim(),
                 required: s.required !== false,
                 requires_approval: !!s.requires_approval,
-                agent_id: s.agent_id || undefined,
-                responsibility: s.responsibility.trim() || undefined,
+                executor_kind: s.requires_approval ? undefined : s.executor_kind,
+                agent_id: s.requires_approval || s.executor_kind !== 'agent' ? undefined : s.agent_id || undefined,
+                team_id: s.requires_approval || s.executor_kind !== 'team' ? undefined : s.team_id || undefined,
                 stage_role: s.stage_role || undefined,
                 depends_on: deps.length ? deps : undefined,
             };
@@ -177,12 +191,14 @@ function normalizeStages(stages: StageDraft[]) {
 }
 
 async function load() {
-    const [wf, ag, ver] = await Promise.all([
+    const [wf, ag, tm, ver] = await Promise.all([
         apiFetch<{ items: WorkflowRow[] }>('/api/v1/workflows'),
         apiFetch<{ items: AgentRow[] }>('/api/v1/agents'),
+        apiFetch<{ items: TeamRow[] }>('/api/v1/teams'),
         apiFetch<{ items: WorkflowVersionRow[] }>(`/api/v1/workflows/${props.workflow_id}/versions`),
     ]);
     if (ag.code === 0 && ag.data) agents.value = ag.data.items;
+    if (tm.code === 0 && tm.data) teams.value = tm.data.items;
     if (wf.code === 0 && wf.data) {
         workflow.value = wf.data.items.find((w) => w.id === props.workflow_id) || null;
     }
@@ -196,8 +212,9 @@ async function load() {
                       name: s.name || '',
                       required: s.required !== false,
                       requires_approval: !!s.requires_approval,
+                      executor_kind: s.team_id ? 'team' : 'agent',
                       agent_id: s.agent_id || '',
-                      responsibility: s.responsibility || '',
+                      team_id: s.team_id || '',
                       stage_role: s.stage_role || '',
                       depends_on: s.depends_on || [],
                   }),
@@ -209,11 +226,20 @@ async function load() {
 }
 
 async function publish() {
-    const stages = normalizeStages(editStages.value);
-    if (stages.length === 0) {
+    const filled = editStages.value.filter((s) => s.name.trim());
+    if (filled.length === 0) {
         toast.error(t('at_least_one_stage_is_required'));
         return;
     }
+    if (filled.some((s) => !s.requires_approval && s.executor_kind !== 'team' && !s.agent_id)) {
+        toast.error(t('each_non_approval_stage_must_select_an_agent'));
+        return;
+    }
+    if (filled.some((s) => !s.requires_approval && s.executor_kind === 'team' && !s.team_id)) {
+        toast.error(t('each_team_stage_must_select_a_team'));
+        return;
+    }
+    const stages = normalizeStages(editStages.value);
     const json = await apiFetch(`/api/v1/workflows/${props.workflow_id}`, {
         method: 'PUT',
         body: JSON.stringify({ stages }),
@@ -246,7 +272,7 @@ async function publish() {
                 <div
                     v-for="(st, idx) in editStages"
                     :key="'e-' + idx"
-                    class="grid gap-2 rounded border border-zinc-100 bg-zinc-50 p-2 lg:grid-cols-[minmax(8rem,1fr)_minmax(8rem,1fr)_minmax(6rem,1fr)_auto]"
+                    class="grid gap-2 rounded border border-zinc-100 bg-zinc-50 p-2 lg:grid-cols-[minmax(8rem,1fr)_minmax(8rem,1fr)_7rem_minmax(8rem,1fr)_auto]"
                 >
                     <div class="space-y-1">
                         <select
@@ -269,11 +295,18 @@ async function publish() {
                     <select v-model="st.stage_role" class="rounded border border-zinc-300 px-2 py-1 text-xs" :title="t('execution_role_renaming_does_not_affect_behavior')">
                         <option v-for="r in STAGE_ROLES" :key="r.value" :value="r.value">{{ r.label }}</option>
                     </select>
-                    <select v-model="st.agent_id" class="rounded border border-zinc-300 px-2 py-1 text-xs">
-                        <option value="">{{ t('matched_by_responsibility') }}</option>
+                    <select v-model="st.executor_kind" :disabled="st.requires_approval" class="rounded border border-zinc-300 px-2 py-1 text-xs disabled:bg-zinc-100 disabled:text-zinc-400">
+                        <option value="agent">{{ t('single_agent_node') }}</option>
+                        <option value="team">{{ t('agent_team_node') }}</option>
+                    </select>
+                    <select v-if="st.executor_kind === 'team'" v-model="st.team_id" :disabled="st.requires_approval" class="rounded border border-zinc-300 px-2 py-1 text-xs disabled:bg-zinc-100 disabled:text-zinc-400">
+                        <option value="" disabled>{{ st.requires_approval ? t('human_gate_no_agent') : t('select_team') }}</option>
+                        <option v-for="tm in teams" :key="tm.id" :value="tm.id">{{ tm.name }}</option>
+                    </select>
+                    <select v-else v-model="st.agent_id" :disabled="st.requires_approval" class="rounded border border-zinc-300 px-2 py-1 text-xs disabled:bg-zinc-100 disabled:text-zinc-400">
+                        <option value="" disabled>{{ st.requires_approval ? t('human_gate_no_agent') : t('select_agent') }}</option>
                         <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>
                     </select>
-                    <input v-model="st.responsibility" :placeholder="t('responsibility_optional')" class="rounded border border-zinc-300 px-2 py-1 text-xs" />
                     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-600 lg:col-span-4">
                         <span>{{ t('dependencies') }}</span>
                         <span v-if="otherStageNames(idx).length === 0">{{ t('reuse_previous_stage_when_no_other_stages_exist') }}</span>

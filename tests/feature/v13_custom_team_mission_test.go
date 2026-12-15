@@ -66,8 +66,8 @@ func TestV13CustomTeamMissionClosedLoopAndNegatives(t *testing.T) {
 		"name":        "Custom Two-Stage Flow",
 		"description": "planning then execution",
 		"stages": []map[string]any{
-			{"name": "planning", "required": true},
-			{"name": "execution", "required": true},
+			{"name": "planning", "required": true, "agent_id": a1.Agent.ID},
+			{"name": "execution", "required": true, "agent_id": a2.Agent.ID},
 		},
 	}).AssertStatus(http.StatusCreated)
 	var wf struct {

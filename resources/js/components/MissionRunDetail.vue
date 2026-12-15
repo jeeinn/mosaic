@@ -44,6 +44,28 @@ const workItemLabel: Record<string, string> = {
 };
 
 // Snapshot agent ids arrive as a JSON array string; render them as a readable list (audit U-7).
+const groupedWork = computed(() => {
+    const items = activeRun.value?.work_items || [];
+    const children = new Map<string, typeof items>();
+    const roots = [];
+    for (const wi of items) {
+        if (wi.parent_node_key) {
+            const list = children.get(wi.parent_node_key) || [];
+            list.push(wi);
+            children.set(wi.parent_node_key, list);
+        } else {
+            roots.push(wi);
+        }
+    }
+    return roots.map((item) => ({
+        item,
+        children: children.get(item.node_key || '') || [],
+        plan: item.team_version_id
+            ? activeRun.value?.executions.find((ex) => ex.work_item_id === item.id)?.output_text || ''
+            : '',
+    }));
+});
+
 const agentVersionIDs = computed(() => {
     const raw = activeRun.value?.snapshot?.agent_version_ids_json;
     if (!raw) return activeRun.value?.mission_run.agent_version_id || '—';
@@ -261,27 +283,38 @@ defineExpose({ pollRun, loadFullRun });
 
         <div v-if="activeRun.work_items?.length" class="mt-4">
             <p class="text-xs font-medium text-zinc-600">{{ t('execution_steps') }}{{ activeRun.work_items.length }} {{ t('text') }}</p>
-            <div class="mt-2 flex flex-wrap gap-2">
-                <span
-                    v-for="wi in activeRun.work_items"
-                    :key="wi.id"
-                    class="inline-flex items-center gap-1.5 rounded border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px]"
-                >
-                    <span class="font-medium">{{ wi.stage_name || wi.title }}</span>
-                    <span
-                        class=""
-                        :class="wi.status === 'failed' ? 'text-red-700' : 'text-emerald-700'"
-                    >{{ workItemLabel[wi.status] || wi.status }}</span>
-                    <button
-                        v-if="wi.status === 'failed'"
-                        type="button"
-                        class="rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[10px] text-amber-800 disabled:opacity-50"
-                        :disabled="retryingWorkItemID === wi.id"
-                        @click="retryFailedWorkItem(wi.id)"
-                    >
-                        {{ retryingWorkItemID === wi.id ? t('retrying') : t('retry') }}
-                    </button>
-                </span>
+            <div class="mt-2 space-y-2">
+                <div v-for="group in groupedWork" :key="group.item.id" class="rounded border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-[11px]">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="font-medium">{{ group.item.stage_name || group.item.title }}</span>
+                        <span :class="group.item.status === 'failed' ? 'text-red-700' : 'text-emerald-700'">{{ workItemLabel[group.item.status] || group.item.status }}</span>
+                        <button
+                            v-if="group.item.status === 'failed'"
+                            type="button"
+                            class="rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[10px] text-amber-800 disabled:opacity-50"
+                            :disabled="retryingWorkItemID === group.item.id"
+                            @click="retryFailedWorkItem(group.item.id)"
+                        >
+                            {{ retryingWorkItemID === group.item.id ? t('retrying') : t('retry') }}
+                        </button>
+                    </div>
+                    <pre v-if="group.plan" class="mt-1 max-h-24 overflow-auto whitespace-pre-wrap text-[10px] text-zinc-600">{{ group.plan }}</pre>
+                    <div v-if="group.children.length" class="mt-1 space-y-1 border-l border-zinc-200 pl-2">
+                        <div v-for="child in group.children" :key="child.id" class="flex flex-wrap items-center gap-1.5">
+                            <span>{{ child.stage_name || child.title }}</span>
+                            <span :class="child.status === 'failed' ? 'text-red-700' : 'text-emerald-700'">{{ workItemLabel[child.status] || child.status }}</span>
+                            <button
+                                v-if="child.status === 'failed'"
+                                type="button"
+                                class="rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[10px] text-amber-800 disabled:opacity-50"
+                                :disabled="retryingWorkItemID === child.id"
+                                @click="retryFailedWorkItem(child.id)"
+                            >
+                                {{ retryingWorkItemID === child.id ? t('retrying') : t('retry') }}
+                            </button>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 

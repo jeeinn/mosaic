@@ -180,7 +180,7 @@
 **目标**：用真实业务 Demo 验证通用协作架构，冻结并发布 Mosaic V1.0。
 
 **核心任务**：
-- [x] 完整跑通 **Demo A（Research 多 Agent 团队：Planner → Researcher → Analyst → Writer → Reviewer → Human Approval → Markdown Artifact）**；
+- [x] 完整跑通 **Demo A（Research 多 Agent 智能体团队：Planner → Researcher → Analyst → Writer → Reviewer → Human Approval → Markdown Artifact）**；
 - [x] 复测 **Demo C（异常恢复）** 与完整 E2E 回归；
 - [x] 执行一次真实的 **SQLite → PostgreSQL 数据迁移演练**（验证 `ARCHITECTURE.md §6.4` 全流程与迁移后 SHA-256 巡检全绿）；
 - [x] 完善自部署配置（`deploy/Dockerfile`、`deploy/docker-compose.yml`、`.env.example`）与 V1.0 发布检查。
@@ -241,7 +241,7 @@
 |---|---|---|---|---|
 | **Week 1** | **V1.3-T1** ✅ | **MCP ToolProvider 接入** | 基于 `ToolProvider` 接口实现标准 MCP JSON-RPC 2.0 HTTP 客户端，自动发现 `tools/list` 并代理 `tools/call`，全程受 `PolicyEngine` 白名单、超时与 SSRF 护栏管控。 | 1. 零第三方重型 SDK，不污染 `domain/` 与 `application/`；<br>2. 负面测试：未授权工具被 `PolicyEngine` 拦截、内网 SSRF 地址拒绝、超时中断与错误透传。 |
 | **Week 1–2** | **V1.3-T2** ✅ | **自定义 Team Mission 编排闭环** | 支持用户基于 L3 编辑的自定义 Agent + Team + WorkflowTemplate 直接发起 Mission，复用 `POST /api/v1/team-missions` 与 Planner DAG 校验。 | 1. 严禁新增 `Mission.mode`；<br>2. 负面测试：跨租户 Team/Workflow 引用拒绝、非法 DAG 拦截。 |
-| **Week 2–3** | **V1.3-T3** ✅ | **Development 场景接入 `sandbox.test.run`** | 将 `sandbox.test.run` 接入 Development 团队 Tester 阶段：develop 阶段持久化只读克隆到 `storage/clones/...`，test 阶段在隔离目录内运行白名单测试。 | 1. 零密钥透传、超时强杀；<br>2. 仍不做远端 `git push` / 自动 PR。 |
+| **Week 2–3** | **V1.3-T3** ✅ | **Development 场景接入 `sandbox.test.run`** | 将 `sandbox.test.run` 接入 Development 智能体团队 Tester 阶段：develop 阶段持久化只读克隆到 `storage/clones/...`，test 阶段在隔离目录内运行白名单测试。 | 1. 零密钥透传、超时强杀；<br>2. 仍不做远端 `git push` / 自动 PR。 |
 | **Week 3–4** | **V1.3-T4** ✅ | **Webhook 通知与失败 WorkItem 受控重试** | 组织级 Webhook（HMAC-SHA256 + 幂等键）在 `completed`/`failed`/`waiting_approval`/`cancelled` 时投递；`POST /api/v1/work-items/{id}/retry` 支持 `failed→ready` 受控重试并续跑后续节点。 | 1. 回调密钥走 `Secret` 白名单 DTO；<br>2. 重试遵循状态机 + CAS；跨租户拒绝。 |
 
 ### V1.3 明确边界（继续不做）
@@ -367,6 +367,32 @@ Manifest 正文落 `run_context_manifests`（Append-Only），不写入 `evidenc
 | 3 | 阶段 2B：前端双语字典、全量 UI 文案 `t()`、设置页语言切换、注册页语言选择 | 阶段 2A；✅ 已落地（2026-12-15） |
 
 > **范围与边界（2026-12-15 批准）**：首期仅 zh-CN（默认）/ en-US；语言偏好归属用户账号（非组织/租户设置，未来时区等用户级偏好复用同一归属与接口概念）；注册时可指定 locale，置备按当时 locale 固化，**语言切换不重命名已置备实体**；用户自建内容不翻译；`agent_versions.instructions` 与 `workflow_versions.stages_json` 不翻译；不做语言路由前缀、机器翻译、其他语言与审计/事件机器标识翻译。Agent、Team、Workflow 组织内共用一份，`seed_key` 唯一范围是 `(organization_id, seed_key)`。不改已有名称；阶段 2A 仅当名称仍是系统已知名时写入 `seed_key`。
+
+---
+
+## 3.11 工作流执行者收敛与智能体团队术语（V1.7 修订）— ✅ 已完成（2026-12-15）
+
+> **依据**：PRD §6.2、AC-22；DOMAIN-MODEL §4.1a；ARCHITECTURE §4.3b。确认当前无真实用户，旧 preset/默认工作流版本依赖职责匹配，允许重建本地数据或发布新版本，不做 `workflow_versions` 回写（Append-Only）。
+
+| 序 | 项 | 验收/边界 |
+|---|---|---|
+| 1 | 删除“按职责匹配”：非人工审批阶段必须显式选择已有 active Agent（`agent_id`）；人工审批阶段不绑定 Agent；Planner 只读 `agent_id`，删除职责/阶段名回退与 `idx % len` 轮转 | 缺 `agent_id` 创建/发布拒绝、计划失败；负面测试覆盖 |
+| 2 | preset / 默认工作流置备时把解析出的 Agent ID 钉进 `stages_json`；旧本地数据允许重建或发布新版本 | preset 任务不再依赖职责匹配；测试覆盖 |
+| 3 | 中文界面 Team 统一改称“智能体团队”（含 seed/preset 中文名、导航、页面、按钮、空态、确认文案）；代码/表/API `Team` 命名不变 | i18n 中文词典与 en-US 对应文案同步；`vue-tsc`/`vp build` 绿 |
+| 4 | 文档与测试联动：PRD/ DOMAIN-MODEL / ARCHITECTURE / ROADMAP / CHANGELOG | 旧职责匹配测试改写为显式 `agent_id`；双库 CI 绿 |
+
+---
+
+## 3.12 智能体团队节点由团长派活 — ✅ 已完成（2026-12-15）
+
+> **依据**：PRD §6.2、AC-22；ARCHITECTURE §4.3b 与 §5.1。外层流程仍由用户固定。团队不存内部 DAG。
+
+| 序 | 项 | 验收/边界 |
+|---|---|---|
+| 1 | 阶段执行者是单智能体或智能体团队；审批阶段两者都不绑 | 缺 `agent_id` / `team_id` 拒绝 |
+| 2 | `TeamVersion.lead_agent_id` 必须是启用成员，并进入版本载荷哈希 | 旧版本没有团长时不能当团队节点 |
+| 3 | 团长可拒绝派发；否则最多 8 个成员节点，编排器校验后冻结，收尾只汇编 | 非成员、成环、团长自派、缺产出均失败；不重规划 |
+| 4 | 预设流程收成一个团队节点加人工确认 | research / content / development |
 
 ---
 

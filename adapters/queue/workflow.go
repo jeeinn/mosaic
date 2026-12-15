@@ -18,6 +18,7 @@ type TeamOrchestratorRunner interface {
 	ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantContext, runID, workItemID string) error
 	RequestApproval(ctx context.Context, tc tenancy.TenantContext, runID, stageName, wfToken string, isFinalGate bool) (dommsn.Approval, error)
 	FinalizeRun(ctx context.Context, tc tenancy.TenantContext, runID string, failedErr string) error
+	ListSchedulableWork(ctx context.Context, tc tenancy.TenantContext, runID string) ([]orchestrator.PlannedWorkItem, error)
 }
 
 var resolveOrchestrator func(ctx context.Context) TeamOrchestratorRunner
@@ -96,6 +97,7 @@ func (w MultiAgentMissionWorkflow) Handle(run *workflow.Run) error {
 			}
 			break
 		}
+		progressed := false
 		for _, node := range ready {
 			wi := byKey[node.Key]
 			err := run.Do("work-item-"+wi.WorkItemID, func(ctx context.Context) error {
@@ -111,9 +113,32 @@ func (w MultiAgentMissionWorkflow) Handle(run *workflow.Run) error {
 				continue
 			}
 			succeeded[wi.NodeKey] = true
+			open, listErr := run.Step("schedule-after-"+wi.WorkItemID, func(ctx context.Context) ([]orchestrator.PlannedWorkItem, error) {
+				orch := resolveOrchestrator(ctx)
+				ctx = tenancy.WithRequestID(tenancy.WithTenant(ctx, tc), w.RequestID)
+				return orch.ListSchedulableWork(ctx, tc, w.MissionRunID)
+			}, workflow.Tries(1))
+			if listErr != nil {
+				return listErr
+			}
+			left = left[:0]
+			for _, item := range open {
+				if succeeded[item.NodeKey] || failed[item.NodeKey] {
+					continue
+				}
+				left = append(left, item)
+			}
+			progressed = true
+			break
+		}
+		if progressed {
+			continue
 		}
 		left = left[:0]
 		for _, node := range waiting {
+			if failed[node.Key] {
+				continue
+			}
 			left = append(left, byKey[node.Key])
 		}
 	}

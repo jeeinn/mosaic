@@ -28,4 +28,5 @@ var All = []db.Migration{
 	{Name: "2026_12_15_000160_add_project_status", Run: addProjectStatus},
 	{Name: "2026_12_15_000170_add_user_locale", Run: addUserLocale},
 	{Name: "2026_12_15_000180_add_seed_keys", Run: addSeedKeys},
+	{Name: "2026_12_15_000190_add_team_lead_dispatch", Run: addTeamLeadDispatch},
 }

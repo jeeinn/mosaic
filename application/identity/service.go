@@ -224,7 +224,14 @@ func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (t
 	teamMembers := []map[string]any{
 		{"agent_id": agentID, "agent_version_id": agentVerID, "responsibility": "research"},
 	}
-	teamHash, membersJSON, err := shared.PayloadHash(teamMembers)
+	teamHash, _, err := shared.PayloadHash(map[string]any{
+		"lead_agent_id": agentID,
+		"members":       teamMembers,
+	})
+	if err != nil {
+		return tenancy.BootstrapState{}, err
+	}
+	_, membersJSON, err := shared.PayloadHash(teamMembers)
 	if err != nil {
 		return tenancy.BootstrapState{}, err
 	}
@@ -236,6 +243,7 @@ func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (t
 		Name:           seedText.TeamName,
 		Description:    seedText.TeamDescription,
 		MembersRaw:     string(membersJSON),
+		LeadAgentID:    agentID,
 		PayloadHash:    teamHash,
 		CreatedAt:      now,
 	}

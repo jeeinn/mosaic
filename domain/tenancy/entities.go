@@ -194,6 +194,7 @@ type DefaultTeamSeed struct {
 	Name           string
 	Description    string
 	MembersRaw     string
+	LeadAgentID    string
 	PayloadHash    string
 	CreatedAt      time.Time
 }

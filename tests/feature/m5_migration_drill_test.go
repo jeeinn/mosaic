@@ -114,7 +114,7 @@ func TestM5SQLiteToPostgresMigrationDrill(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VerifyRunIntegrity on PostgreSQL failed: %v", err)
 	}
-	if !report.Verified || report.CheckedEntries != 8 || report.CheckedArtifacts != 1 {
+	if !report.Verified || report.CheckedEntries != 10 || report.CheckedArtifacts != 1 {
 		t.Fatalf("post-migration integrity verification on PostgreSQL failed: %+v", report)
 	}
 }

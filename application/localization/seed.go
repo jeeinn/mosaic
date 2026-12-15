@@ -31,8 +31,8 @@ var zhCNSeedText = SeedText{
 	ProjectDescription:  "自动创建，用于零配置调研与快速提问。",
 	AgentName:           "默认调研智能体",
 	AgentDescription:    "自动创建，用于快速提问和调研任务。",
-	TeamName:            "默认调研团队",
-	TeamDescription:     "自动创建的默认团队。",
+	TeamName:            "默认调研智能体团队",
+	TeamDescription:     "自动创建的默认智能体团队。",
 	WorkflowName:        "默认调研流程",
 	WorkflowDescription: "自动创建的零配置流程：规划 → 调研 → 报告 → 人工确认。",
 }

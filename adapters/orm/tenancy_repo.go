@@ -215,9 +215,9 @@ func (r TenancyRepository) InsertBootstrapBundle(
 			return err
 		}
 		if _, err := db.Exec(txCtx,
-			`INSERT INTO team_versions (id, organization_id, team_id, version_number, members_json, payload_hash, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			team.VersionID, team.OrganizationID, team.TeamID, 1, team.MembersRaw, team.PayloadHash, formatUTC(team.CreatedAt)); err != nil {
+			`INSERT INTO team_versions (id, organization_id, team_id, version_number, members_json, lead_agent_id, payload_hash, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			team.VersionID, team.OrganizationID, team.TeamID, 1, team.MembersRaw, team.LeadAgentID, team.PayloadHash, formatUTC(team.CreatedAt)); err != nil {
 			return err
 		}
 		if _, err := db.Exec(txCtx,

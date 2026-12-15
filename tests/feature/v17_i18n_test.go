@@ -184,7 +184,7 @@ func TestV17PresetLocalizationAndSeedKeyReuse(t *testing.T) {
 		t.Fatalf("zh preset agent missing: %s", agents.Body)
 	}
 	teams := scoped.GetJSON("/api/v1/teams").AssertOK()
-	if !strings.Contains(teams.Body, "Mosaic 调研团队（5 个智能体）") || !strings.Contains(teams.Body, `"seed_key":"preset:research:team"`) {
+	if !strings.Contains(teams.Body, "Mosaic 调研智能体团队（5 个智能体）") || !strings.Contains(teams.Body, `"seed_key":"preset:research:team"`) {
 		t.Fatalf("zh preset team missing: %s", teams.Body)
 	}
 	workflows := scoped.GetJSON("/api/v1/workflows").AssertOK()
