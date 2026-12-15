@@ -514,6 +514,25 @@ func (TenancyRepository) FindProject(ctx context.Context, tc tenancy.TenantConte
 	return projectFromRow(row), nil
 }
 
+// UpdateProject edits name/description only; kind is immutable after creation (DOMAIN-MODEL §4.1a).
+func (TenancyRepository) UpdateProject(ctx context.Context, tc tenancy.TenantContext, projectID, name, description string, updatedAt time.Time) error {
+	res, err := db.Exec(ctx,
+		`UPDATE projects SET name = ?, description = ?, updated_at = ?
+		 WHERE organization_id = ? AND id = ?`,
+		name, description, updatedAt.UTC(), tc.OrganizationID, projectID)
+	if err != nil {
+		return err
+	}
+	aff, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if aff == 0 {
+		return shared.ErrNotFound
+	}
+	return nil
+}
+
 func (TenancyRepository) ListProjects(ctx context.Context, tc tenancy.TenantContext, workspaceID string) ([]tenancy.Project, error) {
 	var (
 		rows []projectRow

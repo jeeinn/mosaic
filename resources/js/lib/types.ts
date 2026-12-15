@@ -26,6 +26,10 @@ export interface ProjectSummary {
     id: string;
     name: string;
     kind: string;
+    workspace_id?: string;
+    description?: string;
+    created_at?: string;
+    updated_at?: string;
 }
 
 export interface ArtifactSummary {

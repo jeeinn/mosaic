@@ -86,6 +86,9 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Post("/projects", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).CreateProject(r)
 			})
+			scoped.Patch("/projects/{project}", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).UpdateProject(r)
+			})
 			scoped.Get("/project-repos", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).ListProjectRepos(r)
 			})

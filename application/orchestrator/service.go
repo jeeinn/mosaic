@@ -814,7 +814,7 @@ func (s *Service) failQueuedRun(ctx context.Context, tc tenancy.TenantContext, r
 	return cause
 }
 
-func (s *Service) ListMissions(ctx context.Context, tc tenancy.TenantContext, page, pageSize int, statusFilter, query string) (MissionListPage, error) {
+func (s *Service) ListMissions(ctx context.Context, tc tenancy.TenantContext, page, pageSize int, statusFilter, query, projectID string) (MissionListPage, error) {
 	if !tc.Role.CanRead() {
 		return MissionListPage{}, shared.ErrForbidden
 	}
@@ -825,10 +825,11 @@ func (s *Service) ListMissions(ctx context.Context, tc tenancy.TenantContext, pa
 		page = 1
 	}
 	items, total, err := s.missions.ListMissionsPage(ctx, tc, dommsn.ListMissionsFilter{
-		Query:  query,
-		Status: statusFilter,
-		Limit:  pageSize,
-		Offset: (page - 1) * pageSize,
+		Query:     query,
+		Status:    statusFilter,
+		ProjectID: strings.TrimSpace(projectID),
+		Limit:     pageSize,
+		Offset:    (page - 1) * pageSize,
 	})
 	if err != nil {
 		return MissionListPage{}, err

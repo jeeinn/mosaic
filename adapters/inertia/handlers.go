@@ -94,6 +94,16 @@ func (h *SystemHandlers) WorkspaceIndex(r *web.Request) *web.Response {
 	return h.renderAppPage(r, "Workspace/Index")
 }
 
+// ProjectShow renders the V1.6-A project workbench (overview / missions / documents tabs).
+func (h *SystemHandlers) ProjectShow(r *web.Request) *web.Response {
+	if res := h.requireUser(r); res != nil {
+		return res
+	}
+	props := h.pageProps(r)
+	props["project_id"] = r.PathValue("project")
+	return inertia.Render("Projects/Show", props)
+}
+
 func (h *SystemHandlers) OrchestrationAgents(r *web.Request) *web.Response {
 	if res := h.requireUser(r); res != nil {
 		return res
@@ -490,6 +500,29 @@ func (h *TenancyHandlers) ListProjects(r *web.Request) *web.Response {
 		return MapDomainError(r, err)
 	}
 	return OK(r, map[string]any{"items": list})
+}
+
+type updateProjectReq struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// UpdateProject (V1.6-A) edits name/description; kind is immutable and any kind field in the
+// payload is ignored (ARCHITECTURE.md §8.7).
+func (h *TenancyHandlers) UpdateProject(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[updateProjectReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	proj, err := h.ten.UpdateProject(r, tc, r.PathValue("project"), req.Name, req.Description)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, proj)
 }
 
 func (h *TenancyHandlers) ListProjectRepos(r *web.Request) *web.Response {

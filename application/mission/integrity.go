@@ -178,11 +178,11 @@ func (s *Service) VerifyRunIntegrity(ctx context.Context, tc tenancy.TenantConte
 	return report, nil
 }
 
-func (s *Service) ListArtifacts(ctx context.Context, tc tenancy.TenantContext, limit int) ([]dommsn.Artifact, error) {
+func (s *Service) ListArtifacts(ctx context.Context, tc tenancy.TenantContext, projectID string, limit int) ([]dommsn.Artifact, error) {
 	if !tc.Role.CanRead() {
 		return nil, shared.ErrForbidden
 	}
-	return s.artifacts.ListByOrg(ctx, tc, limit)
+	return s.artifacts.ListByOrg(ctx, tc, projectID, limit)
 }
 
 // GetArtifactDetail returns tenant-verified artifact metadata + UTF-8 preview and logs artifact_view(view) to events.

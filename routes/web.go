@@ -28,6 +28,9 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/workspace", func(r *web.Request) *web.Response {
 		return inertiaadapter.NewSystemHandlers(services.From(r).System).WorkspaceIndex(r)
 	})
+	route.Get("/projects/{project}", func(r *web.Request) *web.Response {
+		return inertiaadapter.NewSystemHandlers(services.From(r).System).ProjectShow(r)
+	})
 	route.Get("/orchestration", func(r *web.Request) *web.Response {
 		return web.Redirect("/orchestration/agents")
 	})

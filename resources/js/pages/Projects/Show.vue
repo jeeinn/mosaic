@@ -1,0 +1,379 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { Link } from '@inertiajs/vue3';
+import AppShell from '@/layouts/AppShell.vue';
+import NewMissionWizard from '@/components/NewMissionWizard.vue';
+import { apiFetch } from '@/lib/api';
+import type { AppPageProps, ArtifactSummary, MissionListItem, ProjectDocument, ProjectSummary } from '@/lib/types';
+
+const props = defineProps<AppPageProps & { project_id: string }>();
+
+// V1.6-A: overview / missions / documents tabs. Repos and settings stay links (ROADMAP §3.9).
+type Tab = 'overview' | 'missions' | 'documents';
+const tab = ref<Tab>('overview');
+
+const project = ref<ProjectSummary | null>(null);
+const projectMissing = ref(false);
+const editing = ref(false);
+const editName = ref('');
+const editDesc = ref('');
+const editMsg = ref('');
+const editError = ref('');
+
+const missions = ref<MissionListItem[]>([]);
+const missionTotal = ref(0);
+const missionPage = ref(1);
+const missionPageSize = ref(20);
+const missionStatus = ref('');
+const missionQuery = ref('');
+const missionQueryInput = ref('');
+const missionsLoading = ref(false);
+
+const artifacts = ref<ArtifactSummary[]>([]);
+const documents = ref<ProjectDocument[]>([]);
+const docTitle = ref('');
+const docContent = ref('');
+const docMsg = ref('');
+const docBusy = ref(false);
+
+const wizardOpen = ref(false);
+
+const kindLabel: Record<string, string> = {
+    general: '通用',
+    research: '调研',
+    content: '内容',
+    development: '研发',
+};
+const statusLabel: Record<string, string> = {
+    draft: '草稿',
+    ready: '待执行',
+    queued: '排队中',
+    planning: '规划中',
+    running: '执行中',
+    waiting_approval: '等待审批',
+    paused: '已暂停',
+    completed: '已完成',
+    failed: '失败',
+    cancelled: '已取消',
+};
+
+const missionTotalPages = computed(() => Math.max(1, Math.ceil(missionTotal.value / missionPageSize.value)));
+const recentMissions = computed(() => missions.value.slice(0, 5));
+const recentArtifacts = computed(() => artifacts.value.slice(0, 5));
+const runningCount = computed(() => missions.value.filter((m) => (m.latest_run_status || m.status) === 'running').length);
+const doneCount = computed(() => missions.value.filter((m) => (m.latest_run_status || m.status) === 'completed').length);
+
+function statusRaw(m: MissionListItem): string {
+    return m.latest_run_status || m.status || '—';
+}
+function statusText(m: MissionListItem): string {
+    const raw = statusRaw(m);
+    return statusLabel[raw] || raw;
+}
+function statusClass(m: MissionListItem): string {
+    const raw = statusRaw(m);
+    if (raw === 'waiting_approval') return 'bg-amber-100 text-amber-800';
+    if (raw === 'failed' || raw === 'cancelled') return 'bg-red-50 text-red-700';
+    if (raw === 'completed') return 'bg-emerald-50 text-emerald-700';
+    return 'bg-zinc-100 text-zinc-600';
+}
+function formatTime(v?: string): string {
+    return v ? String(v).replace('T', ' ').slice(0, 16) : '—';
+}
+
+async function loadProject() {
+    const json = await apiFetch<{ items: ProjectSummary[] }>('/api/v1/projects');
+    const found = (json.data?.items || []).find((p) => p.id === props.project_id);
+    if (found) {
+        project.value = found;
+        editName.value = found.name;
+        editDesc.value = found.description || '';
+    } else {
+        projectMissing.value = true;
+    }
+}
+
+async function loadMissions() {
+    missionsLoading.value = true;
+    try {
+        const params = new URLSearchParams({
+            page: String(missionPage.value),
+            page_size: String(missionPageSize.value),
+            project_id: props.project_id,
+        });
+        if (missionStatus.value) params.set('status', missionStatus.value);
+        if (missionQuery.value.trim()) params.set('q', missionQuery.value.trim());
+        const json = await apiFetch<{ items: MissionListItem[]; total: number; page: number; page_size: number }>(
+            `/api/v1/missions?${params}`,
+        );
+        if (json.code === 0 && json.data) {
+            missions.value = json.data.items || [];
+            missionTotal.value = json.data.total || 0;
+        }
+    } finally {
+        missionsLoading.value = false;
+    }
+}
+
+async function loadArtifacts() {
+    const json = await apiFetch<{ items: ArtifactSummary[] }>(
+        `/api/v1/artifacts?project_id=${encodeURIComponent(props.project_id)}&limit=20`,
+    );
+    if (json.code === 0 && json.data) artifacts.value = json.data.items || [];
+}
+
+async function loadDocuments() {
+    const json = await apiFetch<{ items: ProjectDocument[] }>(
+        `/api/v1/documents?project_id=${encodeURIComponent(props.project_id)}&q=`,
+    );
+    if (json.code === 0 && json.data) documents.value = json.data.items || [];
+}
+
+async function saveProject() {
+    editError.value = '';
+    editMsg.value = '';
+    if (!editName.value.trim()) {
+        editError.value = '名称不能为空';
+        return;
+    }
+    const json = await apiFetch(`/api/v1/projects/${props.project_id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name: editName.value.trim(), description: editDesc.value.trim() }),
+    });
+    if (json.code !== 0) {
+        editError.value = json.message || '保存失败';
+        return;
+    }
+    editMsg.value = '已保存';
+    editing.value = false;
+    await loadProject();
+}
+
+async function saveDocument() {
+    if (!docTitle.value.trim()) return;
+    docBusy.value = true;
+    docMsg.value = '';
+    try {
+        const json = await apiFetch('/api/v1/documents', {
+            method: 'POST',
+            body: JSON.stringify({ project_id: props.project_id, title: docTitle.value.trim(), content: docContent.value }),
+        });
+        if (json.code !== 0) {
+            docMsg.value = json.message || '保存失败';
+            return;
+        }
+        docTitle.value = '';
+        docContent.value = '';
+        docMsg.value = '已保存';
+        await loadDocuments();
+    } finally {
+        docBusy.value = false;
+    }
+}
+
+function applyMissionSearch() {
+    missionQuery.value = missionQueryInput.value.trim();
+    missionPage.value = 1;
+    void loadMissions();
+}
+function onMissionStatusChange() {
+    missionPage.value = 1;
+    void loadMissions();
+}
+function goMissionPage(p: number) {
+    if (p < 1 || p > missionTotalPages.value || p === missionPage.value) return;
+    missionPage.value = p;
+    void loadMissions();
+}
+
+async function init() {
+    projectMissing.value = false;
+    await loadProject();
+    await Promise.all([loadMissions(), loadArtifacts(), loadDocuments()]);
+}
+</script>
+
+<template>
+    <AppShell v-bind="props" title="项目工作台" @ready="init" @context-changed="init">
+        <section class="mx-auto max-w-5xl space-y-5">
+            <p v-if="projectMissing" class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+                项目不存在或无权访问。<Link href="/workspace" class="underline">返回工作区</Link>
+            </p>
+
+            <template v-else>
+                <!-- Header -->
+                <header class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h1 class="text-base font-semibold text-zinc-900">{{ project?.name || '项目' }}</h1>
+                                <span class="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] text-zinc-600">{{ project?.kind }}</span>
+                                <span class="text-xs text-zinc-400">{{ kindLabel[project?.kind || ''] || '' }}</span>
+                            </div>
+                            <p class="mt-1 max-w-2xl text-xs leading-relaxed text-zinc-500">
+                                {{ project?.description || '暂无描述。点「编辑」补充项目背景，方便后续任务引用。' }}
+                            </p>
+                        </div>
+                        <div class="flex shrink-0 items-center gap-3 text-xs">
+                            <button type="button" class="text-zinc-500 underline decoration-dotted underline-offset-2 hover:text-zinc-800" @click="editing = !editing">
+                                {{ editing ? '收起编辑' : '编辑' }}
+                            </button>
+                            <Link href="/orchestration/repos" class="text-zinc-500 underline decoration-dotted underline-offset-2 hover:text-zinc-800">仓库</Link>
+                            <Link href="/settings" class="text-zinc-500 underline decoration-dotted underline-offset-2 hover:text-zinc-800">设置</Link>
+                        </div>
+                    </div>
+
+                    <form v-if="editing" class="mt-4 space-y-2 border-t border-zinc-100 pt-4" @submit.prevent="saveProject">
+                        <input v-model="editName" placeholder="项目名称" class="w-full rounded border border-zinc-300 px-2 py-1.5 text-xs" />
+                        <textarea
+                            v-model="editDesc"
+                            placeholder="项目描述（背景、目标、约定）"
+                            rows="3"
+                            class="w-full rounded border border-zinc-300 px-2 py-1.5 text-xs"
+                        ></textarea>
+                        <div class="flex items-center gap-3">
+                            <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">保存</button>
+                            <span v-if="editMsg" class="text-xs text-emerald-700">{{ editMsg }}</span>
+                            <span v-if="editError" class="text-xs text-red-600">{{ editError }}</span>
+                            <span class="text-[11px] text-zinc-400">类型创建后不可改</span>
+                        </div>
+                    </form>
+                </header>
+
+                <!-- Tabs -->
+                <nav class="flex items-center gap-1 border-b border-zinc-200">
+                    <button
+                        v-for="t in [
+                            { key: 'overview', label: '概览' },
+                            { key: 'missions', label: '任务' },
+                            { key: 'documents', label: '资料' },
+                        ]"
+                        :key="t.key"
+                        type="button"
+                        class="px-3 py-2 text-xs"
+                        :class="tab === t.key ? 'border-b-2 border-zinc-900 font-medium text-zinc-900' : 'text-zinc-500 hover:text-zinc-800'"
+                        @click="tab = t.key as Tab"
+                    >
+                        {{ t.label }}
+                    </button>
+                </nav>
+
+                <!-- Overview -->
+                <template v-if="tab === 'overview'">
+                    <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                        <div class="rounded-xl border border-zinc-200 bg-white px-4 py-3">
+                            <p class="text-[11px] text-zinc-500">任务</p>
+                            <p class="text-lg font-semibold text-zinc-900">{{ missionTotal }}</p>
+                        </div>
+                        <div class="rounded-xl border border-zinc-200 bg-white px-4 py-3">
+                            <p class="text-[11px] text-zinc-500">进行中</p>
+                            <p class="text-lg font-semibold text-zinc-900">{{ runningCount }}</p>
+                        </div>
+                        <div class="rounded-xl border border-zinc-200 bg-white px-4 py-3">
+                            <p class="text-[11px] text-zinc-500">资料</p>
+                            <p class="text-lg font-semibold text-zinc-900">{{ documents.length }}</p>
+                        </div>
+                        <div class="rounded-xl border border-zinc-200 bg-white px-4 py-3">
+                            <p class="text-[11px] text-zinc-500">交付物</p>
+                            <p class="text-lg font-semibold text-zinc-900">{{ artifacts.length }}</p>
+                        </div>
+                    </div>
+
+                    <section class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
+                        <div class="flex items-center justify-between">
+                            <h2 class="text-sm font-medium">最近任务</h2>
+                            <button
+                                type="button"
+                                class="rounded bg-zinc-900 px-2.5 py-1 text-xs text-white hover:bg-zinc-700"
+                                @click="wizardOpen = true"
+                            >
+                                + 新建任务
+                            </button>
+                        </div>
+                        <ul v-if="recentMissions.length" class="mt-3 space-y-2">
+                            <li v-for="m in recentMissions" :key="m.id" class="flex items-center justify-between gap-3 rounded-lg bg-zinc-50 px-3 py-2 text-xs">
+                                <Link :href="`/missions/${m.id}`" class="min-w-0 flex-1 truncate text-zinc-900 hover:underline">{{ m.title }}</Link>
+                                <span class="shrink-0 rounded px-1.5 py-0.5 text-[11px]" :class="statusClass(m)">{{ statusText(m) }}</span>
+                                <span class="shrink-0 text-[11px] text-zinc-400">{{ formatTime(m.created_at) }}</span>
+                            </li>
+                        </ul>
+                        <p v-else class="mt-3 text-xs text-zinc-500">还没有任务。<button type="button" class="underline" @click="wizardOpen = true">从这里新建第一个任务</button></p>
+                    </section>
+
+                    <section class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
+                        <h2 class="text-sm font-medium">最近交付</h2>
+                        <ul v-if="recentArtifacts.length" class="mt-3 space-y-2">
+                            <li v-for="a in recentArtifacts" :key="a.id" class="flex items-center justify-between gap-3 rounded-lg bg-zinc-50 px-3 py-2 text-xs">
+                                <Link href="/artifacts" class="min-w-0 flex-1 truncate text-zinc-900 hover:underline">{{ a.name }}</Link>
+                                <span class="shrink-0 font-mono text-[11px] text-zinc-500">{{ a.artifact_type }}</span>
+                                <span class="shrink-0 text-[11px] text-zinc-400">{{ formatTime(a.created_at) }}</span>
+                            </li>
+                        </ul>
+                        <p v-else class="mt-3 text-xs text-zinc-500">暂无交付物。任务完成后产物会出现在这里。</p>
+                    </section>
+                </template>
+
+                <!-- Missions -->
+                <section v-else-if="tab === 'missions'" class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <select v-model="missionStatus" class="rounded border border-zinc-300 bg-white px-2 py-1.5 text-xs" @change="onMissionStatusChange">
+                            <option value="">全部状态</option>
+                            <option v-for="(label, key) in statusLabel" :key="key" :value="key">{{ label }}</option>
+                        </select>
+                        <input
+                            v-model="missionQueryInput"
+                            placeholder="搜索任务标题或目标"
+                            class="w-56 rounded border border-zinc-300 px-2 py-1.5 text-xs"
+                            @keyup.enter="applyMissionSearch"
+                        />
+                        <button type="button" class="rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs hover:bg-zinc-50" @click="applyMissionSearch">搜索</button>
+                        <button type="button" class="ml-auto rounded bg-zinc-900 px-2.5 py-1.5 text-xs text-white hover:bg-zinc-700" @click="wizardOpen = true">+ 新建任务</button>
+                    </div>
+
+                    <ul v-if="missions.length" class="mt-4 space-y-2">
+                        <li v-for="m in missions" :key="m.id" class="flex items-center justify-between gap-3 rounded-lg bg-zinc-50 px-3 py-2 text-xs">
+                            <Link :href="`/missions/${m.id}`" class="min-w-0 flex-1 truncate text-zinc-900 hover:underline">{{ m.title }}</Link>
+                            <span class="shrink-0 rounded px-1.5 py-0.5 text-[11px]" :class="statusClass(m)">{{ statusText(m) }}</span>
+                            <span class="shrink-0 text-[11px] text-zinc-400">{{ formatTime(m.created_at) }}</span>
+                        </li>
+                    </ul>
+                    <p v-else class="mt-4 text-xs text-zinc-500">{{ missionsLoading ? '加载中…' : '该项目下暂无任务。' }}</p>
+
+                    <div v-if="missionTotal > missionPageSize" class="mt-4 flex items-center justify-between text-xs text-zinc-500">
+                        <span>第 {{ missionPage }} / {{ missionTotalPages }} 页 · 共 {{ missionTotal }} 条</span>
+                        <span class="flex gap-2">
+                            <button type="button" class="rounded border border-zinc-300 px-2 py-1 hover:bg-zinc-50" :disabled="missionPage <= 1" @click="goMissionPage(missionPage - 1)">上一页</button>
+                            <button type="button" class="rounded border border-zinc-300 px-2 py-1 hover:bg-zinc-50" :disabled="missionPage >= missionTotalPages" @click="goMissionPage(missionPage + 1)">下一页</button>
+                        </span>
+                    </div>
+                </section>
+
+                <!-- Documents -->
+                <section v-else class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
+                    <h2 class="text-sm font-medium">项目资料</h2>
+                    <p class="mt-1 text-[11px] text-zinc-400">资料是当前知识；历史执行使用的是启动时冻结的快照。</p>
+                    <ul v-if="documents.length" class="mt-3 space-y-2">
+                        <li v-for="doc in documents" :key="doc.id" class="rounded-lg bg-zinc-50 px-3 py-2 text-xs">
+                            <p class="font-medium text-zinc-900">{{ doc.title }}</p>
+                            <p class="mt-1 line-clamp-3 whitespace-pre-wrap text-zinc-600">{{ doc.content }}</p>
+                        </li>
+                    </ul>
+                    <p v-else class="mt-3 text-xs text-zinc-500">暂无资料。把项目背景、规范贴进来，后续任务可作上下文引用。</p>
+
+                    <form class="mt-4 space-y-2 border-t border-zinc-100 pt-4" @submit.prevent="saveDocument">
+                        <input v-model="docTitle" placeholder="资料标题" class="w-full rounded border border-zinc-300 px-2 py-1.5 text-xs" />
+                        <textarea v-model="docContent" placeholder="内容（Markdown 文本）" rows="4" class="w-full rounded border border-zinc-300 px-2 py-1.5 text-xs"></textarea>
+                        <div class="flex items-center gap-3">
+                            <button type="submit" :disabled="docBusy" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white disabled:opacity-50">
+                                {{ docBusy ? '保存中…' : '保存资料' }}
+                            </button>
+                            <span v-if="docMsg" class="text-xs text-emerald-700">{{ docMsg }}</span>
+                        </div>
+                    </form>
+                </section>
+            </template>
+
+            <NewMissionWizard :open="wizardOpen" :project-id="project_id" @close="wizardOpen = false" @submitted="wizardOpen = false; init()" />
+        </section>
+    </AppShell>
+</template>

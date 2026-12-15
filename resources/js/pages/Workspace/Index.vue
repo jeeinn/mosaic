@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { Link } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
 import { apiFetch } from '@/lib/api';
@@ -189,7 +190,7 @@ async function saveDocument() {
                 <p v-if="projectMsg" class="mb-2 text-xs text-emerald-700">{{ projectMsg }}</p>
                 <ul class="space-y-2">
                     <li v-for="p in projects" :key="p.id" class="flex justify-between rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs">
-                        <span>{{ p.name }}</span>
+                        <Link :href="`/projects/${p.id}`" class="font-medium text-zinc-900 underline decoration-zinc-300 underline-offset-2 hover:text-zinc-700">{{ p.name }}</Link>
                         <span class="font-mono text-zinc-500">{{ p.kind }}</span>
                     </li>
                 </ul>

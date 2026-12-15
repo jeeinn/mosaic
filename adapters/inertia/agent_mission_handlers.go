@@ -422,7 +422,8 @@ func (h *MissionHandlers) ListArtifacts(r *web.Request) *web.Response {
 		return MapDomainError(r, err)
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	items, err := h.svc.ListArtifacts(r, tc, limit)
+	projectID := strings.TrimSpace(r.URL.Query().Get("project_id"))
+	items, err := h.svc.ListArtifacts(r, tc, projectID, limit)
 	if err != nil {
 		return MapDomainError(r, err)
 	}

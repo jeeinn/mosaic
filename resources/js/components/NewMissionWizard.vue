@@ -4,7 +4,7 @@ import { router } from '@inertiajs/vue3';
 import { apiFetch } from '@/lib/api';
 import type { ProjectRepoRow, ProjectSummary, WorkflowRow } from '@/lib/types';
 
-const props = defineProps<{ open: boolean }>();
+const props = defineProps<{ open: boolean; projectID?: string }>();
 const emit = defineEmits<{ close: []; submitted: [missionId: string] }>();
 
 const goal = ref('');
@@ -39,6 +39,10 @@ async function loadOptions() {
     ]);
     if (p.code === 0 && p.data) projects.value = p.data.items;
     if (wf.code === 0 && wf.data) workflows.value = wf.data.items;
+    // V1.6-A: a preset project (workbench entry) wins over the auto-pick below.
+    if (props.projectID && projects.value.some((x) => x.id === props.projectID)) {
+        selectedProjectID.value = props.projectID;
+    }
     if (!selectedProjectID.value && projects.value.length) {
         const preferDev = projects.value.find((x) => x.kind === 'development');
         selectedProjectID.value = preferDev?.id || projects.value[0].id;
@@ -106,6 +110,7 @@ watch(
         if (v) {
             errorMsg.value = '';
             executeNow.value = false;
+            selectedProjectID.value = props.projectID || '';
             void loadOptions();
         }
     },

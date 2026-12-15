@@ -310,6 +310,28 @@ func (s *Service) FindProject(ctx context.Context, tc domten.TenantContext, proj
 	return s.repo.FindProject(ctx, tc, projectID)
 }
 
+// UpdateProject edits name/description only (V1.6-A, ARCHITECTURE.md §8.7); kind stays as created.
+func (s *Service) UpdateProject(ctx context.Context, tc domten.TenantContext, projectID, name, description string) (domten.Project, error) {
+	if !tc.Role.CanManageMembers() {
+		return domten.Project{}, shared.ErrForbidden
+	}
+	projectID = strings.TrimSpace(projectID)
+	name = strings.TrimSpace(name)
+	if projectID == "" || name == "" {
+		return domten.Project{}, fmt.Errorf("%w: project id and name are required", shared.ErrInvalidArgument)
+	}
+	proj, err := s.repo.FindProject(ctx, tc, projectID)
+	if err != nil {
+		return domten.Project{}, err
+	}
+	if err := s.repo.UpdateProject(ctx, tc, projectID, name, strings.TrimSpace(description), s.clock.NowUTC()); err != nil {
+		return domten.Project{}, err
+	}
+	proj.Name = name
+	proj.Description = strings.TrimSpace(description)
+	return proj, nil
+}
+
 func (s *Service) ListProjectRepos(ctx context.Context, tc domten.TenantContext, projectID string) ([]domten.ProjectRepo, error) {
 	if !tc.Role.CanRead() {
 		return nil, shared.ErrForbidden

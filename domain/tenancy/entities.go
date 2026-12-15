@@ -234,6 +234,7 @@ type TenancyRepository interface {
 	ListWorkspaces(ctx context.Context, tc TenantContext) ([]Workspace, error)
 	CreateProject(ctx context.Context, tc TenantContext, proj Project) error
 	FindProject(ctx context.Context, tc TenantContext, projectID string) (Project, error)
+	UpdateProject(ctx context.Context, tc TenantContext, projectID, name, description string, updatedAt time.Time) error
 	ListProjects(ctx context.Context, tc TenantContext, workspaceID string) ([]Project, error)
 	EnsureProjectRepo(ctx context.Context, tc TenantContext, repo ProjectRepo) (ProjectRepo, error)
 	ListProjectRepos(ctx context.Context, tc TenantContext, projectID string) ([]ProjectRepo, error)

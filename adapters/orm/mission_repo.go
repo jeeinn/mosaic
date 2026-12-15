@@ -182,6 +182,10 @@ func (MissionRepository) ListMissionsPage(ctx context.Context, tc tenancy.Tenant
 
 	where := `organization_id = ?`
 	args := []any{tc.OrganizationID}
+	if p := strings.TrimSpace(f.ProjectID); p != "" {
+		where += ` AND project_id = ?`
+		args = append(args, p)
+	}
 	if status != "" {
 		where += ` AND status = ?`
 		args = append(args, status)
@@ -665,13 +669,20 @@ func (ArtifactRepository) ListByRun(ctx context.Context, tc tenancy.TenantContex
 	return out, nil
 }
 
-func (ArtifactRepository) ListByOrg(ctx context.Context, tc tenancy.TenantContext, limit int) ([]mission.Artifact, error) {
+func (ArtifactRepository) ListByOrg(ctx context.Context, tc tenancy.TenantContext, projectID string, limit int) ([]mission.Artifact, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
+	where := `organization_id = ?`
+	args := []any{tc.OrganizationID}
+	if p := strings.TrimSpace(projectID); p != "" {
+		where += ` AND project_id = ?`
+		args = append(args, p)
+	}
+	args = append(args, limit)
 	rows, err := db.Select[artifactRow](ctx,
 		`SELECT id, organization_id, project_id, mission_run_id, execution_id, name, artifact_type, mime_type, storage_path, content_sha256, size_bytes, version, visibility, created_at
-		 FROM artifacts WHERE organization_id = ? ORDER BY id DESC LIMIT ?`, tc.OrganizationID, limit)
+		 FROM artifacts WHERE `+where+` ORDER BY id DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}

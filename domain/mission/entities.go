@@ -115,10 +115,11 @@ type Artifact struct {
 
 // ListMissionsFilter supports paginated mission tables (title/goal search + status).
 type ListMissionsFilter struct {
-	Query  string
-	Status string
-	Limit  int
-	Offset int
+	Query     string
+	Status    string
+	ProjectID string // optional V1.6-A filter; empty lists every project
+	Limit     int
+	Offset    int
 }
 
 type MissionRepository interface {
@@ -156,6 +157,6 @@ type DocumentRepository interface {
 type ArtifactRepository interface {
 	Create(ctx context.Context, tc tenancy.TenantContext, art Artifact) error
 	ListByRun(ctx context.Context, tc tenancy.TenantContext, runID string) ([]Artifact, error)
-	ListByOrg(ctx context.Context, tc tenancy.TenantContext, limit int) ([]Artifact, error)
+	ListByOrg(ctx context.Context, tc tenancy.TenantContext, projectID string, limit int) ([]Artifact, error)
 	FindByID(ctx context.Context, tc tenancy.TenantContext, artifactID string) (Artifact, error)
 }

@@ -269,7 +269,8 @@ func (h *OrchestratorHandlers) ListMissions(r *web.Request) *web.Response {
 	}
 	statusFilter := strings.TrimSpace(r.URL.Query().Get("status"))
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
-	pageData, err := h.svc.ListMissions(r, tc, page, pageSize, statusFilter, query)
+	projectID := strings.TrimSpace(r.URL.Query().Get("project_id"))
+	pageData, err := h.svc.ListMissions(r, tc, page, pageSize, statusFilter, query, projectID)
 	if err != nil {
 		return MapDomainError(r, err)
 	}
