@@ -152,6 +152,8 @@ type DocumentRepository interface {
 	Create(ctx context.Context, tc tenancy.TenantContext, doc Document) error
 	FindByID(ctx context.Context, tc tenancy.TenantContext, docID string) (Document, error)
 	Search(ctx context.Context, tc tenancy.TenantContext, projectID, query string, limit int) ([]Document, error)
+	Update(ctx context.Context, tc tenancy.TenantContext, docID, title, content string, updatedAt time.Time) error
+	Delete(ctx context.Context, tc tenancy.TenantContext, docID string) error
 }
 
 type ArtifactRepository interface {

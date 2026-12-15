@@ -5,7 +5,7 @@ import AppShell from '@/layouts/AppShell.vue';
 import MissionRunDetail from '@/components/MissionRunDetail.vue';
 import NewMissionWizard from '@/components/NewMissionWizard.vue';
 import { apiFetch } from '@/lib/api';
-import type { AppPageProps, MissionListItem } from '@/lib/types';
+import type { AppPageProps, MissionContextView, MissionListItem } from '@/lib/types';
 
 const props = defineProps<AppPageProps & { mission_id: string }>();
 
@@ -15,10 +15,14 @@ const errorMsg = ref('');
 const executing = ref(false);
 const liveStatus = ref('');
 const continueOpen = ref(false);
-const sourceTitle = ref('');
+const missionContext = ref<MissionContextView | null>(null);
+const ctxBusy = ref('');
 
 const title = computed(() => mission.value?.title || '任务详情');
 const headerStatus = computed(() => liveStatus.value || mission.value?.latest_run_status || mission.value?.status || '');
+// Context is editable only while the mission has no run (DOMAIN-MODEL §6.1a).
+const contextFrozen = computed(() => !!runId.value || !!mission.value?.latest_run_id);
+const sourceTitle = computed(() => missionContext.value?.derived_from?.source_title || '');
 const statusLabel: Record<string, string> = {
     draft: '草稿',
     ready: '待执行',
@@ -43,8 +47,8 @@ async function resolveRun() {
         if (hit.latest_run_id) {
             runId.value = hit.latest_run_id;
         }
-        const ctx = await apiFetch<{ derived_from?: { source_title?: string } }>(`/api/v1/missions/${hit.id}/context`);
-        sourceTitle.value = ctx.data?.derived_from?.source_title || '';
+        const ctx = await apiFetch<MissionContextView>(`/api/v1/missions/${hit.id}/context`);
+        missionContext.value = ctx.code === 0 && ctx.data ? ctx.data : null;
         return;
     }
     const asRun = await apiFetch(`/api/v1/mission-runs/${props.mission_id}`);
@@ -79,6 +83,36 @@ async function executeMission() {
         executing.value = false;
     }
 }
+
+async function removeContextRef(refID: string) {
+    if (!mission.value || contextFrozen.value || ctxBusy.value) return;
+    ctxBusy.value = refID;
+    try {
+        const json = await apiFetch(`/api/v1/missions/${mission.value.id}/context-refs/${refID}`, { method: 'DELETE' });
+        if (json.code !== 0) {
+            errorMsg.value = json.message || '移除失败';
+            return;
+        }
+        await resolveRun();
+    } finally {
+        ctxBusy.value = '';
+    }
+}
+
+async function removeDerivedFrom() {
+    if (!mission.value || contextFrozen.value || ctxBusy.value) return;
+    ctxBusy.value = 'derived';
+    try {
+        const json = await apiFetch(`/api/v1/missions/${mission.value.id}/derived-from`, { method: 'DELETE' });
+        if (json.code !== 0) {
+            errorMsg.value = json.message || '移除失败';
+            return;
+        }
+        await resolveRun();
+    } finally {
+        ctxBusy.value = '';
+    }
+}
 </script>
 
 <template>
@@ -93,7 +127,38 @@ async function executeMission() {
                 <span class="text-zinc-500">项目：</span>{{ mission.project_name }}
                 <span v-if="mission.project_kind" class="text-zinc-400">（{{ mission.project_kind }}）</span>
             </p>
-            <p v-if="sourceTitle" class="mt-1"><span class="text-zinc-500">来源任务：</span>{{ sourceTitle }}</p>
+            <div v-if="sourceTitle || missionContext?.refs?.length" class="mt-2 border-t border-zinc-100 pt-2">
+                <p class="text-[11px] text-zinc-400">{{ contextFrozen ? '上下文已随执行冻结' : '上下文（执行前可调整）' }}</p>
+                <p v-if="sourceTitle" class="mt-1 flex items-center gap-2">
+                    <span class="text-zinc-500">来源任务：</span>{{ sourceTitle }}
+                    <button
+                        v-if="!contextFrozen"
+                        type="button"
+                        class="text-[11px] text-zinc-400 underline decoration-dotted hover:text-red-600"
+                        :disabled="ctxBusy === 'derived'"
+                        @click="removeDerivedFrom"
+                    >
+                        移除
+                    </button>
+                </p>
+                <ul v-if="missionContext?.refs?.length" class="mt-1 space-y-1">
+                    <li v-for="ref in missionContext.refs" :key="ref.id" class="flex items-center gap-2">
+                        <span class="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-600">
+                            {{ ref.source_type === 'document' ? '资料' : '交付物' }}
+                        </span>
+                        <span>{{ ref.label || ref.source_id }}</span>
+                        <button
+                            v-if="!contextFrozen"
+                            type="button"
+                            class="text-[11px] text-zinc-400 underline decoration-dotted hover:text-red-600"
+                            :disabled="ctxBusy === ref.id"
+                            @click="removeContextRef(ref.id)"
+                        >
+                            移除
+                        </button>
+                    </li>
+                </ul>
+            </div>
             <p v-if="mission.workflow_name" class="mt-1">
                 <span class="text-zinc-500">工作流：</span>{{ mission.workflow_name }}
             </p>

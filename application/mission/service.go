@@ -805,3 +805,27 @@ func (s *Service) SearchDocuments(ctx context.Context, tc tenancy.TenantContext,
 	}
 	return s.docs.Search(ctx, tc, projectID, query, 20)
 }
+
+// UpdateDocument edits title/content of a project document (current knowledge, not evidence).
+func (s *Service) UpdateDocument(ctx context.Context, tc tenancy.TenantContext, docID, title, content string) (dommsn.Document, error) {
+	if !tc.Role.CanWriteResources() {
+		return dommsn.Document{}, shared.ErrForbidden
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return dommsn.Document{}, fmt.Errorf("%w: title is required", shared.ErrInvalidArgument)
+	}
+	if err := s.docs.Update(ctx, tc, docID, title, content, s.clock.NowUTC()); err != nil {
+		return dommsn.Document{}, err
+	}
+	return s.docs.FindByID(ctx, tc, docID)
+}
+
+// DeleteDocument removes a project document. Frozen run manifests keep their own copy,
+// so historical runs stay verifiable after deletion.
+func (s *Service) DeleteDocument(ctx context.Context, tc tenancy.TenantContext, docID string) error {
+	if !tc.Role.CanWriteResources() {
+		return shared.ErrForbidden
+	}
+	return s.docs.Delete(ctx, tc, docID)
+}

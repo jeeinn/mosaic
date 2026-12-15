@@ -288,8 +288,23 @@ defineExpose({ pollRun, loadFullRun });
                     <span>TeamVersion: {{ activeRun.snapshot?.team_version_id || activeRun.mission_run.team_version_id || '—（单 Agent）' }}</span>
                     <span>AgentVersions: {{ agentVersionIDs }}</span>
                     <span v-if="activeRun.snapshot?.config_snapshot_hash">ConfigSnapshotHash: {{ activeRun.snapshot.config_snapshot_hash }}</span>
+                    <span v-if="activeRun.context?.manifest_hash">ContextManifestHash: {{ activeRun.context.manifest_hash }}</span>
+                    <span v-for="src in activeRun.context?.sources || []" :key="src.source_id">{{ src.source_type }}: {{ src.source_id }}</span>
                 </div>
             </details>
+        </div>
+
+        <div v-if="activeRun.context?.sources?.length" class="mt-5 border-t border-zinc-100 pt-4">
+            <p class="text-xs font-medium text-zinc-700">使用的上下文</p>
+            <p class="mt-1 text-[11px] text-zinc-400">本次执行启动时冻结的资料与交付物，之后的修改不影响已执行内容。</p>
+            <ul class="mt-2 space-y-1.5">
+                <li v-for="src in activeRun.context.sources" :key="src.source_id" class="flex items-center gap-2 text-xs text-zinc-700">
+                    <span class="rounded px-1.5 py-0.5 text-[11px]" :class="src.source_type === 'document' ? 'bg-zinc-100 text-zinc-600' : 'bg-emerald-50 text-emerald-700'">
+                        {{ src.source_type === 'document' ? '资料' : '交付物' }}
+                    </span>
+                    <span>{{ src.label || src.source_id }}</span>
+                </li>
+            </ul>
         </div>
 
         <div v-if="activeRun.artifacts?.length" class="mt-5 border-t border-zinc-100 pt-4">

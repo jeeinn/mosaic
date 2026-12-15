@@ -602,6 +602,40 @@ func (DocumentRepository) Search(ctx context.Context, tc tenancy.TenantContext, 
 	return out, nil
 }
 
+func (DocumentRepository) Update(ctx context.Context, tc tenancy.TenantContext, docID, title, content string, updatedAt time.Time) error {
+	res, err := db.Exec(ctx,
+		`UPDATE documents SET title = ?, content = ?, updated_at = ?
+		 WHERE organization_id = ? AND id = ?`,
+		title, content, updatedAt.UTC(), tc.OrganizationID, docID)
+	if err != nil {
+		return err
+	}
+	aff, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if aff == 0 {
+		return shared.ErrNotFound
+	}
+	return nil
+}
+
+func (DocumentRepository) Delete(ctx context.Context, tc tenancy.TenantContext, docID string) error {
+	res, err := db.Exec(ctx,
+		`DELETE FROM documents WHERE organization_id = ? AND id = ?`, tc.OrganizationID, docID)
+	if err != nil {
+		return err
+	}
+	aff, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if aff == 0 {
+		return shared.ErrNotFound
+	}
+	return nil
+}
+
 // --- ArtifactRepository ---
 
 type ArtifactRepository struct{}

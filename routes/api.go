@@ -167,6 +167,12 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Post("/documents", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).CreateDocument(r)
 			})
+			scoped.Patch("/documents/{document}", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).UpdateDocument(r)
+			})
+			scoped.Delete("/documents/{document}", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).DeleteDocument(r)
+			})
 			scoped.Post("/quick-ask", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).SubmitQuickAsk(r)
 			})

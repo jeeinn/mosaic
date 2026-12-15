@@ -35,6 +35,9 @@ const docTitle = ref('');
 const docContent = ref('');
 const docMsg = ref('');
 const docBusy = ref(false);
+const editingDocID = ref('');
+const editDocTitle = ref('');
+const editDocContent = ref('');
 
 const wizardOpen = ref(false);
 
@@ -60,8 +63,18 @@ const statusLabel: Record<string, string> = {
 const missionTotalPages = computed(() => Math.max(1, Math.ceil(missionTotal.value / missionPageSize.value)));
 const recentMissions = computed(() => missions.value.slice(0, 5));
 const recentArtifacts = computed(() => artifacts.value.slice(0, 5));
-const runningCount = computed(() => missions.value.filter((m) => (m.latest_run_status || m.status) === 'running').length);
-const doneCount = computed(() => missions.value.filter((m) => (m.latest_run_status || m.status) === 'completed').length);
+// Stats come from status-filtered totals, not the current page (paging would skew them).
+const statRunning = ref(0);
+const statDone = ref(0);
+
+async function loadStats() {
+    const [running, done] = await Promise.all([
+        apiFetch<{ total: number }>(`/api/v1/missions?project_id=${encodeURIComponent(props.project_id)}&status=running&page_size=1`),
+        apiFetch<{ total: number }>(`/api/v1/missions?project_id=${encodeURIComponent(props.project_id)}&status=completed&page_size=1`),
+    ]);
+    if (running.code === 0 && running.data) statRunning.value = running.data.total || 0;
+    if (done.code === 0 && done.data) statDone.value = done.data.total || 0;
+}
 
 function statusRaw(m: MissionListItem): string {
     return m.latest_run_status || m.status || '—';
@@ -171,6 +184,51 @@ async function saveDocument() {
     }
 }
 
+function startEditDoc(doc: ProjectDocument) {
+    editingDocID.value = doc.id;
+    editDocTitle.value = doc.title;
+    editDocContent.value = doc.content;
+}
+
+async function updateDoc() {
+    if (!editingDocID.value || !editDocTitle.value.trim()) return;
+    docBusy.value = true;
+    docMsg.value = '';
+    try {
+        const json = await apiFetch(`/api/v1/documents/${editingDocID.value}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ title: editDocTitle.value.trim(), content: editDocContent.value }),
+        });
+        if (json.code !== 0) {
+            docMsg.value = json.message || '保存失败';
+            return;
+        }
+        editingDocID.value = '';
+        docMsg.value = '已更新';
+        await loadDocuments();
+    } finally {
+        docBusy.value = false;
+    }
+}
+
+async function removeDoc(doc: ProjectDocument) {
+    if (docBusy.value) return;
+    docBusy.value = true;
+    docMsg.value = '';
+    try {
+        const json = await apiFetch(`/api/v1/documents/${doc.id}`, { method: 'DELETE' });
+        if (json.code !== 0) {
+            docMsg.value = json.message || '删除失败';
+            return;
+        }
+        if (editingDocID.value === doc.id) editingDocID.value = '';
+        docMsg.value = '已删除';
+        await loadDocuments();
+    } finally {
+        docBusy.value = false;
+    }
+}
+
 function applyMissionSearch() {
     missionQuery.value = missionQueryInput.value.trim();
     missionPage.value = 1;
@@ -189,7 +247,7 @@ function goMissionPage(p: number) {
 async function init() {
     projectMissing.value = false;
     await loadProject();
-    await Promise.all([loadMissions(), loadArtifacts(), loadDocuments()]);
+    await Promise.all([loadMissions(), loadArtifacts(), loadDocuments(), loadStats()]);
 }
 </script>
 
@@ -267,7 +325,7 @@ async function init() {
                         </div>
                         <div class="rounded-xl border border-zinc-200 bg-white px-4 py-3">
                             <p class="text-[11px] text-zinc-500">进行中</p>
-                            <p class="text-lg font-semibold text-zinc-900">{{ runningCount }}</p>
+                            <p class="text-lg font-semibold text-zinc-900">{{ statRunning }}</p>
                         </div>
                         <div class="rounded-xl border border-zinc-200 bg-white px-4 py-3">
                             <p class="text-[11px] text-zinc-500">资料</p>
@@ -307,6 +365,7 @@ async function init() {
                                 <Link href="/artifacts" class="min-w-0 flex-1 truncate text-zinc-900 hover:underline">{{ a.name }}</Link>
                                 <span class="shrink-0 font-mono text-[11px] text-zinc-500">{{ a.artifact_type }}</span>
                                 <span class="shrink-0 text-[11px] text-zinc-400">{{ formatTime(a.created_at) }}</span>
+                                <a :href="`/api/v1/artifacts/${a.id}/download`" class="shrink-0 text-[11px] text-zinc-500 underline decoration-dotted hover:text-zinc-800">下载</a>
                             </li>
                         </ul>
                         <p v-else class="mt-3 text-xs text-zinc-500">暂无交付物。任务完成后产物会出现在这里。</p>
@@ -354,8 +413,22 @@ async function init() {
                     <p class="mt-1 text-[11px] text-zinc-400">资料是当前知识；历史执行使用的是启动时冻结的快照。</p>
                     <ul v-if="documents.length" class="mt-3 space-y-2">
                         <li v-for="doc in documents" :key="doc.id" class="rounded-lg bg-zinc-50 px-3 py-2 text-xs">
-                            <p class="font-medium text-zinc-900">{{ doc.title }}</p>
-                            <p class="mt-1 line-clamp-3 whitespace-pre-wrap text-zinc-600">{{ doc.content }}</p>
+                            <div class="flex items-start justify-between gap-2">
+                                <p class="font-medium text-zinc-900">{{ doc.title }}</p>
+                                <span class="flex shrink-0 gap-2 text-[11px]">
+                                    <button type="button" class="text-zinc-500 underline decoration-dotted hover:text-zinc-800" @click="startEditDoc(doc)">编辑</button>
+                                    <button type="button" class="text-zinc-400 underline decoration-dotted hover:text-red-600" :disabled="docBusy" @click="removeDoc(doc)">删除</button>
+                                </span>
+                            </div>
+                            <p v-if="editingDocID !== doc.id" class="mt-1 line-clamp-3 whitespace-pre-wrap text-zinc-600">{{ doc.content }}</p>
+                            <form v-else class="mt-2 space-y-2" @submit.prevent="updateDoc">
+                                <input v-model="editDocTitle" class="w-full rounded border border-zinc-300 px-2 py-1.5 text-xs" />
+                                <textarea v-model="editDocContent" rows="4" class="w-full rounded border border-zinc-300 px-2 py-1.5 text-xs"></textarea>
+                                <div class="flex items-center gap-3">
+                                    <button type="submit" :disabled="docBusy" class="rounded bg-zinc-900 px-2.5 py-1 text-xs text-white disabled:opacity-50">保存</button>
+                                    <button type="button" class="text-[11px] text-zinc-500 underline" @click="editingDocID = ''">取消</button>
+                                </div>
+                            </form>
                         </li>
                     </ul>
                     <p v-else class="mt-3 text-xs text-zinc-500">暂无资料。把项目背景、规范贴进来，后续任务可作上下文引用。</p>

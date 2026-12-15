@@ -356,6 +356,33 @@ func (h *MissionHandlers) CreateDocument(r *web.Request) *web.Response {
 	return Created(r, doc)
 }
 
+func (h *MissionHandlers) UpdateDocument(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[createDocReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	doc, err := h.svc.UpdateDocument(r, tc, r.PathValue("document"), req.Title, req.Content)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, doc)
+}
+
+func (h *MissionHandlers) DeleteDocument(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	if err := h.svc.DeleteDocument(r, tc, r.PathValue("document")); err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"deleted": true})
+}
+
 func (h *MissionHandlers) SearchDocuments(r *web.Request) *web.Response {
 	tc, err := tenancy.FromContext(r)
 	if err != nil {

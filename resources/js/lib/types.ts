@@ -96,6 +96,7 @@ export interface RunDetail {
         agent_version_ids_json?: string;
         config_snapshot_hash?: string;
     };
+    context?: RunContextView;
     integrity?: IntegrityReport;
     work_items: WorkItemDetail[];
     executions: ExecutionDetail[];
@@ -119,6 +120,35 @@ export interface MissionListItem {
     latest_run_id?: string;
     latest_run_status?: string;
     can_execute?: boolean;
+}
+
+export interface RunContextSource {
+    source_type: string;
+    source_id: string;
+    label: string;
+}
+
+export interface RunContextView {
+    manifest_hash: string;
+    sources: RunContextSource[];
+}
+
+export interface MissionContextRef {
+    id: string;
+    source_type: string;
+    source_id: string;
+    label?: string;
+}
+
+export interface MissionDerivedFrom {
+    id: string;
+    source_mission_id: string;
+    source_title?: string;
+}
+
+export interface MissionContextView {
+    refs: MissionContextRef[];
+    derived_from?: MissionDerivedFrom;
 }
 
 export interface SecretSummary {
