@@ -455,4 +455,8 @@ export const zhCN: Partial<Record<MessageKey, string>> = {
     "interface_language": "界面语言",
     "failed_to_switch_language": "切换语言失败",
     "switching": "正在切换…",
+    "new_version_published": "已发布新版本",
+    "workflow_created": "工作流已创建",
+    "secret_saved": "密钥已保存",
+    "model_provider_saved": "模型提供商已保存",
 };

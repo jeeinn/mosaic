@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import ToastHost from '@/components/ui/ToastHost.vue';
+import { useToast } from '@/composables/useToast';
 import { locale, setLocale, t } from '@/lib/i18n';
 
+const toast = useToast();
 const name = ref('');
 const email = ref('');
 const password = ref('');
-const errorMsg = ref('');
 const loading = ref(false);
 
 function onLocaleChange(value: string) {
@@ -13,7 +15,6 @@ function onLocaleChange(value: string) {
 }
 
 async function submit() {
-    errorMsg.value = '';
     loading.value = true;
     try {
         const res = await fetch('/api/v1/auth/register', {
@@ -23,7 +24,7 @@ async function submit() {
         });
         const json = (await res.json()) as { code: number; message: string };
         if (json.code !== 0) {
-            errorMsg.value = json.message || t('registration_failed');
+            toast.error(json.message || t('registration_failed'));
             return;
         }
         window.location.href = '/';
@@ -79,7 +80,6 @@ async function submit() {
                         class="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
                     />
                 </div>
-                <p v-if="errorMsg" class="text-xs text-red-600">{{ errorMsg }}</p>
                 <button
                     type="submit"
                     :disabled="loading"
@@ -94,5 +94,6 @@ async function submit() {
                 <a href="/login" class="font-medium text-zinc-900 underline">{{ t('log_in_2') }}</a>
             </p>
         </section>
+        <ToastHost />
     </main>
 </template>

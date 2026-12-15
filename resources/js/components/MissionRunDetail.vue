@@ -11,7 +11,6 @@ const props = defineProps<{ runId: string }>();
 const emit = defineEmits<{ (e: 'status', status: string): void }>();
 
 const activeRun = ref<RunDetail | null>(null);
-const errorMsg = ref('');
 const approvalNote = ref('');
 const decidingApproval = ref(false);
 const retryingWorkItemID = ref('');
@@ -109,7 +108,7 @@ async function cancelActiveRun() {
         body: JSON.stringify({ reason: 'cancelled by user' }),
     });
     if (json.code !== 0) {
-        errorMsg.value = json.message || t('cancel_failed');
+        toast.error(json.message || t('cancel_failed'));
         return;
     }
     await loadFullRun(runID);
@@ -117,7 +116,6 @@ async function cancelActiveRun() {
 
 async function pushMissionBranch() {
     if (!activeRun.value) return;
-    errorMsg.value = '';
     pushingBranch.value = true;
     try {
         const runID = activeRun.value.mission_run.id;
@@ -125,7 +123,7 @@ async function pushMissionBranch() {
             method: 'POST',
         });
         if (json.code !== 0) {
-            errorMsg.value = json.message || t('push_failed');
+            toast.error(json.message || t('push_failed'));
             return;
         }
         toast.success(json.data?.branch ? t('pushed_branch', { branch: json.data.branch }) : t('pushed'));
@@ -143,7 +141,7 @@ async function decideApproval(approvalID: string, decision: 'approved' | 'reject
             body: JSON.stringify({ decision, note: approvalNote.value }),
         });
         if (json.code !== 0) {
-            errorMsg.value = json.message || t('failed_to_submit_approval');
+            toast.error(json.message || t('failed_to_submit_approval'));
             return;
         }
         approvalNote.value = '';
@@ -155,12 +153,11 @@ async function decideApproval(approvalID: string, decision: 'approved' | 'reject
 
 async function retryFailedWorkItem(workItemID: string) {
     if (!activeRun.value) return;
-    errorMsg.value = '';
     retryingWorkItemID.value = workItemID;
     try {
         const json = await apiFetch(`/api/v1/work-items/${workItemID}/retry`, { method: 'POST' });
         if (json.code !== 0) {
-            errorMsg.value = json.message || t('retry_failed');
+            toast.error(json.message || t('retry_failed'));
             return;
         }
         await pollRun(activeRun.value.mission_run.id);
@@ -171,7 +168,6 @@ async function retryFailedWorkItem(workItemID: string) {
 
 async function saveArtifact(artifactID: string) {
     if (savingArtifactID.value) return;
-    errorMsg.value = '';
     savingArtifactID.value = artifactID;
     try {
         const json = await apiFetch(`/api/v1/artifacts/${artifactID}/save-as-document`, { method: 'POST' });
@@ -256,7 +252,6 @@ defineExpose({ pollRun, loadFullRun });
             </div>
         </div>
 
-        <p v-if="errorMsg" class="mt-2 text-xs text-red-600">{{ errorMsg }}</p>
         <p
             v-if="activeRun.mission_run.error_message"
             class="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"

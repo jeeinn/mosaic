@@ -3,10 +3,12 @@ import { ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import { apiFetch } from '@/lib/api';
+import { useToast } from '@/composables/useToast';
 import type { AgentRow, AppPageProps, TeamRow, TeamVersionRow } from '@/lib/types';
 import { t } from '@/lib/i18n';
 
 const props = defineProps<AppPageProps & { team_id: string }>();
+const toast = useToast();
 
 type MemberDraft = { agent_id: string; responsibility: string; enabled: boolean };
 
@@ -14,7 +16,6 @@ const team = ref<TeamRow | null>(null);
 const agents = ref<AgentRow[]>([]);
 const versions = ref<TeamVersionRow[]>([]);
 const editMembers = ref<MemberDraft[]>([]);
-const msg = ref('');
 
 function memberLines(membersJSON: string): string[] {
     try {
@@ -39,7 +40,6 @@ function removeMember(idx: number) {
 }
 
 async function load() {
-    msg.value = '';
     const [tm, ag, ver] = await Promise.all([
         apiFetch<{ items: TeamRow[] }>('/api/v1/teams'),
         apiFetch<{ items: AgentRow[] }>('/api/v1/agents'),
@@ -66,9 +66,8 @@ async function load() {
 }
 
 async function publish() {
-    msg.value = '';
     if (editMembers.value.some((m) => !m.agent_id || !m.responsibility.trim())) {
-        msg.value = t('complete_the_member_configuration');
+        toast.error(t('complete_the_member_configuration'));
         return;
     }
     const json = await apiFetch(`/api/v1/teams/${props.team_id}`, {
@@ -76,10 +75,11 @@ async function publish() {
         body: JSON.stringify({ members: editMembers.value }),
     });
     if (json.code === 0) {
+        toast.success(t('new_version_published'));
         router.visit('/orchestration/teams');
         return;
     }
-    msg.value = json.message || t('publish_failed');
+    toast.error(json.message || t('publish_failed'));
 }
 </script>
 
@@ -89,7 +89,6 @@ async function publish() {
             <p class="text-xs text-zinc-500">{{ team?.name || props.team_id }} {{ t('append_only_publish_a_new_version') }}</p>
             <a href="/orchestration/teams" class="text-xs text-zinc-500 underline">{{ t('back_to_list') }}</a>
         </div>
-        <p v-if="msg" class="mb-3 text-xs text-red-600">{{ msg }}</p>
 
         <section class="mb-4 rounded-xl border border-zinc-200 bg-white p-5">
             <h2 class="text-sm font-medium">{{ t('version_history') }}</h2>

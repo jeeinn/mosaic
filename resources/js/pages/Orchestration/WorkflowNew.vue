@@ -3,10 +3,12 @@ import { ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import { apiFetch } from '@/lib/api';
+import { useToast } from '@/composables/useToast';
 import type { AgentRow, AppPageProps } from '@/lib/types';
 import { t } from '@/lib/i18n';
 
 const props = defineProps<AppPageProps>();
+const toast = useToast();
 
 const STAGE_PRESETS = [
     'planning',
@@ -41,7 +43,6 @@ function toDraft(partial: Partial<StageDraft> & { name?: string }): StageDraft {
 }
 
 const agents = ref<AgentRow[]>([]);
-const msg = ref('');
 const form = ref({
     name: '',
     description: '',
@@ -101,9 +102,8 @@ function onApprovalToggle(st: StageDraft) {
 }
 
 async function submit() {
-    msg.value = '';
     if (!form.value.name.trim()) {
-        msg.value = t('enter_a_name');
+        toast.error(t('enter_a_name'));
         return;
     }
     const stages = form.value.stages
@@ -116,7 +116,7 @@ async function submit() {
             responsibility: s.responsibility.trim() || undefined,
         }));
     if (stages.length === 0) {
-        msg.value = t('at_least_one_stage_is_required');
+        toast.error(t('at_least_one_stage_is_required'));
         return;
     }
     const json = await apiFetch('/api/v1/workflows', {
@@ -128,10 +128,11 @@ async function submit() {
         }),
     });
     if (json.code === 0) {
+        toast.success(t('workflow_created'));
         router.visit('/orchestration/workflows');
         return;
     }
-    msg.value = json.message || t('creation_failed');
+    toast.error(json.message || t('creation_failed'));
 }
 </script>
 
@@ -141,7 +142,6 @@ async function submit() {
             <p class="text-xs text-zinc-500">{{ t('workflows_stages_help') }}</p>
             <a href="/orchestration/workflows" class="text-xs text-zinc-500 underline">{{ t('back_to_list') }}</a>
         </div>
-        <p v-if="msg" class="mb-3 text-xs text-red-600">{{ msg }}</p>
 
         <section class="rounded-xl border border-zinc-200 bg-white p-5">
             <form class="space-y-3" @submit.prevent="submit">

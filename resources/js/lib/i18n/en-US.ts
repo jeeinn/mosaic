@@ -453,6 +453,10 @@ export const enUS = {
     "interface_language": "Interface language",
     "failed_to_switch_language": "Failed to switch language",
     "switching": "Switching…",
+    "new_version_published": "New version published",
+    "workflow_created": "Workflow created",
+    "secret_saved": "Secret saved",
+    "model_provider_saved": "Model provider saved",
 } as const;
 
 export type MessageKey = keyof typeof enUS;

@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import ToastHost from '@/components/ui/ToastHost.vue';
+import { useToast } from '@/composables/useToast';
 import { t } from '@/lib/i18n';
 
+const toast = useToast();
 const email = ref('');
 const password = ref('');
-const errorMsg = ref('');
 const loading = ref(false);
 
 async function submit() {
-    errorMsg.value = '';
     loading.value = true;
     try {
         const res = await fetch('/api/v1/auth/login', {
@@ -18,7 +19,7 @@ async function submit() {
         });
         const json = (await res.json()) as { code: number; message: string };
         if (json.code !== 0) {
-            errorMsg.value = json.message || t('login_failed');
+            toast.error(json.message || t('login_failed'));
             return;
         }
         window.location.href = '/';
@@ -53,7 +54,6 @@ async function submit() {
                         class="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
                     />
                 </div>
-                <p v-if="errorMsg" class="text-xs text-red-600">{{ errorMsg }}</p>
                 <button
                     type="submit"
                     :disabled="loading"
@@ -68,5 +68,6 @@ async function submit() {
                 <a href="/register" class="font-medium text-zinc-900 underline">{{ t('register_now') }}</a>
             </p>
         </section>
+        <ToastHost />
     </main>
 </template>

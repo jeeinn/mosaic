@@ -27,14 +27,12 @@ const secretProvider = ref('openai');
 const secretValue = ref('');
 const providers = ref<ModelProviderSummary[]>([]);
 const providerTestingID = ref('');
-const providerTestResult = ref<Record<string, string>>({});
 const providerName = ref('');
 const providerType = ref('openai');
 const providerBaseURL = ref('');
 const providerModel = ref('gpt-4o-mini');
 const providerSecretID = ref('');
 const providerIsDefault = ref(true);
-const errorMsg = ref('');
 const switchingLocale = ref('');
 
 async function switchLocale(next: string) {
@@ -118,20 +116,17 @@ async function load() {
 // U-13: a provider you cannot reach is worse than no provider — surface it before saving agents.
 async function testProvider(p: ModelProviderSummary) {
     providerTestingID.value = p.id;
-    providerTestResult.value = { ...providerTestResult.value, [p.id]: '' };
     try {
         const json = await apiFetch<{ items: { id: string }[] }>(`/api/v1/model-providers/${p.id}/models`);
         if (json.code !== 0 || !json.data) {
-            providerTestResult.value = { ...providerTestResult.value, [p.id]: t('connection_failed_msg', { msg: json.message || t('unknown_error') }) };
+            toast.error(`${p.name} · ${t('connection_failed_msg', { msg: json.message || t('unknown_error') })}`);
             return;
         }
         const n = json.data.items.length;
-        providerTestResult.value = {
-            ...providerTestResult.value,
-            [p.id]: n > 0 ? t('connection_ok_n_models_available', { n }) : t('connection_ok_but_the_gateway_returned_no_model_list'),
-        };
+        if (n > 0) toast.success(`${p.name} · ${t('connection_ok_n_models_available', { n })}`);
+        else toast.info(`${p.name} · ${t('connection_ok_but_the_gateway_returned_no_model_list')}`);
     } catch {
-        providerTestResult.value = { ...providerTestResult.value, [p.id]: t('connection_failed_network_or_credential_error') };
+        toast.error(`${p.name} · ${t('connection_failed_network_or_credential_error')}`);
     } finally {
         providerTestingID.value = '';
     }
@@ -150,15 +145,15 @@ async function createSecret() {
     if (json.code === 0) {
         secretName.value = '';
         secretValue.value = '';
+        toast.success(t('secret_saved'));
         await load();
     } else {
-        errorMsg.value = json.message || t('save_failed');
+        toast.error(json.message || t('save_failed'));
     }
 }
 
 async function createProvider() {
     if (!providerName.value.trim() || !providerModel.value.trim()) return;
-    errorMsg.value = '';
     const json = await apiFetch('/api/v1/model-providers', {
         method: 'POST',
         body: JSON.stringify({
@@ -173,9 +168,10 @@ async function createProvider() {
     if (json.code === 0) {
         providerName.value = '';
         providerBaseURL.value = '';
+        toast.success(t('model_provider_saved'));
         await load();
     } else {
-        errorMsg.value = json.message || t('save_failed');
+        toast.error(json.message || t('save_failed'));
     }
 }
 
@@ -361,7 +357,6 @@ function statusLabel(status: string): string {
                     </label>
                     <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white sm:col-span-2">{{ t('save_provider') }}</button>
                 </form>
-                <p v-if="errorMsg" class="mt-2 text-xs text-red-600">{{ errorMsg }}</p>
                 <ul class="mt-3 space-y-1.5 text-xs">
                     <li v-for="p in providers" :key="p.id" class="rounded bg-zinc-50 px-3 py-2">
                         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -375,9 +370,6 @@ function statusLabel(status: string): string {
                                 {{ providerTestingID === p.id ? t('testing') : t('test_connection') }}
                             </button>
                         </div>
-                        <p v-if="providerTestResult[p.id]" class="mt-1 text-[11px]" :class="providerTestResult[p.id].startsWith(t('connection_ok')) ? 'text-emerald-700' : 'text-red-600'">
-                            {{ providerTestResult[p.id] }}
-                        </p>
                     </li>
                 </ul>
             </section>

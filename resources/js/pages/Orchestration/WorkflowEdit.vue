@@ -3,10 +3,12 @@ import { ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import { apiFetch } from '@/lib/api';
+import { useToast } from '@/composables/useToast';
 import type { AgentRow, AppPageProps, WorkflowRow, WorkflowVersionRow } from '@/lib/types';
 import { t } from '@/lib/i18n';
 
 const props = defineProps<AppPageProps & { workflow_id: string }>();
+const toast = useToast();
 
 const STAGE_PRESETS = [
     'planning',
@@ -77,7 +79,6 @@ const workflow = ref<WorkflowRow | null>(null);
 const agents = ref<AgentRow[]>([]);
 const versions = ref<WorkflowVersionRow[]>([]);
 const editStages = ref<StageDraft[]>([]);
-const msg = ref('');
 
 function stageSummary(stagesJSON: string): string {
     try {
@@ -176,7 +177,6 @@ function normalizeStages(stages: StageDraft[]) {
 }
 
 async function load() {
-    msg.value = '';
     const [wf, ag, ver] = await Promise.all([
         apiFetch<{ items: WorkflowRow[] }>('/api/v1/workflows'),
         apiFetch<{ items: AgentRow[] }>('/api/v1/agents'),
@@ -209,10 +209,9 @@ async function load() {
 }
 
 async function publish() {
-    msg.value = '';
     const stages = normalizeStages(editStages.value);
     if (stages.length === 0) {
-        msg.value = t('at_least_one_stage_is_required');
+        toast.error(t('at_least_one_stage_is_required'));
         return;
     }
     const json = await apiFetch(`/api/v1/workflows/${props.workflow_id}`, {
@@ -220,10 +219,11 @@ async function publish() {
         body: JSON.stringify({ stages }),
     });
     if (json.code === 0) {
+        toast.success(t('new_version_published'));
         router.visit('/orchestration/workflows');
         return;
     }
-    msg.value = json.message || t('publish_failed');
+    toast.error(json.message || t('publish_failed'));
 }
 </script>
 
@@ -233,7 +233,6 @@ async function publish() {
             <p class="text-xs text-zinc-500">{{ workflow?.name || props.workflow_id }} {{ t('append_only_publish_a_new_version') }}</p>
             <a href="/orchestration/workflows" class="text-xs text-zinc-500 underline">{{ t('back_to_list') }}</a>
         </div>
-        <p v-if="msg" class="mb-3 text-xs text-red-600">{{ msg }}</p>
 
         <section class="mb-4 rounded-xl border border-zinc-200 bg-white p-5">
             <h2 class="text-sm font-medium">{{ t('version_history') }}</h2>

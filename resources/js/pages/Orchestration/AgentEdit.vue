@@ -3,10 +3,12 @@ import { computed, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import { apiFetch } from '@/lib/api';
+import { useToast } from '@/composables/useToast';
 import type { AgentRow, AgentVersionRow, AppPageProps, ModelProviderSummary, ToolCatalogItem } from '@/lib/types';
 import { t } from '@/lib/i18n';
 
 const props = defineProps<AppPageProps & { agent_id: string }>();
+const toast = useToast();
 
 type ModelCatalogItem = { id: string; owned_by?: string };
 const CUSTOM_MODEL = '__custom__';
@@ -17,7 +19,6 @@ const catalog = ref<ToolCatalogItem[]>([]);
 const providers = ref<ModelProviderSummary[]>([]);
 const models = ref<ModelCatalogItem[]>([]);
 const modelMode = ref<'catalog' | 'custom'>('custom');
-const msg = ref('');
 const form = ref({
     instructions: '',
     model_provider_id: '',
@@ -98,7 +99,6 @@ function onModelSelect(value: string) {
 }
 
 async function load() {
-    msg.value = '';
     const [ag, tl, mp, ver] = await Promise.all([
         apiFetch<{ items: AgentRow[] }>('/api/v1/agents'),
         apiFetch<{ items: ToolCatalogItem[] }>('/api/v1/tools'),
@@ -130,9 +130,8 @@ async function load() {
 }
 
 async function publish() {
-    msg.value = '';
     if (!form.value.model_provider_id || !form.value.model_name.trim()) {
-        msg.value = t('select_a_provider_and_enter_a_model_id');
+        toast.error(t('select_a_provider_and_enter_a_model_id'));
         return;
     }
     const json = await apiFetch(`/api/v1/agents/${props.agent_id}`, {
@@ -145,10 +144,11 @@ async function publish() {
         }),
     });
     if (json.code === 0) {
+        toast.success(t('new_version_published'));
         router.visit('/orchestration/agents');
         return;
     }
-    msg.value = json.message || t('publish_failed');
+    toast.error(json.message || t('publish_failed'));
 }
 </script>
 
@@ -160,7 +160,6 @@ async function publish() {
             </p>
             <a href="/orchestration/agents" class="text-xs text-zinc-500 underline">{{ t('back_to_list') }}</a>
         </div>
-        <p v-if="msg" class="mb-3 text-xs text-red-600">{{ msg }}</p>
 
         <section class="mb-4 rounded-xl border border-zinc-200 bg-white p-5">
             <h2 class="text-sm font-medium">{{ t('version_history') }}</h2>

@@ -4,14 +4,15 @@ import { Link, router } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import NewMissionWizard from '@/components/NewMissionWizard.vue';
 import { apiFetch } from '@/lib/api';
+import { useToast } from '@/composables/useToast';
 import type { AppPageProps, MissionListItem } from '@/lib/types';
 import { t } from '@/lib/i18n';
 
 const props = defineProps<AppPageProps>();
+const toast = useToast();
 
 const prompt = ref('');
 const submitting = ref(false);
-const errorMsg = ref('');
 const wizardOpen = ref(false);
 const recent = ref<MissionListItem[]>([]);
 const hasRealProvider = ref(true);
@@ -35,7 +36,6 @@ async function loadProviderState() {
 
 async function submitQuickAsk() {
     if (!prompt.value.trim()) return;
-    errorMsg.value = '';
     submitting.value = true;
     try {
         const json = await apiFetch<{ mission: { id: string }; mission_run: { id: string } }>('/api/v1/quick-ask', {
@@ -43,7 +43,7 @@ async function submitQuickAsk() {
             body: JSON.stringify({ prompt: prompt.value, entry_source: 'quick_ask' }),
         });
         if (json.code !== 0 || !json.data) {
-            errorMsg.value = json.message || t('submit_failed');
+            toast.error(json.message || t('submit_failed'));
             return;
         }
         prompt.value = '';
@@ -109,8 +109,7 @@ async function submitQuickAsk() {
                     class="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-900 focus:outline-none"
                 />
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                    <span v-if="errorMsg" class="text-xs text-red-600">{{ errorMsg }}</span>
-                    <span v-else class="text-xs text-zinc-400">{{ t('results_are_saved_to_the_mission_and_can_be_viewed_on_the_missions_page') }}</span>
+                    <span class="text-xs text-zinc-400">{{ t('results_are_saved_to_the_mission_and_can_be_viewed_on_the_missions_page') }}</span>
                     <button
                         type="submit"
                         :disabled="submitting || !prompt.trim()"

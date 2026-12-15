@@ -24,14 +24,11 @@ const workspaces = ref<WorkspaceSummary[]>([]);
 const projects = ref<ProjectSummary[]>([]);
 const workspaceForm = ref({ name: '' });
 const projectForm = ref({ workspace_id: '', name: '', kind: 'general', description: '' });
-const workspaceError = ref('');
-const projectError = ref('');
 const showCreateWorkspace = ref(false);
 const showCreateProject = ref(false);
 const showArchived = ref(false);
 const renameWs = ref<WorkspaceSummary | null>(null);
 const renameWsName = ref('');
-const renameError = ref('');
 const deleteTarget = ref<ProjectSummary | null>(null);
 const deleteBusy = ref(false);
 
@@ -59,7 +56,6 @@ async function load() {
 
 function openCreateWorkspace() {
     workspaceForm.value.name = '';
-    workspaceError.value = '';
     showCreateWorkspace.value = true;
 }
 
@@ -70,14 +66,12 @@ function openCreateProject() {
         kind: 'general',
         description: '',
     };
-    projectError.value = '';
     showCreateProject.value = true;
 }
 
 async function createWorkspace() {
-    workspaceError.value = '';
     if (!workspaceForm.value.name.trim()) {
-        workspaceError.value = t('enter_a_workspace_name');
+        toast.error(t('enter_a_workspace_name'));
         return;
     }
     const json = await apiFetch('/api/v1/workspaces', {
@@ -91,13 +85,12 @@ async function createWorkspace() {
         await load();
         return;
     }
-    workspaceError.value = json.message || t('creation_failed');
+    toast.error(json.message || t('creation_failed'));
 }
 
 async function createProject() {
-    projectError.value = '';
     if (!projectForm.value.workspace_id || !projectForm.value.name.trim()) {
-        projectError.value = t('select_a_workspace_and_enter_a_project_name');
+        toast.error(t('select_a_workspace_and_enter_a_project_name'));
         return;
     }
     const json = await apiFetch('/api/v1/projects', {
@@ -115,20 +108,19 @@ async function createProject() {
         await load();
         return;
     }
-    projectError.value = json.message || t('creation_failed');
+    toast.error(json.message || t('creation_failed'));
 }
 
 function openRenameWorkspace(ws: WorkspaceSummary) {
     renameWs.value = ws;
     renameWsName.value = ws.name;
-    renameError.value = '';
 }
 
 async function renameWorkspace() {
     if (!renameWs.value) return;
     const name = renameWsName.value.trim();
     if (!name) {
-        renameError.value = t('enter_a_workspace_name');
+        toast.error(t('enter_a_workspace_name'));
         return;
     }
     const json = await apiFetch(`/api/v1/workspaces/${renameWs.value.id}`, {
@@ -136,7 +128,7 @@ async function renameWorkspace() {
         body: JSON.stringify({ name }),
     });
     if (json.code !== 0) {
-        renameError.value = json.message || t('rename_failed');
+        toast.error(json.message || t('rename_failed'));
         return;
     }
     renameWs.value = null;
@@ -319,7 +311,6 @@ async function saveDocument() {
                     :placeholder="t('workspace_name')"
                     class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
                 />
-                <p v-if="workspaceError" class="text-xs text-red-600">{{ workspaceError }}</p>
                 <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('create') }}</button>
             </form>
         </ResourceCreateModal>
@@ -349,14 +340,12 @@ async function saveDocument() {
                     :placeholder="t('description_optional')"
                     class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
                 />
-                <p v-if="projectError" class="text-xs text-red-600">{{ projectError }}</p>
                 <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('create_project') }}</button>
             </form>
         </ResourceCreateModal>
         <ResourceCreateModal :open="!!renameWs" :title="t('rename_workspace')" @close="renameWs = null">
             <form class="space-y-2" @submit.prevent="renameWorkspace">
                 <input v-model="renameWsName" required :placeholder="t('workspace_name')" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
-                <p v-if="renameError" class="text-xs text-red-600">{{ renameError }}</p>
                 <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('save') }}</button>
             </form>
         </ResourceCreateModal>

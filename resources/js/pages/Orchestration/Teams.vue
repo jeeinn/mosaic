@@ -15,7 +15,6 @@ const toast = useToast();
 const teams = ref<TeamRow[]>([]);
 const agents = ref<AgentRow[]>([]);
 const workspaces = ref<WorkspaceSummary[]>([]);
-const createError = ref('');
 const showCreate = ref(false);
 const archiveTargetID = ref('');
 
@@ -36,7 +35,6 @@ function resetCreateForm() {
 
 function openCreate() {
     resetCreateForm();
-    createError.value = '';
     showCreate.value = true;
 }
 
@@ -71,13 +69,12 @@ function removeMember(idx: number) {
 }
 
 async function createTeam() {
-    createError.value = '';
     if (!createForm.value.workspace_id || !createForm.value.name.trim()) {
-        createError.value = t('select_a_workspace_and_enter_a_name');
+        toast.error(t('select_a_workspace_and_enter_a_name'));
         return;
     }
     if (createForm.value.members.some((m) => !m.agent_id || !m.responsibility.trim())) {
-        createError.value = t('select_an_agent_and_responsibility_for_each_member');
+        toast.error(t('select_an_agent_and_responsibility_for_each_member'));
         return;
     }
     const json = await apiFetch('/api/v1/teams', {
@@ -96,7 +93,7 @@ async function createTeam() {
         await load();
         return;
     }
-    createError.value = json.message || t('creation_failed');
+    toast.error(json.message || t('creation_failed'));
 }
 
 function requestArchive(teamID: string) {
@@ -179,7 +176,6 @@ async function confirmArchive() {
                     <input v-model="m.responsibility" :placeholder="t('responsibility')" class="w-36 rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
                     <button type="button" class="text-xs text-zinc-500 underline" @click="removeMember(idx)">{{ t('remove') }}</button>
                 </div>
-                <p v-if="createError" class="text-xs text-red-600">{{ createError }}</p>
                 <div class="flex gap-2">
                     <button type="button" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" @click="addMember">{{ t('add_member') }}</button>
                     <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('create') }}</button>

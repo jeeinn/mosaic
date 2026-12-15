@@ -5,14 +5,16 @@ import AppShell from '@/layouts/AppShell.vue';
 import MissionRunDetail from '@/components/MissionRunDetail.vue';
 import NewMissionWizard from '@/components/NewMissionWizard.vue';
 import { apiFetch } from '@/lib/api';
+import { useToast } from '@/composables/useToast';
 import type { AppPageProps, MissionContextView, MissionListItem } from '@/lib/types';
 import { t } from '@/lib/i18n';
 
 const props = defineProps<AppPageProps & { mission_id: string }>();
+const toast = useToast();
 
 const runId = ref('');
 const mission = ref<MissionListItem | null>(null);
-const errorMsg = ref('');
+const notFoundMsg = ref('');
 const executing = ref(false);
 const liveStatus = ref('');
 const continueOpen = ref(false);
@@ -39,7 +41,7 @@ const statusLabel: Record<string, string> = {
 }
 
 async function resolveRun() {
-    errorMsg.value = '';
+    notFoundMsg.value = '';
     runId.value = '';
     mission.value = null;
     const list = await apiFetch<{ items: MissionListItem[] }>('/api/v1/missions?limit=100');
@@ -66,17 +68,16 @@ async function resolveRun() {
         runId.value = data.mission_run?.id || props.mission_id;
         return;
     }
-    errorMsg.value = t('mission_or_execution_record_not_found');
+    notFoundMsg.value = t('mission_or_execution_record_not_found');
 }
 
 async function executeMission() {
     if (!mission.value?.can_execute || executing.value) return;
     executing.value = true;
-    errorMsg.value = '';
     try {
         const json = await apiFetch(`/api/v1/missions/${mission.value.id}/execute`, { method: 'POST' });
         if (json.code !== 0) {
-            errorMsg.value = json.message || t('run_failed');
+            toast.error(json.message || t('run_failed'));
             return;
         }
         await resolveRun();
@@ -92,7 +93,7 @@ async function removeContextRef(refID: string) {
     try {
         const json = await apiFetch(`/api/v1/missions/${mission.value.id}/context-refs/${refID}`, { method: 'DELETE' });
         if (json.code !== 0) {
-            errorMsg.value = json.message || t('remove_failed');
+            toast.error(json.message || t('remove_failed'));
             return;
         }
         await resolveRun();
@@ -118,7 +119,7 @@ async function removeDerivedFrom() {
     try {
         const json = await apiFetch(`/api/v1/missions/${mission.value.id}/derived-from`, { method: 'DELETE' });
         if (json.code !== 0) {
-            errorMsg.value = json.message || t('remove_failed');
+            toast.error(json.message || t('remove_failed'));
             return;
         }
         await resolveRun();
@@ -147,14 +148,13 @@ async function openMoveProject() {
 async function moveProject() {
     if (!mission.value || !moveProjectID.value || moveBusy.value) return;
     moveBusy.value = true;
-    errorMsg.value = '';
     try {
         const json = await apiFetch(`/api/v1/missions/${mission.value.id}`, {
             method: 'PATCH',
             body: JSON.stringify({ project_id: moveProjectID.value }),
         });
         if (json.code !== 0) {
-            errorMsg.value = json.message || t('reassign_failed');
+            toast.error(json.message || t('reassign_failed'));
             return;
         }
         moveOpen.value = false;
@@ -269,7 +269,7 @@ async function moveProject() {
             @submitted="continueOpen = false"
         />
 
-        <p v-if="errorMsg" class="text-xs text-red-600">{{ errorMsg }}</p>
+        <p v-if="notFoundMsg" class="text-xs text-red-600">{{ notFoundMsg }}</p>
         <MissionRunDetail v-if="runId" :run-id="runId" @status="liveStatus = $event" />
         <p v-else-if="mission && !mission.can_execute" class="text-xs text-zinc-400">{{ t('no_execution_records') }}</p>
     </AppShell>

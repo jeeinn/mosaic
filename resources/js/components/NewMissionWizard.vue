@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { apiFetch } from '@/lib/api';
+import { useToast } from '@/composables/useToast';
 import type { ProjectRepoRow, ProjectSummary, WorkflowRow } from '@/lib/types';
 import { t } from '@/lib/i18n';
 
@@ -12,6 +13,7 @@ const props = defineProps<{
     preselectArtifactIds?: string[];
 }>();
 const emit = defineEmits<{ close: []; submitted: [missionId: string] }>();
+const toast = useToast();
 
 const goal = ref('');
 const projects = ref<ProjectSummary[]>([]);
@@ -21,7 +23,6 @@ const selectedWorkflowID = ref('');
 const projectRepoCount = ref(0);
 const executeNow = ref(false);
 const submitting = ref(false);
-const errorMsg = ref('');
 const showContext = ref(false);
 const docChoices = ref<{ id: string; title: string }[]>([]);
 const artChoices = ref<{ id: string; name: string; mission_title?: string }[]>([]);
@@ -99,12 +100,11 @@ async function refreshRepoCount() {
 }
 
 async function submit() {
-    errorMsg.value = '';
     if (!canSubmit.value) {
         if (needsRepos.value && projectRepoCount.value < 1) {
-            errorMsg.value = t('projects_no_repos_go_hint');
+            toast.error(t('projects_no_repos_go_hint'));
         } else {
-            errorMsg.value = t('enter_a_goal_and_select_a_project_and_workflow');
+            toast.error(t('enter_a_goal_and_select_a_project_and_workflow'));
         }
         return;
     }
@@ -139,7 +139,7 @@ async function submit() {
         if (started && missionID) router.visit(`/missions/${missionID}`);
         else router.visit('/missions');
     } catch (e) {
-        errorMsg.value = e instanceof Error ? e.message : t('submit_failed');
+        toast.error(e instanceof Error ? e.message : t('submit_failed'));
     } finally {
         submitting.value = false;
     }
@@ -149,7 +149,6 @@ watch(
     () => props.open,
     (v) => {
         if (v) {
-            errorMsg.value = '';
             executeNow.value = false;
             picked.value = [];
             showContext.value = !!props.derivedFromMissionId || (props.preselectArtifactIds?.length ?? 0) > 0;
@@ -260,8 +259,6 @@ onMounted(() => {
                     {{ t('execute_immediately_after_creation') }}
                 </label>
                 <p class="text-[11px] text-zinc-400">{{ t('unchecked_by_default_creates_the_mission_only_click_run_in_the_mission_list_later') }}</p>
-
-                <p v-if="errorMsg" class="text-xs text-red-600">{{ errorMsg }}</p>
             </div>
 
             <div class="flex items-center justify-end gap-2 border-t border-zinc-200 px-4 py-3">

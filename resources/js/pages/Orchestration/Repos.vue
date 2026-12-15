@@ -28,7 +28,6 @@ const cloneURL = ref('');
 const secretID = ref('');
 const deployCredentialID = ref('');
 const keyScope = ref<'project' | 'workspace'>('project');
-const createError = ref('');
 const showCreate = ref(false);
 const deleteTargetID = ref('');
 const revokeTargetID = ref('');
@@ -133,14 +132,12 @@ function openCreate() {
     cloneURL.value = '';
     secretID.value = '';
     deployCredentialID.value = '';
-    createError.value = '';
     showCreate.value = true;
 }
 
 async function addRepo() {
-    createError.value = '';
     if (!createProjectID.value || !cloneURL.value.trim()) {
-        createError.value = t('select_a_project_and_enter_a_clone_url');
+        toast.error(t('select_a_project_and_enter_a_clone_url'));
         return;
     }
     const body: Record<string, string> = {
@@ -169,7 +166,7 @@ async function addRepo() {
         }
         return;
     }
-    createError.value = json.message || t('registration_failed_2');
+    toast.error(json.message || t('registration_failed_2'));
 }
 
 async function createDeployKey() {
@@ -422,7 +419,6 @@ watch(selectedProjectID, () => {
                         </option>
                     </select>
                 </div>
-                <p v-if="createError" class="text-xs text-red-600">{{ createError }}</p>
                 <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('register_2') }}</button>
             </form>
         </ResourceCreateModal>

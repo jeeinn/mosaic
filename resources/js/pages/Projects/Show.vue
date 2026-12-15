@@ -22,7 +22,6 @@ const projectMissing = ref(false);
 const editing = ref(false);
 const editName = ref('');
 const editDesc = ref('');
-const editError = ref('');
 
 const missions = ref<MissionListItem[]>([]);
 const missionTotal = ref(0);
@@ -143,9 +142,8 @@ async function loadDocuments() {
 }
 
 async function saveProject() {
-    editError.value = '';
     if (!editName.value.trim()) {
-        editError.value = t('name_is_required');
+        toast.error(t('name_is_required'));
         return;
     }
     const json = await apiFetch(`/api/v1/projects/${props.project_id}`, {
@@ -153,7 +151,7 @@ async function saveProject() {
         body: JSON.stringify({ name: editName.value.trim(), description: editDesc.value.trim() }),
     });
     if (json.code !== 0) {
-        editError.value = json.message || t('save_failed');
+        toast.error(json.message || t('save_failed'));
         return;
     }
     toast.success(t('saved'));
@@ -309,7 +307,6 @@ async function init() {
                         ></textarea>
                         <div class="flex items-center gap-3">
                             <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('save') }}</button>
-                            <span v-if="editError" class="text-xs text-red-600">{{ editError }}</span>
                             <span class="text-[11px] text-zinc-400">{{ t('type_cannot_be_changed_after_creation') }}</span>
                         </div>
                     </form>

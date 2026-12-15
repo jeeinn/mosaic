@@ -5,11 +5,13 @@ import AppShell from '@/layouts/AppShell.vue';
 import NewMissionWizard from '@/components/NewMissionWizard.vue';
 import { apiFetch } from '@/lib/api';
 import { kindText } from '@/lib/labels';
+import { useToast } from '@/composables/useToast';
 import { formatDateTime } from '@/lib/i18n';
 import type { AppPageProps, MissionListItem } from '@/lib/types';
 import { t } from '@/lib/i18n';
 
 const props = defineProps<AppPageProps>();
+const toast = useToast();
 
 const items = ref<MissionListItem[]>([]);
 const total = ref(0);
@@ -21,7 +23,6 @@ const queryInput = ref('');
 const loading = ref(false);
 const wizardOpen = ref(false);
 const executingID = ref('');
-const actionMsg = ref('');
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
 const rangeLabel = computed(() => {
@@ -33,7 +34,6 @@ const rangeLabel = computed(() => {
 
 async function load() {
     loading.value = true;
-    actionMsg.value = '';
     try {
         const params = new URLSearchParams({
             page: String(page.value),
@@ -116,14 +116,13 @@ function statusClass(m: MissionListItem): string {
 async function executeMission(m: MissionListItem) {
     if (!m.can_execute || executingID.value) return;
     executingID.value = m.id;
-    actionMsg.value = '';
     try {
         const json = await apiFetch<{ mission?: { id: string }; mission_run?: { id: string } }>(
             `/api/v1/missions/${m.id}/execute`,
             { method: 'POST' },
         );
         if (json.code !== 0) {
-            actionMsg.value = json.message || t('run_failed');
+            toast.error(json.message || t('run_failed'));
             return;
         }
         router.visit(`/missions/${m.id}`);
@@ -163,7 +162,6 @@ function openDetail(m: MissionListItem) {
                 </select>
                 <button type="submit" class="rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs">{{ t('search') }}</button>
                 <span v-if="loading" class="text-[11px] text-zinc-400">{{ t('loading') }}</span>
-                <span v-if="actionMsg" class="text-[11px] text-red-600">{{ actionMsg }}</span>
             </form>
             <button
                 type="button"

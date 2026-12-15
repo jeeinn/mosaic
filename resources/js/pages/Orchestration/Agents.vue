@@ -21,7 +21,6 @@ const CUSTOM_MODEL = '__custom__';
 const agents = ref<AgentRow[]>([]);
 const catalog = ref<ToolCatalogItem[]>([]);
 const providers = ref<ModelProviderSummary[]>([]);
-const createError = ref('');
 const showCreate = ref(false);
 const archiveTargetID = ref('');
 const createModels = ref<ModelCatalogItem[]>([]);
@@ -107,7 +106,6 @@ function resetCreateForm() {
 
 function openCreate() {
     resetCreateForm();
-    createError.value = '';
     showCreate.value = true;
 }
 
@@ -132,13 +130,12 @@ async function load() {
 }
 
 async function createAgent() {
-    createError.value = '';
     if (!createForm.value.model_provider_id || !createForm.value.model_name.trim()) {
-        createError.value = t('select_a_provider_and_enter_a_model_id');
+        toast.error(t('select_a_provider_and_enter_a_model_id'));
         return;
     }
     if (!createForm.value.name.trim() || !createForm.value.instructions.trim()) {
-        createError.value = t('enter_a_name_and_role_instructions');
+        toast.error(t('enter_a_name_and_role_instructions'));
         return;
     }
     const json = await apiFetch('/api/v1/agents', {
@@ -159,7 +156,7 @@ async function createAgent() {
         await load();
         return;
     }
-    createError.value = json.message || t('creation_failed');
+    toast.error(json.message || t('creation_failed'));
 }
 
 function requestArchive(agentID: string) {
@@ -328,7 +325,6 @@ async function confirmArchive() {
                         class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
                     />
                 </div>
-                <p v-if="createError" class="text-xs text-red-600 sm:col-span-2">{{ createError }}</p>
                 <button
                     type="submit"
                     class="w-fit rounded bg-zinc-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
