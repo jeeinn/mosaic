@@ -4,6 +4,7 @@ import AppShell from '@/layouts/AppShell.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
 import { apiFetch, currentWorkspaceID } from '@/lib/api';
+import { useToast } from '@/composables/useToast';
 import type {
     AppPageProps,
     DeployCredentialRow,
@@ -13,6 +14,7 @@ import type {
 } from '@/lib/types';
 
 const props = defineProps<AppPageProps>();
+const toast = useToast();
 
 const projects = ref<ProjectSummary[]>([]);
 const repos = ref<ProjectRepoRow[]>([]);
@@ -25,7 +27,6 @@ const cloneURL = ref('');
 const secretID = ref('');
 const deployCredentialID = ref('');
 const keyScope = ref<'project' | 'workspace'>('project');
-const msg = ref('');
 const createError = ref('');
 const showCreate = ref(false);
 const deleteTargetID = ref('');
@@ -159,7 +160,7 @@ async function addRepo() {
         cloneURL.value = '';
         secretID.value = '';
         deployCredentialID.value = '';
-        msg.value = '仓库已登记';
+        toast.success('仓库已登记');
         if (createProjectID.value !== selectedProjectID.value) {
             selectedProjectID.value = createProjectID.value;
         } else {
@@ -175,15 +176,14 @@ async function createDeployKey() {
     const scopeID = keyScope.value === 'workspace' ? wsID : selectedProjectID.value;
     const note = keyName.value.trim();
     if (!scopeID) {
-        msg.value = keyScope.value === 'workspace' ? '请先选择工作区' : '请先选择项目';
+        toast.error(keyScope.value === 'workspace' ? '请先选择工作区' : '请先选择项目');
         return;
     }
     if (!note) {
-        msg.value = '请填写密钥备注（用途）';
+        toast.error('请填写密钥备注（用途）');
         return;
     }
     creatingKey.value = true;
-    msg.value = '';
     try {
         const json = await apiFetch<DeployCredentialRow>('/api/v1/deploy-credentials', {
             method: 'POST',
@@ -194,7 +194,7 @@ async function createDeployKey() {
             }),
         });
         if (json.code !== 0 || !json.data) {
-            msg.value = json.message || '生成失败';
+            toast.error(json.message || '生成失败');
             return;
         }
         createdKey.value = json.data;
@@ -214,9 +214,9 @@ async function confirmRevoke() {
     const id = revokeTargetID.value;
     revokeTargetID.value = '';
     if (!id) return;
-    msg.value = '';
     const json = await apiFetch(`/api/v1/deploy-credentials/${id}/revoke`, { method: 'POST' });
-    msg.value = json.code === 0 ? 'Deploy Key 已吊销' : json.message || '吊销失败';
+    if (json.code === 0) toast.success('Deploy Key 已吊销');
+    else toast.error(json.message || '吊销失败');
     if (json.code === 0) await loadDeployCreds();
 }
 
@@ -224,18 +224,18 @@ async function copyPublicKey() {
     if (!createdKey.value?.public_key) return;
     try {
         await navigator.clipboard.writeText(createdKey.value.public_key);
-        msg.value = '公钥已复制';
+        toast.success('公钥已复制');
     } catch {
-        msg.value = '复制失败，请手动选中公钥';
+        toast.error('复制失败，请手动选中公钥');
     }
 }
 
 async function probeRepo(repoID: string) {
     probingID.value = repoID;
-    msg.value = '';
     try {
         const json = await apiFetch(`/api/v1/project-repos/${repoID}/probe`, { method: 'POST' });
-        msg.value = json.code === 0 ? 'SSH 探测成功' : json.message || '探测失败';
+        if (json.code === 0) toast.success('SSH 探测成功');
+        else toast.error(json.message || '探测失败');
     } finally {
         probingID.value = '';
     }
@@ -249,9 +249,9 @@ async function confirmDelete() {
     const repoID = deleteTargetID.value;
     deleteTargetID.value = '';
     if (!repoID) return;
-    msg.value = '';
     const json = await apiFetch(`/api/v1/project-repos/${repoID}`, { method: 'DELETE' });
-    msg.value = json.code === 0 ? '已删除' : json.message || '删除失败';
+    if (json.code === 0) toast.success('已删除');
+    else toast.error(json.message || '删除失败');
     if (json.code === 0) await loadRepos();
 }
 
@@ -266,7 +266,6 @@ watch(selectedProjectID, () => {
         <p class="mb-4 text-xs text-zinc-500">
             推荐 SSH（git@host:path）+ Deploy Key 写回；HTTPS 只读 Token 仍可用于公网仓。私钥不回传前端。
         </p>
-        <p v-if="msg" class="mb-3 text-xs text-emerald-700">{{ msg }}</p>
         <p v-if="loading" class="mb-3 text-xs text-zinc-500">加载中…</p>
         <p v-else-if="projects.length === 0" class="mb-3 text-xs text-amber-700">
             暂无项目，请先到

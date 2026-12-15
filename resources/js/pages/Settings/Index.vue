@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import AppShell from '@/layouts/AppShell.vue';
 import { apiFetch } from '@/lib/api';
+import { useToast } from '@/composables/useToast';
 import type {
     AppPageProps,
     AuditRow,
@@ -14,6 +15,7 @@ import type {
 } from '@/lib/types';
 
 const props = defineProps<AppPageProps>();
+const toast = useToast();
 
 type Tab = 'model' | 'governance' | 'integrations' | 'integrity';
 const tab = ref<Tab>('model');
@@ -37,7 +39,6 @@ const members = ref<MemberRow[]>([]);
 const quota = ref<QuotaRow | null>(null);
 const auditLogs = ref<AuditRow[]>([]);
 const memberInviteForm = ref({ email: '', role: 'member' });
-const memberActionMsg = ref('');
 
 const webhooks = ref<WebhookRow[]>([]);
 const webhookForm = ref({
@@ -48,7 +49,6 @@ const webhookForm = ref({
 });
 const webhookSecretName = ref('');
 const webhookSecretValue = ref('');
-const webhookMsg = ref('');
 
 const integrityRuns = ref<IntegrityCheckSummary[]>([]);
 const inspecting = ref(false);
@@ -163,13 +163,13 @@ async function createProvider() {
 }
 
 async function inviteMember() {
-    memberActionMsg.value = '';
     if (!memberInviteForm.value.email.trim()) return;
     const json = await apiFetch('/api/v1/members', {
         method: 'POST',
         body: JSON.stringify(memberInviteForm.value),
     });
-    memberActionMsg.value = json.code === 0 ? '已添加成员' : json.message || '添加失败';
+    if (json.code === 0) toast.success('已添加成员');
+    else toast.error(json.message || '添加失败');
     if (json.code === 0) {
         memberInviteForm.value.email = '';
         await load();
@@ -177,24 +177,23 @@ async function inviteMember() {
 }
 
 async function changeMemberRole(memberID: string, role: string) {
-    memberActionMsg.value = '';
     const json = await apiFetch(`/api/v1/members/${memberID}`, {
         method: 'PUT',
         body: JSON.stringify({ role }),
     });
-    memberActionMsg.value = json.code === 0 ? '角色已更新' : json.message || '更新失败';
+    if (json.code === 0) toast.success('角色已更新');
+    else toast.error(json.message || '更新失败');
     await load();
 }
 
 async function removeMember(memberID: string) {
-    memberActionMsg.value = '';
     const json = await apiFetch(`/api/v1/members/${memberID}`, { method: 'DELETE' });
-    memberActionMsg.value = json.code === 0 ? '成员已移除' : json.message || '移除失败';
+    if (json.code === 0) toast.success('成员已移除');
+    else toast.error(json.message || '移除失败');
     await load();
 }
 
 async function createWebhookSecret() {
-    webhookMsg.value = '';
     if (!webhookSecretName.value.trim() || !webhookSecretValue.value.trim()) return;
     const json = await apiFetch<{ secret_id?: string }>('/api/v1/secrets', {
         method: 'POST',
@@ -205,18 +204,17 @@ async function createWebhookSecret() {
         }),
     });
     if (json.code !== 0) {
-        webhookMsg.value = json.message || '创建签名密钥失败';
+        toast.error(json.message || '创建签名密钥失败');
         return;
     }
     webhookSecretName.value = '';
     webhookSecretValue.value = '';
-    webhookMsg.value = 'Webhook 签名密钥已保存';
+    toast.success('Webhook 签名密钥已保存');
     await load();
     if (json.data?.secret_id) webhookForm.value.secret_id = json.data.secret_id;
 }
 
 async function createWebhook() {
-    webhookMsg.value = '';
     if (!webhookForm.value.url.trim() || !webhookForm.value.secret_id) return;
     const events = webhookForm.value.events.split(',').map((e) => e.trim()).filter(Boolean);
     const json = await apiFetch('/api/v1/webhooks', {
@@ -228,7 +226,8 @@ async function createWebhook() {
             allow_private: webhookForm.value.allow_private,
         }),
     });
-    webhookMsg.value = json.code === 0 ? 'Webhook 已创建' : json.message || '创建失败';
+    if (json.code === 0) toast.success('Webhook 已创建');
+    else toast.error(json.message || '创建失败');
     if (json.code === 0) {
         webhookForm.value.url = '';
         await load();
@@ -237,7 +236,8 @@ async function createWebhook() {
 
 async function deleteWebhook(id: string) {
     const json = await apiFetch(`/api/v1/webhooks/${id}`, { method: 'DELETE' });
-    webhookMsg.value = json.code === 0 ? 'Webhook 已删除' : json.message || '删除失败';
+    if (json.code === 0) toast.success('Webhook 已删除');
+    else toast.error(json.message || '删除失败');
     if (json.code === 0) await load();
 }
 
@@ -386,7 +386,6 @@ function statusLabel(status: string): string {
                 </select>
                 <button type="button" class="rounded bg-zinc-900 px-2.5 py-1 text-white" @click="inviteMember">邀请成员</button>
             </div>
-            <p v-if="memberActionMsg" class="mt-2 text-xs text-emerald-700">{{ memberActionMsg }}</p>
             <ul class="mt-3 space-y-1 text-xs">
                 <li v-for="mem in members" :key="mem.id" class="flex items-center justify-between gap-2 rounded bg-zinc-50 px-3 py-1.5">
                     <span class="font-mono">{{ mem.user_id }}</span>
@@ -432,7 +431,6 @@ function statusLabel(status: string): string {
                     </label>
                     <button type="button" class="rounded bg-zinc-900 px-2.5 py-1 text-xs text-white" @click="createWebhook">创建</button>
                 </div>
-                <p v-if="webhookMsg" class="mt-2 text-xs text-emerald-700">{{ webhookMsg }}</p>
                 <ul class="mt-3 space-y-1 text-xs">
                     <li v-for="wh in webhooks" :key="wh.id" class="flex justify-between gap-2 rounded bg-zinc-50 px-3 py-1.5">
                         <span class="truncate font-mono text-[11px]">{{ wh.url }}</span>

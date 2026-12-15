@@ -4,9 +4,11 @@ import { Link } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
 import { apiFetch } from '@/lib/api';
+import { useToast } from '@/composables/useToast';
 import type { AppPageProps, ProjectDocument, ProjectSummary, WorkspaceSummary } from '@/lib/types';
 
 const props = defineProps<AppPageProps>();
+const toast = useToast();
 
 type Panel = 'resources' | 'documents';
 const panel = ref<Panel>('resources');
@@ -15,8 +17,6 @@ const workspaces = ref<WorkspaceSummary[]>([]);
 const projects = ref<ProjectSummary[]>([]);
 const workspaceForm = ref({ name: '' });
 const projectForm = ref({ workspace_id: '', name: '', kind: 'general', description: '' });
-const workspaceMsg = ref('');
-const projectMsg = ref('');
 const workspaceError = ref('');
 const projectError = ref('');
 const showCreateWorkspace = ref(false);
@@ -63,7 +63,6 @@ function openCreateProject() {
 
 async function createWorkspace() {
     workspaceError.value = '';
-    workspaceMsg.value = '';
     if (!workspaceForm.value.name.trim()) {
         workspaceError.value = '请填写工作区名称';
         return;
@@ -75,7 +74,7 @@ async function createWorkspace() {
     if (json.code === 0) {
         showCreateWorkspace.value = false;
         workspaceForm.value.name = '';
-        workspaceMsg.value = '工作区已创建';
+        toast.success('工作区已创建');
         await load();
         return;
     }
@@ -84,7 +83,6 @@ async function createWorkspace() {
 
 async function createProject() {
     projectError.value = '';
-    projectMsg.value = '';
     if (!projectForm.value.workspace_id || !projectForm.value.name.trim()) {
         projectError.value = '请选择工作区并填写项目名称';
         return;
@@ -100,7 +98,7 @@ async function createProject() {
     });
     if (json.code === 0) {
         showCreateProject.value = false;
-        projectMsg.value = '项目已创建';
+        toast.success('项目已创建');
         await load();
         return;
     }
@@ -167,7 +165,6 @@ async function saveDocument() {
                     <h2 class="text-sm font-medium text-zinc-800">工作区</h2>
                     <button type="button" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white" @click="openCreateWorkspace">添加</button>
                 </div>
-                <p v-if="workspaceMsg" class="mb-2 text-xs text-emerald-700">{{ workspaceMsg }}</p>
                 <ul class="space-y-2">
                     <li v-for="ws in workspaces" :key="ws.id" class="rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs">
                         {{ ws.name }}
@@ -187,7 +184,6 @@ async function saveDocument() {
                         添加
                     </button>
                 </div>
-                <p v-if="projectMsg" class="mb-2 text-xs text-emerald-700">{{ projectMsg }}</p>
                 <ul class="space-y-2">
                     <li v-for="p in projects" :key="p.id" class="flex justify-between rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs">
                         <Link :href="`/projects/${p.id}`" class="font-medium text-zinc-900 underline decoration-zinc-300 underline-offset-2 hover:text-zinc-700">{{ p.name }}</Link>

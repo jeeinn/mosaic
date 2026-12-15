@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { Link } from '@inertiajs/vue3';
+import ToastHost from '@/components/ui/ToastHost.vue';
 import { useTenant } from '@/composables/useTenant';
 import type { AppPageProps } from '@/lib/types';
 
@@ -251,5 +252,6 @@ watch(currentPath, (path) => {
                 <slot />
             </main>
         </div>
+        <ToastHost />
     </div>
 </template>

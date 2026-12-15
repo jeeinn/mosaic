@@ -5,14 +5,15 @@ import AppShell from '@/layouts/AppShell.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
 import { apiFetch } from '@/lib/api';
+import { useToast } from '@/composables/useToast';
 import type { AgentRow, AppPageProps, TeamRow, WorkspaceSummary } from '@/lib/types';
 
 const props = defineProps<AppPageProps>();
+const toast = useToast();
 
 const teams = ref<TeamRow[]>([]);
 const agents = ref<AgentRow[]>([]);
 const workspaces = ref<WorkspaceSummary[]>([]);
-const msg = ref('');
 const createError = ref('');
 const showCreate = ref(false);
 const archiveTargetID = ref('');
@@ -90,7 +91,7 @@ async function createTeam() {
     if (json.code === 0) {
         showCreate.value = false;
         resetCreateForm();
-        msg.value = 'Team 已创建';
+        toast.success('Team 已创建');
         await load();
         return;
     }
@@ -105,9 +106,9 @@ async function confirmArchive() {
     const teamID = archiveTargetID.value;
     archiveTargetID.value = '';
     if (!teamID) return;
-    msg.value = '';
     const json = await apiFetch(`/api/v1/teams/${teamID}/archive`, { method: 'POST' });
-    msg.value = json.code === 0 ? '已归档' : json.message || '归档失败';
+    if (json.code === 0) toast.success('已归档');
+    else toast.error(json.message || '归档失败');
     if (json.code === 0) await load();
 }
 </script>
@@ -115,7 +116,6 @@ async function confirmArchive() {
 <template>
     <AppShell v-bind="props" title="编排 · Teams" @ready="load" @context-changed="load">
         <p class="mb-4 text-xs text-zinc-500">勾选多个 Agent 并指定职责；删除即归档。发版进入独立页。</p>
-        <p v-if="msg" class="mb-3 text-xs text-emerald-700">{{ msg }}</p>
         <p v-if="agents.length === 0" class="mb-3 text-xs text-amber-700">
             暂无 Agent，请先到
             <a href="/orchestration/agents" class="underline">Agents</a>

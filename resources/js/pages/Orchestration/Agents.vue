@@ -5,9 +5,11 @@ import AppShell from '@/layouts/AppShell.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
 import { apiFetch } from '@/lib/api';
+import { useToast } from '@/composables/useToast';
 import type { AgentRow, AppPageProps, ModelProviderSummary, ToolCatalogItem } from '@/lib/types';
 
 const props = defineProps<AppPageProps>();
+const toast = useToast();
 
 type Panel = 'agents' | 'tools';
 const panel = ref<Panel>('agents');
@@ -18,7 +20,6 @@ const CUSTOM_MODEL = '__custom__';
 const agents = ref<AgentRow[]>([]);
 const catalog = ref<ToolCatalogItem[]>([]);
 const providers = ref<ModelProviderSummary[]>([]);
-const msg = ref('');
 const createError = ref('');
 const showCreate = ref(false);
 const archiveTargetID = ref('');
@@ -153,7 +154,7 @@ async function createAgent() {
     if (json.code === 0) {
         showCreate.value = false;
         resetCreateForm();
-        msg.value = 'Agent 已创建';
+        toast.success('Agent 已创建');
         await load();
         return;
     }
@@ -168,9 +169,9 @@ async function confirmArchive() {
     const agentID = archiveTargetID.value;
     archiveTargetID.value = '';
     if (!agentID) return;
-    msg.value = '';
     const json = await apiFetch(`/api/v1/agents/${agentID}/archive`, { method: 'POST' });
-    msg.value = json.code === 0 ? '已归档' : json.message || '归档失败';
+    if (json.code === 0) toast.success('已归档');
+    else toast.error(json.message || '归档失败');
     if (json.code === 0) await load();
 }
 </script>
@@ -193,7 +194,6 @@ async function confirmArchive() {
                 {{ p.label }}
             </button>
         </nav>
-        <p v-if="msg" class="mb-3 text-xs text-emerald-700">{{ msg }}</p>
 
         <template v-if="panel === 'tools'">
             <section class="rounded-xl border border-zinc-200 bg-white p-5">

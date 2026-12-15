@@ -4,9 +4,11 @@ import { Link } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import NewMissionWizard from '@/components/NewMissionWizard.vue';
 import { apiFetch } from '@/lib/api';
+import { useToast } from '@/composables/useToast';
 import type { AppPageProps, ArtifactSummary, MissionListItem, ProjectDocument, ProjectSummary } from '@/lib/types';
 
 const props = defineProps<AppPageProps & { project_id: string }>();
+const toast = useToast();
 
 // V1.6-A: overview / missions / documents tabs. Repos and settings stay links (ROADMAP §3.9).
 type Tab = 'overview' | 'missions' | 'documents';
@@ -17,7 +19,6 @@ const projectMissing = ref(false);
 const editing = ref(false);
 const editName = ref('');
 const editDesc = ref('');
-const editMsg = ref('');
 const editError = ref('');
 
 const missions = ref<MissionListItem[]>([]);
@@ -36,7 +37,6 @@ const savingArtifactID = ref('');
 const loaded = ref(false);
 const docTitle = ref('');
 const docContent = ref('');
-const docMsg = ref('');
 const docBusy = ref(false);
 const editingDocID = ref('');
 const editDocTitle = ref('');
@@ -147,7 +147,6 @@ async function loadDocuments() {
 
 async function saveProject() {
     editError.value = '';
-    editMsg.value = '';
     if (!editName.value.trim()) {
         editError.value = '名称不能为空';
         return;
@@ -160,22 +159,22 @@ async function saveProject() {
         editError.value = json.message || '保存失败';
         return;
     }
-    editMsg.value = '已保存';
+    toast.success('已保存');
     editing.value = false;
     await loadProject();
 }
 
 async function saveArtifactDoc(artifactID: string) {
     if (savingArtifactID.value) return;
-    docMsg.value = '';
     savingArtifactID.value = artifactID;
     try {
         const json = await apiFetch(`/api/v1/artifacts/${artifactID}/save-as-document`, { method: 'POST' });
         if (json.code !== 0) {
-            docMsg.value = json.message || '存成资料失败';
+            toast.error(json.message || '存成资料失败');
             return;
         }
         savedArtifactDocs.value = { ...savedArtifactDocs.value, [artifactID]: true };
+        toast.success('已存成项目资料');
         await init();
     } finally {
         savingArtifactID.value = '';
@@ -185,19 +184,18 @@ async function saveArtifactDoc(artifactID: string) {
 async function saveDocument() {
     if (!docTitle.value.trim()) return;
     docBusy.value = true;
-    docMsg.value = '';
     try {
         const json = await apiFetch('/api/v1/documents', {
             method: 'POST',
             body: JSON.stringify({ project_id: props.project_id, title: docTitle.value.trim(), content: docContent.value }),
         });
         if (json.code !== 0) {
-            docMsg.value = json.message || '保存失败';
+            toast.error(json.message || '保存失败');
             return;
         }
         docTitle.value = '';
         docContent.value = '';
-        docMsg.value = '已保存';
+        toast.success('已保存');
         await loadDocuments();
     } finally {
         docBusy.value = false;
@@ -213,18 +211,17 @@ function startEditDoc(doc: ProjectDocument) {
 async function updateDoc() {
     if (!editingDocID.value || !editDocTitle.value.trim()) return;
     docBusy.value = true;
-    docMsg.value = '';
     try {
         const json = await apiFetch(`/api/v1/documents/${editingDocID.value}`, {
             method: 'PATCH',
             body: JSON.stringify({ title: editDocTitle.value.trim(), content: editDocContent.value }),
         });
         if (json.code !== 0) {
-            docMsg.value = json.message || '保存失败';
+            toast.error(json.message || '保存失败');
             return;
         }
         editingDocID.value = '';
-        docMsg.value = '已更新';
+        toast.success('已更新');
         await loadDocuments();
     } finally {
         docBusy.value = false;
@@ -234,15 +231,14 @@ async function updateDoc() {
 async function removeDoc(doc: ProjectDocument) {
     if (docBusy.value) return;
     docBusy.value = true;
-    docMsg.value = '';
     try {
         const json = await apiFetch(`/api/v1/documents/${doc.id}`, { method: 'DELETE' });
         if (json.code !== 0) {
-            docMsg.value = json.message || '删除失败';
+            toast.error(json.message || '删除失败');
             return;
         }
         if (editingDocID.value === doc.id) editingDocID.value = '';
-        docMsg.value = '已删除';
+        toast.success('已删除');
         await loadDocuments();
     } finally {
         docBusy.value = false;
@@ -313,7 +309,6 @@ async function init() {
                         ></textarea>
                         <div class="flex items-center gap-3">
                             <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">保存</button>
-                            <span v-if="editMsg" class="text-xs text-emerald-700">{{ editMsg }}</span>
                             <span v-if="editError" class="text-xs text-red-600">{{ editError }}</span>
                             <span class="text-[11px] text-zinc-400">类型创建后不可改</span>
                         </div>
@@ -468,7 +463,6 @@ async function init() {
                             <button type="submit" :disabled="docBusy" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white disabled:opacity-50">
                                 {{ docBusy ? '保存中…' : '保存资料' }}
                             </button>
-                            <span v-if="docMsg" class="text-xs text-emerald-700">{{ docMsg }}</span>
                         </div>
                     </form>
                 </section>

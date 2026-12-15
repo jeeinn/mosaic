@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { apiFetch } from '@/lib/api';
+import { useToast } from '@/composables/useToast';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import MarkdownView from '@/components/MarkdownView.vue';
 import type { RunDetail } from '@/lib/types';
@@ -15,7 +16,7 @@ const decidingApproval = ref(false);
 const retryingWorkItemID = ref('');
 const pushingBranch = ref(false);
 const confirmCancelOpen = ref(false);
-const pushMsg = ref('');
+const toast = useToast();
 const previewArtifact = ref<{ artifact: { id: string; name: string }; content: string } | null>(null);
 const savedDocs = ref<Record<string, boolean>>({});
 const savingArtifactID = ref('');
@@ -116,7 +117,6 @@ async function cancelActiveRun() {
 async function pushMissionBranch() {
     if (!activeRun.value) return;
     errorMsg.value = '';
-    pushMsg.value = '';
     pushingBranch.value = true;
     try {
         const runID = activeRun.value.mission_run.id;
@@ -127,7 +127,7 @@ async function pushMissionBranch() {
             errorMsg.value = json.message || '推送失败';
             return;
         }
-        pushMsg.value = json.data?.branch ? `已推送 ${json.data.branch}` : '已推送';
+        toast.success(json.data?.branch ? `已推送 ${json.data.branch}` : '已推送');
     } finally {
         pushingBranch.value = false;
     }
@@ -175,10 +175,11 @@ async function saveArtifact(artifactID: string) {
     try {
         const json = await apiFetch(`/api/v1/artifacts/${artifactID}/save-as-document`, { method: 'POST' });
         if (json.code !== 0) {
-            errorMsg.value = json.message || '存成资料失败';
+            toast.error(json.message || '存成资料失败');
             return;
         }
         savedDocs.value = { ...savedDocs.value, [artifactID]: true };
+        toast.success('已存成项目资料');
     } finally {
         savingArtifactID.value = '';
     }
@@ -254,7 +255,6 @@ defineExpose({ pollRun, loadFullRun });
             </div>
         </div>
 
-        <p v-if="pushMsg" class="mt-2 text-xs text-emerald-700">{{ pushMsg }}</p>
         <p v-if="errorMsg" class="mt-2 text-xs text-red-600">{{ errorMsg }}</p>
         <p
             v-if="activeRun.mission_run.error_message"

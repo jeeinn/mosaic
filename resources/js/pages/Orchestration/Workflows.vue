@@ -4,12 +4,13 @@ import { router } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import { apiFetch } from '@/lib/api';
+import { useToast } from '@/composables/useToast';
 import type { AppPageProps, WorkflowRow } from '@/lib/types';
 
 const props = defineProps<AppPageProps>();
+const toast = useToast();
 
 const workflows = ref<WorkflowRow[]>([]);
-const msg = ref('');
 const archiveTargetID = ref('');
 
 async function load() {
@@ -25,9 +26,9 @@ async function confirmArchive() {
     const workflowID = archiveTargetID.value;
     archiveTargetID.value = '';
     if (!workflowID) return;
-    msg.value = '';
     const json = await apiFetch(`/api/v1/workflows/${workflowID}/archive`, { method: 'POST' });
-    msg.value = json.code === 0 ? '已归档' : json.message || '归档失败';
+    if (json.code === 0) toast.success('已归档');
+    else toast.error(json.message || '归档失败');
     if (json.code === 0) await load();
 }
 </script>
@@ -37,7 +38,6 @@ async function confirmArchive() {
         <p class="mb-4 text-xs text-zinc-500">
             用有序阶段列表配置工作流。创建与发版均为独立页；不做可视化拖拽编辑器。
         </p>
-        <p v-if="msg" class="mb-3 text-xs text-emerald-700">{{ msg }}</p>
 
         <div class="mb-3 flex items-center justify-between gap-2">
             <h2 class="text-sm font-medium text-zinc-800">已有 Workflows</h2>
