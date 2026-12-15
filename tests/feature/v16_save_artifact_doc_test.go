@@ -98,10 +98,11 @@ func TestV16SaveArtifactAsDocumentRejectsInvalidContent(t *testing.T) {
 	cases := []struct {
 		name    string
 		content string
+		wantMsg string
 	}{
-		{"empty", ""},
-		{"binary", "\x00\x01\xff\xfe not utf-8"},
-		{"oversized", strings.Repeat("a", 256*1024+1)},
+		{"empty", "", "empty"},
+		{"binary", "\x00\x01\xff\xfe not utf-8", "UTF-8"},
+		{"oversized", strings.Repeat("a", 256*1024+1), "limit"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -110,8 +111,12 @@ func TestV16SaveArtifactAsDocumentRejectsInvalidContent(t *testing.T) {
 			}
 			res := scoped.PostJSON("/api/v1/artifacts/"+art.ID+"/save-as-document", map[string]any{}).
 				AssertStatus(http.StatusBadRequest)
-			if env := decodeEnv(t, res.Body); env.Code == 0 {
+			env := decodeEnv(t, res.Body)
+			if env.Code == 0 {
 				t.Fatalf("expected non-zero error code, got %+v", env)
+			}
+			if !strings.Contains(env.Message, c.wantMsg) {
+				t.Fatalf("message %q does not mention %q", env.Message, c.wantMsg)
 			}
 		})
 	}

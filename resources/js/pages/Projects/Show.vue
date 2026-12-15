@@ -33,6 +33,7 @@ const artifacts = ref<ArtifactSummary[]>([]);
 const documents = ref<ProjectDocument[]>([]);
 const savedArtifactDocs = ref<Record<string, boolean>>({});
 const savingArtifactID = ref('');
+const loaded = ref(false);
 const docTitle = ref('');
 const docContent = ref('');
 const docMsg = ref('');
@@ -265,8 +266,10 @@ function goMissionPage(p: number) {
 
 async function init() {
     projectMissing.value = false;
+    loaded.value = false;
     await loadProject();
     await Promise.all([loadMissions(), loadArtifacts(), loadDocuments(), loadStats()]);
+    loaded.value = true;
 }
 </script>
 
@@ -337,7 +340,7 @@ async function init() {
 
                 <!-- Overview -->
                 <template v-if="tab === 'overview'">
-                    <p v-if="missionTotal === 0 && documents.length === 0" class="rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs text-zinc-600">
+                    <p v-if="loaded && missionTotal === 0 && documents.length === 0" class="rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs text-zinc-600">
                         先写一条项目说明，或等一份报告完成后，把它存成资料，再基于那次任务继续。
                     </p>
                     <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">

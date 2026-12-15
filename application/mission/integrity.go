@@ -241,8 +241,14 @@ func (s *Service) SaveArtifactAsDocument(ctx context.Context, tc tenancy.TenantC
 	if err != nil {
 		return dommsn.Document{}, err
 	}
-	if len(data) == 0 || len(data) > 256*1024 || !utf8.Valid(data) {
-		return dommsn.Document{}, fmt.Errorf("%w: artifact is not a UTF-8 text document", shared.ErrInvalidArgument)
+	if len(data) == 0 {
+		return dommsn.Document{}, fmt.Errorf("%w: artifact content is empty", shared.ErrInvalidArgument)
+	}
+	if len(data) > 256*1024 {
+		return dommsn.Document{}, fmt.Errorf("%w: artifact is %d bytes, over the %d limit", shared.ErrInvalidArgument, len(data), 256*1024)
+	}
+	if !utf8.Valid(data) {
+		return dommsn.Document{}, fmt.Errorf("%w: artifact is not valid UTF-8 text", shared.ErrInvalidArgument)
 	}
 	title := strings.TrimSpace(art.Name)
 	if title == "" {
