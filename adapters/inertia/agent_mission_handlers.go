@@ -457,6 +457,18 @@ func (h *MissionHandlers) ListArtifacts(r *web.Request) *web.Response {
 	return OK(r, map[string]any{"items": items})
 }
 
+func (h *MissionHandlers) SaveArtifactAsDocument(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	doc, err := h.svc.SaveArtifactAsDocument(r, tc, r.PathValue("artifact"))
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return Created(r, doc)
+}
+
 func (h *MissionHandlers) GetArtifactDetail(r *web.Request) *web.Response {
 	tc, err := tenancy.FromContext(r)
 	if err != nil {

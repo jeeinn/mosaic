@@ -208,6 +208,9 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Get("/artifacts", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).ListArtifacts(r)
 			})
+			scoped.Post("/artifacts/{artifact}/save-as-document", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).SaveArtifactAsDocument(r)
+			})
 			scoped.Get("/artifacts/{artifact}", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).GetArtifactDetail(r)
 			})

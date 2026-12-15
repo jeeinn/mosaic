@@ -455,6 +455,16 @@ Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。�
 
 `GET /api/v1/mission-runs/{run}` 增加 `context.manifest_hash` 与来源标题。无引用时没有这份清单，哈希仍为空字符串。
 
+### 8.9 成果回到下一轮（AC-19）
+
+不新增表，不改 `schema_version`。系统不自动勾选历史资料。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `POST` | `/api/v1/artifacts/{artifact}/save-as-document` | 把该交付物的当时正文复制成同项目的一条资料。仅接受 UTF-8 文本，超限或二进制拒绝。跨租户 404 |
+
+「基于此任务继续」仍走现有向导：预填项目与 `derived_from`，并默认勾选这次 Run 的交付物，用户可取消。项目概览在没有任务且没有资料时，提示先写项目说明，或等报告完成后存成资料再继续。
+
 列表接口仅返回 `status=active` 的 Agent / Team / WorkflowTemplate。
 
 ---

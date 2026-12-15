@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	domgov "mosaic/domain/governance"
 	dommsn "mosaic/domain/mission"
@@ -215,6 +217,47 @@ func (s *Service) GetArtifactDetail(ctx context.Context, tc tenancy.TenantContex
 		Artifact: art,
 		Content:  string(data),
 	}, nil
+}
+
+// SaveArtifactAsDocument copies the artifact's current UTF-8 bytes into a new project document (AC-19).
+// It does not version the document and does not touch run snapshots.
+func (s *Service) SaveArtifactAsDocument(ctx context.Context, tc tenancy.TenantContext, artifactID string) (dommsn.Document, error) {
+	if !tc.Role.CanWriteResources() {
+		return dommsn.Document{}, shared.ErrForbidden
+	}
+	art, err := s.artifacts.FindByID(ctx, tc, artifactID)
+	if err != nil {
+		return dommsn.Document{}, err
+	}
+	if strings.TrimSpace(art.ProjectID) == "" {
+		return dommsn.Document{}, fmt.Errorf("%w: artifact has no project", shared.ErrInvalidArgument)
+	}
+	rc, err := s.storage.Get(ctx, art.StoragePath)
+	if err != nil {
+		return dommsn.Document{}, err
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(io.LimitReader(rc, 256*1024+1))
+	if err != nil {
+		return dommsn.Document{}, err
+	}
+	if len(data) == 0 || len(data) > 256*1024 || !utf8.Valid(data) {
+		return dommsn.Document{}, fmt.Errorf("%w: artifact is not a UTF-8 text document", shared.ErrInvalidArgument)
+	}
+	title := strings.TrimSpace(art.Name)
+	if title == "" {
+		title = "交付物"
+	}
+	doc, err := s.CreateDocument(ctx, tc, art.ProjectID, title, string(data))
+	if err != nil {
+		return dommsn.Document{}, err
+	}
+	_, _ = s.gov.RecordEvent(ctx, tc, "artifact_view", map[string]any{
+		"artifact_id": art.ID,
+		"action":      "save_as_document",
+		"document_id": doc.ID,
+	})
+	return doc, nil
 }
 
 // OpenArtifactDownload authorizes tenant access, records artifact_view(download) to events, and returns the content stream.

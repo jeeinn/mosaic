@@ -348,6 +348,8 @@ Manifest 正文落 `run_context_manifests`（Append-Only），不写入 `evidenc
 >
 > **任务补挂契约（2026-12-15，V1.6 收官项）**：`PATCH /api/v1/missions/{mission}`，body 仅 `{project_id}`。规则：同租户目标 Project 必须存在；任务无上下文引用、无 `derived_from`（任一方向）才允许；有 Run 时同事务迁移其产物的 `project_id`；冻结清单不动；不允许清空。验收：AC-18。负面测试：带引用/带关系拒绝、跨租户拒绝、产物随迁断言。**已落地（2026-12-15）**：服务在 `orchestrator.UpdateMissionProject`（引用/关系双向门禁 + 事务随迁），任务详情「改项目/挂到项目」入口对上下文引用与 `derived_from`（任一方向，含父任务）联动显隐（`context.has_derived_children`）。事实口径：Quick Ask 未指定项目时落默认项目，创建路径总会带项目，「未归属」为防御态，实际动作是改挂归位。`TestV16MissionReassign{Project,Denied}` 双库绿。**裁决 §8 全部开放项至此关闭，V1.6 收官。**
 
+> **成果回流契约（2026-12-15，AC-19）**：`POST /api/v1/artifacts/{artifact}/save-as-document` 把交付物正文复制为同项目资料（UTF-8，不建版本表）。「基于此任务继续」默认勾选该次 Run 的交付物，不勾选其他历史。空项目概览提示先写说明或从报告接着做。
+
 > **V1.6-A 契约（2026-12-15，先文档后实现）**：Inertia 页 `/projects/{project}` 三 Tab——**概览**（描述/类型/统计/最近任务/最近交付/项目内新建任务）、**任务**（复用 Missions 列表组件，按 `project_id` 过滤+分页+状态/关键词）、**资料**（复用 Documents CRUD，`project_id` 过滤已有）。**仓库与设置不做 Tab**，只留跳转（仓库登记在 `/orchestration/repos`）。API 增量三条：`PATCH /api/v1/projects/{project}`（仅 `name`/`description`，`kind` 不可改，需 `CanManageMembers`）；`GET /api/v1/missions?project_id=`、`GET /api/v1/artifacts?project_id=` 过滤参数（documents 已有）。**零新表、零迁移**。概览聚合端点不做（用过滤参数前端组合，裁决 §3 设计位）。验收：AC-15（PRD §9）；负面测试：跨租户 PATCH/GET 拒绝、`kind` 传入被忽略或拒绝、无权限 PATCH 拒绝。
 
 ---

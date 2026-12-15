@@ -265,6 +265,7 @@ Organization (org_)
 - **`mission_context_refs`**：Mission 还没有任何 MissionRun 时可以增删。出现 Run 之后拒绝增删。`usage` 只写 `context`。`source_hash` 对 Document 可空（正文在冻结时读取）；Artifact 记录其已有 `content_sha256`。
 - **`mission_relationships`**：`relation_type` 只写 `derived_from`（`source_mission_id` 是被延续的任务，`target_mission_id` 是新任务）。同一套两段式：目标 Mission 尚无 Run 时可删。不驱动执行，也不叫 `depends_on`。
 - **`run_context_manifests`**：Append-Only。正文是 Canonical JSON：`documents[]` 含当时的 `id/title/content/content_sha256`，`artifacts[]` 只含 `id/name/content_sha256`。`manifest_hash` 是这份正文的 SHA-256。不把正文写入 `evidence_ledger`。之后修改 Document 不影响已写入的清单。
+- **交付物存成资料（AC-19）**：复制 Artifact 当时的 UTF-8 正文，新建一条同项目 `documents` 行。不建 `document_versions`，不改已有快照。
 
 ### 6.2 执行快照与 Run 内局部哈希链
 

@@ -15,6 +15,7 @@ const errorMsg = ref('');
 const executing = ref(false);
 const liveStatus = ref('');
 const continueOpen = ref(false);
+const continueArtifactIDs = ref<string[]>([]);
 const missionContext = ref<MissionContextView | null>(null);
 const ctxBusy = ref('');
 
@@ -97,6 +98,17 @@ async function removeContextRef(refID: string) {
     } finally {
         ctxBusy.value = '';
     }
+}
+
+async function continueFromHere() {
+    continueArtifactIDs.value = [];
+    if (runId.value) {
+        const detail = await apiFetch<{ artifacts?: { id: string }[] }>(`/api/v1/mission-runs/${runId.value}`);
+        if (detail.code === 0 && detail.data?.artifacts) {
+            continueArtifactIDs.value = detail.data.artifacts.map((a) => a.id);
+        }
+    }
+    continueOpen.value = true;
 }
 
 async function removeDerivedFrom() {
@@ -242,7 +254,7 @@ async function moveProject() {
                 v-if="mission.project_id"
                 type="button"
                 class="mt-3 ml-2 rounded border border-zinc-300 px-3 py-1.5 text-xs"
-                @click="continueOpen = true"
+                @click="continueFromHere"
             >
                 基于此任务继续
             </button>
@@ -251,6 +263,7 @@ async function moveProject() {
             :open="continueOpen"
             :project-id="mission?.project_id"
             :derived-from-mission-id="mission?.id"
+            :preselect-artifact-ids="continueArtifactIDs"
             @close="continueOpen = false"
             @submitted="continueOpen = false"
         />

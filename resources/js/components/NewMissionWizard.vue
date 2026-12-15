@@ -4,7 +4,12 @@ import { router } from '@inertiajs/vue3';
 import { apiFetch } from '@/lib/api';
 import type { ProjectRepoRow, ProjectSummary, WorkflowRow } from '@/lib/types';
 
-const props = defineProps<{ open: boolean; projectID?: string; derivedFromMissionID?: string }>();
+const props = defineProps<{
+    open: boolean;
+    projectID?: string;
+    derivedFromMissionID?: string;
+    preselectArtifactIds?: string[];
+}>();
 const emit = defineEmits<{ close: []; submitted: [missionId: string] }>();
 
 const goal = ref('');
@@ -55,10 +60,10 @@ async function loadOptions() {
         selectedWorkflowID.value = workflows.value[0].id;
     }
     await refreshRepoCount();
-    await loadContextChoices();
+    await loadContextChoices(true);
 }
 
-async function loadContextChoices() {
+async function loadContextChoices(applyPreset = false) {
     docChoices.value = [];
     artChoices.value = [];
     if (!selectedProjectID.value) return;
@@ -72,6 +77,11 @@ async function loadContextChoices() {
     ]);
     if (docs.code === 0 && docs.data) docChoices.value = docs.data.items;
     if (arts.code === 0 && arts.data) artChoices.value = arts.data.items;
+    if (applyPreset) {
+        const want = new Set(props.preselectArtifactIds || []);
+        picked.value = artChoices.value.filter((a) => want.has(a.id)).map((a) => `artifact:${a.id}`);
+        if (picked.value.length) showContext.value = true;
+    }
 }
 
 function togglePick(key: string) {
@@ -141,7 +151,7 @@ watch(
             errorMsg.value = '';
             executeNow.value = false;
             picked.value = [];
-            showContext.value = !!props.derivedFromMissionID;
+            showContext.value = !!props.derivedFromMissionID || (props.preselectArtifactIds?.length ?? 0) > 0;
             selectedProjectID.value = props.projectID || '';
             void loadOptions();
         }
@@ -150,7 +160,7 @@ watch(
 
 watch(selectedProjectID, () => {
     void refreshRepoCount();
-    void loadContextChoices();
+    void loadContextChoices(false);
 });
 
 onMounted(() => {

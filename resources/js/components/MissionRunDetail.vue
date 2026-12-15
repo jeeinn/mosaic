@@ -17,6 +17,8 @@ const pushingBranch = ref(false);
 const confirmCancelOpen = ref(false);
 const pushMsg = ref('');
 const previewArtifact = ref<{ artifact: { id: string; name: string }; content: string } | null>(null);
+const savedDocs = ref<Record<string, boolean>>({});
+const savingArtifactID = ref('');
 let pollToken = 0;
 
 // Human-readable run states (audit U-8: no bare machine status in the UI).
@@ -163,6 +165,22 @@ async function retryFailedWorkItem(workItemID: string) {
         await pollRun(activeRun.value.mission_run.id);
     } finally {
         retryingWorkItemID.value = '';
+    }
+}
+
+async function saveArtifact(artifactID: string) {
+    if (savingArtifactID.value) return;
+    errorMsg.value = '';
+    savingArtifactID.value = artifactID;
+    try {
+        const json = await apiFetch(`/api/v1/artifacts/${artifactID}/save-as-document`, { method: 'POST' });
+        if (json.code !== 0) {
+            errorMsg.value = json.message || '存成资料失败';
+            return;
+        }
+        savedDocs.value = { ...savedDocs.value, [artifactID]: true };
+    } finally {
+        savingArtifactID.value = '';
     }
 }
 
@@ -328,6 +346,14 @@ defineExpose({ pollRun, loadFullRun });
                             @click="openArtifact(art.id)"
                         >
                             预览
+                        </button>
+                        <button
+                            type="button"
+                            class="rounded border border-zinc-300 bg-white px-2.5 py-1 disabled:opacity-50"
+                            :disabled="savingArtifactID === art.id"
+                            @click="saveArtifact(art.id)"
+                        >
+                            {{ savedDocs[art.id] ? '已存成资料' : '存成项目资料' }}
                         </button>
                         <a
                             :href="`/api/v1/artifacts/${art.id}/download`"

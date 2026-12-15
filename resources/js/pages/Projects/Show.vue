@@ -31,6 +31,8 @@ const missionsLoading = ref(false);
 
 const artifacts = ref<ArtifactSummary[]>([]);
 const documents = ref<ProjectDocument[]>([]);
+const savedArtifactDocs = ref<Record<string, boolean>>({});
+const savingArtifactID = ref('');
 const docTitle = ref('');
 const docContent = ref('');
 const docMsg = ref('');
@@ -160,6 +162,23 @@ async function saveProject() {
     editMsg.value = '已保存';
     editing.value = false;
     await loadProject();
+}
+
+async function saveArtifactDoc(artifactID: string) {
+    if (savingArtifactID.value) return;
+    docMsg.value = '';
+    savingArtifactID.value = artifactID;
+    try {
+        const json = await apiFetch(`/api/v1/artifacts/${artifactID}/save-as-document`, { method: 'POST' });
+        if (json.code !== 0) {
+            docMsg.value = json.message || '存成资料失败';
+            return;
+        }
+        savedArtifactDocs.value = { ...savedArtifactDocs.value, [artifactID]: true };
+        await init();
+    } finally {
+        savingArtifactID.value = '';
+    }
 }
 
 async function saveDocument() {
@@ -318,6 +337,9 @@ async function init() {
 
                 <!-- Overview -->
                 <template v-if="tab === 'overview'">
+                    <p v-if="missionTotal === 0 && documents.length === 0" class="rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs text-zinc-600">
+                        先写一条项目说明，或等一份报告完成后，把它存成资料，再基于那次任务继续。
+                    </p>
                     <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
                         <div class="rounded-xl border border-zinc-200 bg-white px-4 py-3">
                             <p class="text-[11px] text-zinc-500">任务</p>
@@ -365,6 +387,9 @@ async function init() {
                                 <Link href="/artifacts" class="min-w-0 flex-1 truncate text-zinc-900 hover:underline">{{ a.name }}</Link>
                                 <span class="shrink-0 font-mono text-[11px] text-zinc-500">{{ a.artifact_type }}</span>
                                 <span class="shrink-0 text-[11px] text-zinc-400">{{ formatTime(a.created_at) }}</span>
+                                <button type="button" class="shrink-0 text-[11px] text-zinc-500 underline decoration-dotted hover:text-zinc-800 disabled:opacity-50 disabled:no-underline" :disabled="savingArtifactID === a.id" @click="saveArtifactDoc(a.id)">
+                                    {{ savedArtifactDocs[a.id] ? '已存成资料' : '存成项目资料' }}
+                                </button>
                                 <a :href="`/api/v1/artifacts/${a.id}/download`" class="shrink-0 text-[11px] text-zinc-500 underline decoration-dotted hover:text-zinc-800">下载</a>
                             </li>
                         </ul>
