@@ -419,6 +419,18 @@ Inertia 页面：`/orchestration` → `/orchestration/agents`；另有 `/orchest
 | `DELETE` | `/api/v1/project-repos/{repo}` | 删除仓库登记 |
 | `GET` | `/api/v1/tools` | 内建工具只读目录（Agent `allowed_tools` 勾选；不含用户自建 Tool） |
 | `POST` | `/api/v1/agents/{agent}/archive` | Agent 归档（`status=archived`） |
+
+### 8.7 Project 工作台 API（V1.6-A 增量）
+
+Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。仓库与设置不设 Tab，分别跳转 `/orchestration/repos` 与 `/settings`。页面数据由前端用下列过滤接口组合，**不做概览聚合端点**（避免并行事实源；性能需要时再按裁决 §3 设计位补）。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `PATCH` | `/api/v1/projects/{project}` | 仅改 `name` / `description`（`kind` 创建后不可变）；需 `CanManageMembers`；跨租户拒绝 |
+| `GET` | `/api/v1/missions?project_id=` | 任务列表新增可选过滤（与现有 `status`/`q`/分页参数叠加） |
+| `GET` | `/api/v1/artifacts?project_id=` | 交付物列表新增可选过滤（与现有 `limit` 叠加） |
+
+`GET /api/v1/documents?project_id=` 已存在，资料 Tab 直接复用。三条增量均零新表、零迁移。
 | `POST` | `/api/v1/teams/{team}/archive` | Team 归档 |
 | `POST` | `/api/v1/workflows/{workflow}/archive` | WorkflowTemplate 归档 |
 | `GET` | `/api/v1/missions` | 任务分页列表：`page`/`page_size`/`q`（标题·目标）/`status`；含 project/workflow、`can_execute` |

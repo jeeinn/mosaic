@@ -339,10 +339,12 @@
 | 序 | 项 | 依赖 |
 |---|---|---|
 | 1 | **V1.5-P2-1** ✅ 真 DAG，同批 **P2-3**（`workflows.Start` 失败则 Run `queued→failed`） | 已落地（2026-12-15，见 §3.8 落地记录）。V1.6 产品面可开工 |
-| 2 | **V1.6-A** Project 工作台（三 Tab，零新表） | 与 P2-1 无技术依赖；单人仍排在 P2-1 之后 |
+| 2 | **V1.6-A** Project 工作台（三 Tab，零新表） | 与 P2-1 无技术依赖；已开工（契约见下） |
 | 3 | **V1.6-B** 上下文最小闭环 | 快照已是 `schema_version=1`；只填写 `context.manifest_hash`，不改载荷形状 |
 
 Manifest 正文将来落独立 Append-Only 表，不写入 `evidence_ledger`。PRD 验收从 **AC-15** 续编，不使用提案里的 `AC-16-*`。
+
+> **V1.6-A 契约（2026-12-15，先文档后实现）**：Inertia 页 `/projects/{project}` 三 Tab——**概览**（描述/类型/统计/最近任务/最近交付/项目内新建任务）、**任务**（复用 Missions 列表组件，按 `project_id` 过滤+分页+状态/关键词）、**资料**（复用 Documents CRUD，`project_id` 过滤已有）。**仓库与设置不做 Tab**，只留跳转（仓库登记在 `/orchestration/repos`）。API 增量三条：`PATCH /api/v1/projects/{project}`（仅 `name`/`description`，`kind` 不可改，需 `CanManageMembers`）；`GET /api/v1/missions?project_id=`、`GET /api/v1/artifacts?project_id=` 过滤参数（documents 已有）。**零新表、零迁移**。概览聚合端点不做（用过滤参数前端组合，裁决 §3 设计位）。验收：AC-15（PRD §9）；负面测试：跨租户 PATCH/GET 拒绝、`kind` 传入被忽略或拒绝、无权限 PATCH 拒绝。
 
 ---
 
