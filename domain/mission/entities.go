@@ -130,6 +130,7 @@ type MissionRepository interface {
 	CreateWorkItems(ctx context.Context, tc tenancy.TenantContext, items []WorkItem) error
 	CreateExecution(ctx context.Context, tc tenancy.TenantContext, exe Execution) error
 	FindMission(ctx context.Context, tc tenancy.TenantContext, missionID string) (Mission, error)
+	UpdateProject(ctx context.Context, tc tenancy.TenantContext, missionID, projectID string, updatedAt time.Time) error
 	ListMissions(ctx context.Context, tc tenancy.TenantContext, limit int) ([]Mission, error)
 	ListMissionsPage(ctx context.Context, tc tenancy.TenantContext, f ListMissionsFilter) ([]Mission, int, error)
 	TransitionMissionStatus(ctx context.Context, tc tenancy.TenantContext, missionID string, from, to MissionStatus, updatedAt time.Time) error
@@ -161,4 +162,5 @@ type ArtifactRepository interface {
 	ListByRun(ctx context.Context, tc tenancy.TenantContext, runID string) ([]Artifact, error)
 	ListByOrg(ctx context.Context, tc tenancy.TenantContext, projectID string, limit int) ([]Artifact, error)
 	FindByID(ctx context.Context, tc tenancy.TenantContext, artifactID string) (Artifact, error)
+	UpdateProjectByMission(ctx context.Context, tc tenancy.TenantContext, missionID, projectID string) error
 }

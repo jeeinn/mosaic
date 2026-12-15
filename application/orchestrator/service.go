@@ -888,6 +888,57 @@ func (s *Service) ListMissions(ctx context.Context, tc tenancy.TenantContext, pa
 	return MissionListPage{Items: out, Total: total, Page: page, PageSize: pageSize}, nil
 }
 
+// UpdateMissionProject reassigns a mission to another project (V1.6 backfill, DOMAIN-MODEL §4.1a).
+// Context refs and derived_from links pin the mission to its current project; artifacts follow in
+// the same transaction so deliverables stay filed consistently.
+func (s *Service) UpdateMissionProject(ctx context.Context, tc tenancy.TenantContext, missionID, projectID string) (dommsn.Mission, error) {
+	if !tc.Role.CanWriteResources() {
+		return dommsn.Mission{}, shared.ErrForbidden
+	}
+	projectID = strings.TrimSpace(projectID)
+	if projectID == "" {
+		return dommsn.Mission{}, fmt.Errorf("%w: project_id is required", shared.ErrInvalidArgument)
+	}
+	if _, err := s.tenancy.FindProject(ctx, tc, projectID); err != nil {
+		return dommsn.Mission{}, err
+	}
+	msn, err := s.missions.FindMission(ctx, tc, missionID)
+	if err != nil {
+		return dommsn.Mission{}, err
+	}
+	if msn.ProjectID == projectID {
+		return msn, nil
+	}
+	if s.context != nil {
+		refs, err := s.context.ListRefs(ctx, tc, missionID)
+		if err != nil {
+			return dommsn.Mission{}, err
+		}
+		if len(refs) > 0 {
+			return dommsn.Mission{}, fmt.Errorf("%w: remove context references before moving the mission", shared.ErrInvalidArgument)
+		}
+		rel, err := s.context.HasAnyRelation(ctx, tc, missionID)
+		if err != nil {
+			return dommsn.Mission{}, err
+		}
+		if rel {
+			return dommsn.Mission{}, fmt.Errorf("%w: missions linked by derived_from must stay in the same project", shared.ErrInvalidArgument)
+		}
+	}
+	now := s.clock.NowUTC()
+	if err := s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		if err := s.missions.UpdateProject(txCtx, tc, missionID, projectID, now); err != nil {
+			return err
+		}
+		return s.artifacts.UpdateProjectByMission(txCtx, tc, missionID, projectID)
+	}); err != nil {
+		return dommsn.Mission{}, err
+	}
+	msn.ProjectID = projectID
+	msn.UpdatedAt = now
+	return msn, nil
+}
+
 // PlanAndFreeze is Durable Workflow Step 1: generates/validates the DAG MissionPlan,
 // freezes the 4-version RunSnapshot + genesis evidence_ledger node, and persists DAG WorkItems.
 func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, runID string) (PlanFreezeResult, error) {

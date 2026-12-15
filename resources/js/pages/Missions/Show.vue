@@ -113,6 +113,42 @@ async function removeDerivedFrom() {
         ctxBusy.value = '';
     }
 }
+
+// 补挂/改挂项目（V1.6 收官）：有上下文引用或 derived_from 时服务端会拒绝，这里同步隐藏入口。
+const moveOpen = ref(false);
+const moveProjectID = ref('');
+const moveBusy = ref(false);
+const projectOptions = ref<{ id: string; name: string }[]>([]);
+const canMoveProject = computed(
+    () => !!mission.value && !(missionContext.value?.refs?.length) && !missionContext.value?.derived_from,
+);
+
+async function openMoveProject() {
+    moveOpen.value = true;
+    moveProjectID.value = mission.value?.project_id || '';
+    const json = await apiFetch<{ items: { id: string; name: string }[] }>('/api/v1/projects');
+    if (json.code === 0 && json.data) projectOptions.value = json.data.items;
+}
+
+async function moveProject() {
+    if (!mission.value || !moveProjectID.value || moveBusy.value) return;
+    moveBusy.value = true;
+    errorMsg.value = '';
+    try {
+        const json = await apiFetch(`/api/v1/missions/${mission.value.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ project_id: moveProjectID.value }),
+        });
+        if (json.code !== 0) {
+            errorMsg.value = json.message || '改挂失败';
+            return;
+        }
+        moveOpen.value = false;
+        await resolveRun();
+    } finally {
+        moveBusy.value = false;
+    }
+}
 </script>
 
 <template>
@@ -123,10 +159,35 @@ async function removeDerivedFrom() {
 
         <div v-if="mission" class="mb-4 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs text-zinc-700">
             <p><span class="text-zinc-500">目标：</span>{{ mission.goal || mission.title }}</p>
-            <p v-if="mission.project_name" class="mt-1">
-                <span class="text-zinc-500">项目：</span>{{ mission.project_name }}
+            <p v-if="mission.project_name || canMoveProject" class="mt-1 flex flex-wrap items-center gap-2">
+                <span class="text-zinc-500">项目：</span>
+                <span v-if="mission.project_name">{{ mission.project_name }}</span>
+                <span v-else class="text-zinc-400">未归属</span>
                 <span v-if="mission.project_kind" class="text-zinc-400">（{{ mission.project_kind }}）</span>
+                <button
+                    v-if="canMoveProject && !moveOpen"
+                    type="button"
+                    class="text-[11px] text-zinc-500 underline decoration-dotted hover:text-zinc-800"
+                    @click="openMoveProject"
+                >
+                    {{ mission.project_id ? '改项目' : '挂到项目' }}
+                </button>
             </p>
+            <div v-if="moveOpen" class="mt-2 flex flex-wrap items-center gap-2">
+                <select v-model="moveProjectID" class="rounded border border-zinc-300 bg-white px-2 py-1 text-xs">
+                    <option v-for="p in projectOptions" :key="p.id" :value="p.id">{{ p.name }}</option>
+                </select>
+                <button
+                    type="button"
+                    class="rounded bg-zinc-900 px-2.5 py-1 text-xs text-white disabled:opacity-50"
+                    :disabled="moveBusy || !moveProjectID || moveProjectID === mission.project_id"
+                    @click="moveProject"
+                >
+                    {{ moveBusy ? '保存中…' : '保存' }}
+                </button>
+                <button type="button" class="text-[11px] text-zinc-500 underline" @click="moveOpen = false">取消</button>
+                <span class="text-[11px] text-zinc-400">有上下文引用或来源关系的任务不能改挂</span>
+            </div>
             <div v-if="sourceTitle || missionContext?.refs?.length" class="mt-2 border-t border-zinc-100 pt-2">
                 <p class="text-[11px] text-zinc-400">{{ contextFrozen ? '上下文已随执行冻结' : '上下文（执行前可调整）' }}</p>
                 <p v-if="sourceTitle" class="mt-1 flex items-center gap-2">

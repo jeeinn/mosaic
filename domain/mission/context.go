@@ -65,6 +65,7 @@ type ContextManifest struct {
 
 type ContextStore interface {
 	HasRun(ctx context.Context, tc tenancy.TenantContext, missionID string) (bool, error)
+	HasAnyRelation(ctx context.Context, tc tenancy.TenantContext, missionID string) (bool, error)
 	ListRefs(ctx context.Context, tc tenancy.TenantContext, missionID string) ([]ContextRef, error)
 	InsertRef(ctx context.Context, tc tenancy.TenantContext, ref ContextRef) error
 	DeleteRef(ctx context.Context, tc tenancy.TenantContext, missionID, refID string) error

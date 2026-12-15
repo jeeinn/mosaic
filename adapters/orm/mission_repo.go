@@ -163,6 +163,25 @@ func (MissionRepository) FindMission(ctx context.Context, tc tenancy.TenantConte
 	return row.toDomain(), nil
 }
 
+// UpdateProject reassigns a mission to another project (V1.6 backfill, DOMAIN-MODEL §4.1a).
+func (MissionRepository) UpdateProject(ctx context.Context, tc tenancy.TenantContext, missionID, projectID string, updatedAt time.Time) error {
+	res, err := db.Exec(ctx,
+		`UPDATE missions SET project_id = ?, updated_at = ?
+		 WHERE organization_id = ? AND id = ?`,
+		projectID, updatedAt.UTC(), tc.OrganizationID, missionID)
+	if err != nil {
+		return err
+	}
+	aff, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if aff == 0 {
+		return shared.ErrNotFound
+	}
+	return nil
+}
+
 func (MissionRepository) ListMissions(ctx context.Context, tc tenancy.TenantContext, limit int) ([]mission.Mission, error) {
 	items, _, err := (MissionRepository{}).ListMissionsPage(ctx, tc, mission.ListMissionsFilter{Limit: limit})
 	return items, err
@@ -641,6 +660,18 @@ func (DocumentRepository) Delete(ctx context.Context, tc tenancy.TenantContext, 
 type ArtifactRepository struct{}
 
 var _ mission.ArtifactRepository = ArtifactRepository{}
+
+// UpdateProjectByMission follows a mission reassignment so deliverables stay filed
+// under the same project (evidence hashes never include project_id).
+func (ArtifactRepository) UpdateProjectByMission(ctx context.Context, tc tenancy.TenantContext, missionID, projectID string) error {
+	_, err := db.Exec(ctx,
+		`UPDATE artifacts SET project_id = ?
+		 WHERE organization_id = ? AND mission_run_id IN (
+			SELECT id FROM mission_runs WHERE organization_id = ? AND mission_id = ?
+		 )`,
+		projectID, tc.OrganizationID, tc.OrganizationID, missionID)
+	return err
+}
 
 type artifactRow struct {
 	ID             string    `db:"id"`

@@ -27,6 +27,19 @@ func (ContextRepository) HasRun(ctx context.Context, tc tenancy.TenantContext, m
 	return n > 0, nil
 }
 
+// HasAnyRelation reports whether the mission participates in derived_from either way;
+// moving either side across projects would break the same-project rule (DOMAIN-MODEL §6.1a).
+func (ContextRepository) HasAnyRelation(ctx context.Context, tc tenancy.TenantContext, missionID string) (bool, error) {
+	n, err := db.SelectOne[int64](ctx,
+		`SELECT COUNT(*) FROM mission_relationships
+		 WHERE organization_id = ? AND (source_mission_id = ? OR target_mission_id = ?)`,
+		tc.OrganizationID, missionID, missionID)
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 func (ContextRepository) ListRefs(ctx context.Context, tc tenancy.TenantContext, missionID string) ([]dommsn.ContextRef, error) {
 	rows, err := db.Select[contextRefRow](ctx,
 		`SELECT id, organization_id, mission_id, source_type, source_id, source_hash, usage, created_by_user_id, created_at

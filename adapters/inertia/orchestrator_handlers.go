@@ -509,6 +509,27 @@ func (h *OrchestratorHandlers) StartCloneGC(r *web.Request) *web.Response {
 	})
 }
 
+type updateMissionReq struct {
+	ProjectID string `json:"project_id"`
+}
+
+// UpdateMissionProject reassigns the mission to another project (V1.6 backfill).
+func (h *OrchestratorHandlers) UpdateMissionProject(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[updateMissionReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	msn, err := h.svc.UpdateMissionProject(r, tc, r.PathValue("mission"), req.ProjectID)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, msn)
+}
+
 func (h *OrchestratorHandlers) GetMissionContext(r *web.Request) *web.Response {
 	tc, err := tenancy.FromContext(r)
 	if err != nil {

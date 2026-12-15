@@ -252,6 +252,9 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Get("/missions/{mission}/context", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).GetMissionContext(r)
 			})
+			scoped.Patch("/missions/{mission}", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).UpdateMissionProject(r)
+			})
 			scoped.Post("/missions/{mission}/context-refs", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).AddContextRef(r)
 			})
