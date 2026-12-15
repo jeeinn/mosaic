@@ -20,8 +20,9 @@ func (s *Service) WithContextStore(store dommsn.ContextStore) {
 }
 
 type MissionContextView struct {
-	Refs        []dommsn.ContextRef `json:"refs"`
-	DerivedFrom *dommsn.DerivedFrom `json:"derived_from,omitempty"`
+	Refs               []dommsn.ContextRef `json:"refs"`
+	DerivedFrom        *dommsn.DerivedFrom `json:"derived_from,omitempty"`
+	HasDerivedChildren bool                `json:"has_derived_children"`
 }
 
 func (s *Service) missionHasRun(ctx context.Context, tc tenancy.TenantContext, missionID string) (bool, error) {
@@ -102,7 +103,11 @@ func (s *Service) GetMissionContext(ctx context.Context, tc tenancy.TenantContex
 	if err != nil {
 		return MissionContextView{}, err
 	}
-	view := MissionContextView{Refs: refs}
+	hasKids, err := s.context.HasDerivedChildren(ctx, tc, missionID)
+	if err != nil {
+		return MissionContextView{}, err
+	}
+	view := MissionContextView{Refs: refs, HasDerivedChildren: hasKids}
 	if ok {
 		view.DerivedFrom = &derived
 	}

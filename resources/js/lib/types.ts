@@ -149,6 +149,7 @@ export interface MissionDerivedFrom {
 export interface MissionContextView {
     refs: MissionContextRef[];
     derived_from?: MissionDerivedFrom;
+    has_derived_children?: boolean;
 }
 
 export interface SecretSummary {

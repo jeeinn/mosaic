@@ -135,12 +135,12 @@ func TestV16MissionReassignDenied(t *testing.T) {
 		t.Fatalf("decode parent: %v", err)
 	}
 	child := scoped.PostJSON("/api/v1/team-missions", map[string]any{
-		"project_id":             user.Bootstrap.DefaultProjectID,
-		"goal":                   "延续任务",
-		"execute_now":            false,
-		"entry_source":           "wizard",
+		"project_id":              user.Bootstrap.DefaultProjectID,
+		"goal":                    "延续任务",
+		"execute_now":             false,
+		"entry_source":            "wizard",
 		"derived_from_mission_id": parentBody.Mission.ID,
-		"workflow_template_id":   wfID,
+		"workflow_template_id":    wfID,
 	}).AssertStatus(http.StatusCreated)
 	var childBody struct {
 		Mission struct {
@@ -150,6 +150,18 @@ func TestV16MissionReassignDenied(t *testing.T) {
 	if err := json.Unmarshal(decodeEnv(t, child.Body).Data, &childBody); err != nil {
 		t.Fatalf("decode child: %v", err)
 	}
+
+	// The parent must report derived children so the UI hides the reassign control too
+	// (server refuses both directions; the button used to leak on the parent side).
+	pctx := scoped.GetJSON("/api/v1/missions/" + parentBody.Mission.ID + "/context").AssertOK()
+	if !strings.Contains(pctx.Body, `"has_derived_children":true`) {
+		t.Fatalf("parent must report derived children: %s", pctx.Body)
+	}
+	cctx := scoped.GetJSON("/api/v1/missions/" + childBody.Mission.ID + "/context").AssertOK()
+	if !strings.Contains(cctx.Body, `"has_derived_children":false`) || !strings.Contains(cctx.Body, `"derived_from"`) {
+		t.Fatalf("child view must show derived_from without children: %s", cctx.Body)
+	}
+
 	scoped.PatchJSON("/api/v1/missions/"+childBody.Mission.ID, map[string]string{"project_id": projB.ID}).
 		AssertStatus(http.StatusBadRequest)
 	scoped.PatchJSON("/api/v1/missions/"+parentBody.Mission.ID, map[string]string{"project_id": projB.ID}).

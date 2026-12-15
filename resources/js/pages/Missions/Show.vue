@@ -114,14 +114,15 @@ async function removeDerivedFrom() {
     }
 }
 
-// 补挂/改挂项目（V1.6 收官）：有上下文引用或 derived_from 时服务端会拒绝，这里同步隐藏入口。
+// 补挂/改挂项目（V1.6 收官）：引用或 derived_from（任一方向）都会钉住项目，服务端拒绝、入口同步隐藏。
 const moveOpen = ref(false);
 const moveProjectID = ref('');
 const moveBusy = ref(false);
 const projectOptions = ref<{ id: string; name: string }[]>([]);
-const canMoveProject = computed(
-    () => !!mission.value && !(missionContext.value?.refs?.length) && !missionContext.value?.derived_from,
+const projectPinned = computed(
+    () => !!(missionContext.value?.refs?.length || missionContext.value?.derived_from || missionContext.value?.has_derived_children),
 );
+const canMoveProject = computed(() => !!mission.value && !projectPinned.value);
 
 async function openMoveProject() {
     moveOpen.value = true;
@@ -164,6 +165,7 @@ async function moveProject() {
                 <span v-if="mission.project_name">{{ mission.project_name }}</span>
                 <span v-else class="text-zinc-400">未归属</span>
                 <span v-if="mission.project_kind" class="text-zinc-400">（{{ mission.project_kind }}）</span>
+                <span v-if="projectPinned" class="text-[11px] text-zinc-400">已固定项目（含上下文引用或来源关系，不可改挂）</span>
                 <button
                     v-if="canMoveProject && !moveOpen"
                     type="button"

@@ -40,6 +40,19 @@ func (ContextRepository) HasAnyRelation(ctx context.Context, tc tenancy.TenantCo
 	return n > 0, nil
 }
 
+// HasDerivedChildren reports whether other missions derived FROM this one (parent side),
+// so the UI can hide the reassign control the same way the server refuses it.
+func (ContextRepository) HasDerivedChildren(ctx context.Context, tc tenancy.TenantContext, missionID string) (bool, error) {
+	n, err := db.SelectOne[int64](ctx,
+		`SELECT COUNT(*) FROM mission_relationships
+		 WHERE organization_id = ? AND source_mission_id = ? AND relation_type = ?`,
+		tc.OrganizationID, missionID, dommsn.RelationDerivedFrom)
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 func (ContextRepository) ListRefs(ctx context.Context, tc tenancy.TenantContext, missionID string) ([]dommsn.ContextRef, error) {
 	rows, err := db.Select[contextRefRow](ctx,
 		`SELECT id, organization_id, mission_id, source_type, source_id, source_hash, usage, created_by_user_id, created_at
