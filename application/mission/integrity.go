@@ -230,7 +230,7 @@ func (s *Service) SaveArtifactAsDocument(ctx context.Context, tc tenancy.TenantC
 		return dommsn.Document{}, err
 	}
 	if strings.TrimSpace(art.ProjectID) == "" {
-		return dommsn.Document{}, fmt.Errorf("%w: artifact has no project", shared.ErrInvalidArgument)
+		return dommsn.Document{}, shared.NewMessageError(shared.ErrInvalidArgument, "error.artifact_no_project")
 	}
 	rc, err := s.storage.Get(ctx, art.StoragePath)
 	if err != nil {
@@ -242,13 +242,13 @@ func (s *Service) SaveArtifactAsDocument(ctx context.Context, tc tenancy.TenantC
 		return dommsn.Document{}, err
 	}
 	if len(data) == 0 {
-		return dommsn.Document{}, fmt.Errorf("%w: artifact content is empty", shared.ErrInvalidArgument)
+		return dommsn.Document{}, shared.NewMessageError(shared.ErrInvalidArgument, "error.artifact_empty")
 	}
 	if len(data) > 256*1024 {
-		return dommsn.Document{}, fmt.Errorf("%w: artifact is %d bytes, over the %d limit", shared.ErrInvalidArgument, len(data), 256*1024)
+		return dommsn.Document{}, shared.NewMessageError(shared.ErrInvalidArgument, "error.artifact_too_large", len(data), 256*1024)
 	}
 	if !utf8.Valid(data) {
-		return dommsn.Document{}, fmt.Errorf("%w: artifact is not valid UTF-8 text", shared.ErrInvalidArgument)
+		return dommsn.Document{}, shared.NewMessageError(shared.ErrInvalidArgument, "error.artifact_not_utf8")
 	}
 	title := strings.TrimSpace(art.Name)
 	if title == "" {

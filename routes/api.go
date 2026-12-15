@@ -37,6 +37,12 @@ func API(route *routing.Router, cfg *config.Config) {
 			authed.Get("/auth/me", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewAuthHandlers(services.From(r).Identity).Me(r)
 			})
+			authed.Get("/auth/me/preferences", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewAuthHandlers(services.From(r).Identity).GetPreferences(r)
+			})
+			authed.Patch("/auth/me/preferences", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewAuthHandlers(services.From(r).Identity).UpdatePreferences(r)
+			})
 			authed.Get("/organizations", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).ListOrganizations(r)
 			})

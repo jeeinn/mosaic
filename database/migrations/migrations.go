@@ -26,4 +26,6 @@ var All = []db.Migration{
 	{Name: "2026_12_14_000140_add_work_item_stage_role", Run: addWorkItemStageRole},
 	{Name: "2026_12_15_000150_create_context_tables", Run: createContextTables},
 	{Name: "2026_12_15_000160_add_project_status", Run: addProjectStatus},
+	{Name: "2026_12_15_000170_add_user_locale", Run: addUserLocale},
+	{Name: "2026_12_15_000180_add_seed_keys", Run: addSeedKeys},
 }

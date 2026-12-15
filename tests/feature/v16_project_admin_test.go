@@ -43,12 +43,12 @@ func TestV16WorkspaceRenameAndProjectArchiveDelete(t *testing.T) {
 	// 3. Default project refuses delete even while empty (bootstrap anchor);
 	//    non-empty projects refuse delete with an archive hint.
 	guarded := scoped.Delete("/api/v1/projects/" + user.Bootstrap.DefaultProjectID).AssertStatus(http.StatusConflict)
-	if !strings.Contains(guarded.Body, "archive") {
+	if !strings.Contains(guarded.Body, "归档") {
 		t.Fatalf("default project delete should hint archive: %s", guarded.Body)
 	}
 	scoped.PostJSON("/api/v1/research/missions", map[string]string{"topic": "填充默认项目"}).AssertStatus(http.StatusAccepted)
 	notEmpty := scoped.Delete("/api/v1/projects/" + user.Bootstrap.DefaultProjectID).AssertStatus(http.StatusConflict)
-	if !strings.Contains(notEmpty.Body, "archive") {
+	if !strings.Contains(notEmpty.Body, "归档") {
 		t.Fatalf("delete non-empty should hint archive: %s", notEmpty.Body)
 	}
 

@@ -16,6 +16,7 @@ import (
 	"mosaic/database/migrations"
 	"mosaic/database/schema"
 	"mosaic/database/seeders"
+	"mosaic/domain/tenancy"
 	"mosaic/jobs"
 	"mosaic/listeners"
 	"mosaic/models"
@@ -40,6 +41,7 @@ func Options() laravel.Options {
 				Share:     share,
 				ErrorPage: "Error",
 			})
+			m.Web.Append(inertiaadapter.LocaleViewDataMiddleware{})
 
 			m.API.Append(inertiaadapter.RequestIDMiddleware{})
 			for _, mw := range m.Web {
@@ -68,8 +70,13 @@ func Options() laravel.Options {
 }
 
 func share(r *web.Request) (inertia.Props, error) {
+	locale := tenancy.DefaultLocale
+	if u := models.CurrentUser(r); u != nil {
+		locale = tenancy.ResolveLocale(u.Locale)
+	}
 	return inertia.Props{
 		"name":   config.From(r).App.Name,
 		"status": r.Session().Get("status"),
+		"locale": locale,
 	}, nil
 }

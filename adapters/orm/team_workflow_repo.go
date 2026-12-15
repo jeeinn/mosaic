@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"go.laravel.com/db"
@@ -28,6 +29,7 @@ type teamRow struct {
 	Name             string    `db:"name"`
 	Description      string    `db:"description"`
 	CurrentVersionID *string   `db:"current_version_id"`
+	SeedKey          *string   `db:"seed_key"`
 	Status           string    `db:"status"`
 	CreatedAt        time.Time `db:"created_at"`
 	UpdatedAt        time.Time `db:"updated_at"`
@@ -37,6 +39,10 @@ func (r teamRow) toDomain() team.Team {
 	curVer := ""
 	if r.CurrentVersionID != nil {
 		curVer = *r.CurrentVersionID
+	}
+	seedKey := ""
+	if r.SeedKey != nil {
+		seedKey = *r.SeedKey
 	}
 	status := r.Status
 	if status == "" {
@@ -49,6 +55,7 @@ func (r teamRow) toDomain() team.Team {
 		Name:             r.Name,
 		Description:      r.Description,
 		CurrentVersionID: curVer,
+		SeedKey:          seedKey,
 		Status:           status,
 		CreatedAt:        r.CreatedAt.UTC(),
 		UpdatedAt:        r.UpdatedAt.UTC(),
@@ -86,11 +93,14 @@ func (TeamRepository) CreateWithVersion(ctx context.Context, tc tenancy.TenantCo
 		status = team.StatusActive
 	}
 	if _, err := db.Exec(ctx,
-		`INSERT INTO teams (id, organization_id, workspace_id, name, description, current_version_id, status, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.ID, tc.OrganizationID, t.WorkspaceID, t.Name, t.Description, t.CurrentVersionID, status, t.CreatedAt.UTC(), t.UpdatedAt.UTC()); err != nil {
+		`INSERT INTO teams (id, organization_id, workspace_id, name, description, current_version_id, status, seed_key, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ID, tc.OrganizationID, t.WorkspaceID, t.Name, t.Description, t.CurrentVersionID, status, nullableSeedKey(t.SeedKey), t.CreatedAt.UTC(), t.UpdatedAt.UTC()); err != nil {
 		if db.FailureOf(err) == db.ForeignKeyViolation {
 			return shared.ErrCrossTenantAccess
+		}
+		if db.FailureOf(err) == db.UniqueViolation {
+			return fmt.Errorf("%w: team seed key already exists", shared.ErrInvalidArgument)
 		}
 		return err
 	}
@@ -140,7 +150,7 @@ func (TeamRepository) SetStatus(ctx context.Context, tc tenancy.TenantContext, t
 
 func (TeamRepository) FindByID(ctx context.Context, tc tenancy.TenantContext, teamID string) (team.Team, error) {
 	row, err := db.SelectOne[teamRow](ctx,
-		`SELECT id, organization_id, workspace_id, name, description, current_version_id, status, created_at, updated_at
+		`SELECT id, organization_id, workspace_id, name, description, current_version_id, seed_key, status, created_at, updated_at
 		 FROM teams WHERE organization_id = ? AND id = ?`, tc.OrganizationID, teamID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
@@ -153,7 +163,7 @@ func (TeamRepository) FindByID(ctx context.Context, tc tenancy.TenantContext, te
 
 func (TeamRepository) List(ctx context.Context, tc tenancy.TenantContext) ([]team.Team, error) {
 	rows, err := db.Select[teamRow](ctx,
-		`SELECT id, organization_id, workspace_id, name, description, current_version_id, status, created_at, updated_at
+		`SELECT id, organization_id, workspace_id, name, description, current_version_id, seed_key, status, created_at, updated_at
 		 FROM teams WHERE organization_id = ? AND status = 'active' ORDER BY id ASC`, tc.OrganizationID)
 	if err != nil {
 		return nil, err
@@ -167,7 +177,7 @@ func (TeamRepository) List(ctx context.Context, tc tenancy.TenantContext) ([]tea
 
 func (TeamRepository) ListByProject(ctx context.Context, tc tenancy.TenantContext, projectID string) ([]team.Team, error) {
 	rows, err := db.Select[teamRow](ctx,
-		`SELECT t.id, t.organization_id, t.workspace_id, t.name, t.description, t.current_version_id, t.status, t.created_at, t.updated_at
+		`SELECT t.id, t.organization_id, t.workspace_id, t.name, t.description, t.current_version_id, t.seed_key, t.status, t.created_at, t.updated_at
 		 FROM teams t
 		 INNER JOIN project_teams pt ON pt.organization_id = t.organization_id AND pt.team_id = t.id
 		 WHERE t.organization_id = ? AND pt.project_id = ? AND t.status = 'active'
@@ -180,6 +190,49 @@ func (TeamRepository) ListByProject(ctx context.Context, tc tenancy.TenantContex
 		out = append(out, r.toDomain())
 	}
 	return out, nil
+}
+
+func (TeamRepository) FindBySeedKey(ctx context.Context, tc tenancy.TenantContext, seedKey string) (team.Team, bool, error) {
+	if strings.TrimSpace(seedKey) == "" {
+		return team.Team{}, false, nil
+	}
+	row, err := db.SelectOne[teamRow](ctx,
+		`SELECT id, organization_id, workspace_id, name, description, current_version_id, seed_key, status, created_at, updated_at
+		 FROM teams WHERE organization_id = ? AND seed_key = ? LIMIT 1`, tc.OrganizationID, seedKey)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
+			return team.Team{}, false, nil
+		}
+		return team.Team{}, false, err
+	}
+	return row.toDomain(), true, nil
+}
+
+func (r TeamRepository) StampSeedKeyByNames(ctx context.Context, tc tenancy.TenantContext, seedKey string, knownNames []string) (team.Team, bool, error) {
+	if strings.TrimSpace(seedKey) == "" || len(knownNames) == 0 {
+		return team.Team{}, false, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(knownNames)), ",")
+	args := make([]any, 0, len(knownNames)+1)
+	args = append(args, tc.OrganizationID)
+	for _, name := range knownNames {
+		args = append(args, name)
+	}
+	query := `SELECT id FROM teams WHERE organization_id = ? AND seed_key IS NULL AND name IN (` + placeholders + `)
+		ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, id ASC LIMIT 1`
+	id, err := db.SelectOne[string](ctx, query, args...)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
+			return team.Team{}, false, nil
+		}
+		return team.Team{}, false, err
+	}
+	if _, err := db.Exec(ctx,
+		`UPDATE teams SET seed_key = ? WHERE organization_id = ? AND id = ? AND seed_key IS NULL`,
+		seedKey, tc.OrganizationID, id); err != nil {
+		return team.Team{}, false, err
+	}
+	return r.FindBySeedKey(ctx, tc, seedKey)
 }
 
 func (TeamRepository) FindVersionByID(ctx context.Context, tc tenancy.TenantContext, versionID string) (team.TeamVersion, error) {
@@ -231,6 +284,7 @@ type wfTplRow struct {
 	Name             string    `db:"name"`
 	Description      string    `db:"description"`
 	CurrentVersionID *string   `db:"current_version_id"`
+	SeedKey          *string   `db:"seed_key"`
 	Status           string    `db:"status"`
 	CreatedAt        time.Time `db:"created_at"`
 	UpdatedAt        time.Time `db:"updated_at"`
@@ -240,6 +294,10 @@ func (r wfTplRow) toDomain() workflow.Template {
 	cur := ""
 	if r.CurrentVersionID != nil {
 		cur = *r.CurrentVersionID
+	}
+	seedKey := ""
+	if r.SeedKey != nil {
+		seedKey = *r.SeedKey
 	}
 	status := r.Status
 	if status == "" {
@@ -251,6 +309,7 @@ func (r wfTplRow) toDomain() workflow.Template {
 		Name:             r.Name,
 		Description:      r.Description,
 		CurrentVersionID: cur,
+		SeedKey:          seedKey,
 		Status:           status,
 		CreatedAt:        r.CreatedAt.UTC(),
 		UpdatedAt:        r.UpdatedAt.UTC(),
@@ -288,9 +347,9 @@ func (WorkflowRepository) CreateWithVersion(ctx context.Context, tc tenancy.Tena
 		status = workflow.StatusActive
 	}
 	if _, err := db.Exec(ctx,
-		`INSERT INTO workflow_templates (id, organization_id, name, description, current_version_id, status, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		tpl.ID, tc.OrganizationID, tpl.Name, tpl.Description, tpl.CurrentVersionID, status, tpl.CreatedAt.UTC(), tpl.UpdatedAt.UTC()); err != nil {
+		`INSERT INTO workflow_templates (id, organization_id, name, description, current_version_id, status, seed_key, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		tpl.ID, tc.OrganizationID, tpl.Name, tpl.Description, tpl.CurrentVersionID, status, nullableSeedKey(tpl.SeedKey), tpl.CreatedAt.UTC(), tpl.UpdatedAt.UTC()); err != nil {
 		if db.FailureOf(err) == db.UniqueViolation {
 			return fmt.Errorf("%w: workflow template name already exists", shared.ErrInvalidArgument)
 		}
@@ -342,7 +401,7 @@ func (WorkflowRepository) SetStatus(ctx context.Context, tc tenancy.TenantContex
 
 func (WorkflowRepository) FindByID(ctx context.Context, tc tenancy.TenantContext, templateID string) (workflow.Template, error) {
 	row, err := db.SelectOne[wfTplRow](ctx,
-		`SELECT id, organization_id, name, description, current_version_id, status, created_at, updated_at
+		`SELECT id, organization_id, name, description, current_version_id, seed_key, status, created_at, updated_at
 		 FROM workflow_templates WHERE organization_id = ? AND id = ?`, tc.OrganizationID, templateID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
@@ -355,7 +414,7 @@ func (WorkflowRepository) FindByID(ctx context.Context, tc tenancy.TenantContext
 
 func (WorkflowRepository) List(ctx context.Context, tc tenancy.TenantContext) ([]workflow.Template, error) {
 	rows, err := db.Select[wfTplRow](ctx,
-		`SELECT id, organization_id, name, description, current_version_id, status, created_at, updated_at
+		`SELECT id, organization_id, name, description, current_version_id, seed_key, status, created_at, updated_at
 		 FROM workflow_templates WHERE organization_id = ? AND status = 'active' ORDER BY id ASC`, tc.OrganizationID)
 	if err != nil {
 		return nil, err
@@ -365,6 +424,49 @@ func (WorkflowRepository) List(ctx context.Context, tc tenancy.TenantContext) ([
 		out = append(out, r.toDomain())
 	}
 	return out, nil
+}
+
+func (WorkflowRepository) FindBySeedKey(ctx context.Context, tc tenancy.TenantContext, seedKey string) (workflow.Template, bool, error) {
+	if strings.TrimSpace(seedKey) == "" {
+		return workflow.Template{}, false, nil
+	}
+	row, err := db.SelectOne[wfTplRow](ctx,
+		`SELECT id, organization_id, name, description, current_version_id, seed_key, status, created_at, updated_at
+		 FROM workflow_templates WHERE organization_id = ? AND seed_key = ? LIMIT 1`, tc.OrganizationID, seedKey)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
+			return workflow.Template{}, false, nil
+		}
+		return workflow.Template{}, false, err
+	}
+	return row.toDomain(), true, nil
+}
+
+func (r WorkflowRepository) StampSeedKeyByNames(ctx context.Context, tc tenancy.TenantContext, seedKey string, knownNames []string) (workflow.Template, bool, error) {
+	if strings.TrimSpace(seedKey) == "" || len(knownNames) == 0 {
+		return workflow.Template{}, false, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(knownNames)), ",")
+	args := make([]any, 0, len(knownNames)+1)
+	args = append(args, tc.OrganizationID)
+	for _, name := range knownNames {
+		args = append(args, name)
+	}
+	query := `SELECT id FROM workflow_templates WHERE organization_id = ? AND seed_key IS NULL AND name IN (` + placeholders + `)
+		ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, id ASC LIMIT 1`
+	id, err := db.SelectOne[string](ctx, query, args...)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
+			return workflow.Template{}, false, nil
+		}
+		return workflow.Template{}, false, err
+	}
+	if _, err := db.Exec(ctx,
+		`UPDATE workflow_templates SET seed_key = ? WHERE organization_id = ? AND id = ? AND seed_key IS NULL`,
+		seedKey, tc.OrganizationID, id); err != nil {
+		return workflow.Template{}, false, err
+	}
+	return r.FindBySeedKey(ctx, tc, seedKey)
 }
 
 func (WorkflowRepository) FindVersionByID(ctx context.Context, tc tenancy.TenantContext, versionID string) (workflow.Version, error) {

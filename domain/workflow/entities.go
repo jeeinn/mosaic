@@ -91,6 +91,7 @@ type Template struct {
 	Name             string    `json:"name"`
 	Description      string    `json:"description"`
 	CurrentVersionID string    `json:"current_version_id"`
+	SeedKey          string    `json:"seed_key,omitempty"`
 	Status           string    `json:"status"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
@@ -128,6 +129,8 @@ type WorkflowRepository interface {
 	SetStatus(ctx context.Context, tc tenancy.TenantContext, templateID, status string, updatedAt time.Time) error
 	FindByID(ctx context.Context, tc tenancy.TenantContext, templateID string) (Template, error)
 	List(ctx context.Context, tc tenancy.TenantContext) ([]Template, error)
+	FindBySeedKey(ctx context.Context, tc tenancy.TenantContext, seedKey string) (Template, bool, error)
+	StampSeedKeyByNames(ctx context.Context, tc tenancy.TenantContext, seedKey string, knownNames []string) (Template, bool, error)
 	FindVersionByID(ctx context.Context, tc tenancy.TenantContext, versionID string) (Version, error)
 	ListVersions(ctx context.Context, tc tenancy.TenantContext, templateID string) ([]Version, error)
 }

@@ -120,7 +120,7 @@ func TestV14WorkflowBackfillOnLogin(t *testing.T) {
 	// one). Renaming avoids the (organization_id, name) UNIQUE index, and archiving avoids the
 	// Append-Only trigger on workflow_versions which correctly forbids DELETE.
 	if _, err := db.Exec(ctx,
-		`UPDATE workflow_templates SET status = 'archived', name = 'Legacy Flow' WHERE organization_id = ?`,
+		`UPDATE workflow_templates SET status = 'archived', name = 'Legacy Flow', seed_key = NULL WHERE organization_id = ?`,
 		user.Bootstrap.DefaultOrganizationID); err != nil {
 		t.Fatalf("archive templates: %v", err)
 	}

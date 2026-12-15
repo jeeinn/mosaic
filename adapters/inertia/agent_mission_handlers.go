@@ -42,7 +42,7 @@ func (h *AgentHandlers) CreateModelProvider(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[createProviderReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	dto, err := h.svc.CreateModelProvider(r, tc, appagt.CreateModelProviderInput{
 		Name:         req.Name,
@@ -100,7 +100,7 @@ func (h *AgentHandlers) CreateAgent(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[createAgentReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	agt, ver, err := h.svc.CreateAgent(r, tc, appagt.CreateAgentInput{
 		Name:            req.Name,
@@ -125,7 +125,7 @@ func (h *AgentHandlers) UpdateAgent(r *web.Request) *web.Response {
 	agentID := r.PathValue("agent")
 	req, err := r.JSON[createAgentReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	agt, ver, err := h.svc.UpdateAgent(r, tc, agentID, appagt.UpdateAgentInput{
 		Name:            req.Name,
@@ -242,7 +242,7 @@ func (h *MissionHandlers) SubmitQuickAsk(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[quickAskReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	res, err := h.svc.SubmitQuickAsk(r, tc, appmsn.QuickAskInput{
 		Prompt:          req.Prompt,
@@ -347,7 +347,7 @@ func (h *MissionHandlers) CreateDocument(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[createDocReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	doc, err := h.svc.CreateDocument(r, tc, req.ProjectID, req.Title, req.Content)
 	if err != nil {
@@ -363,7 +363,7 @@ func (h *MissionHandlers) UpdateDocument(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[createDocReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	doc, err := h.svc.UpdateDocument(r, tc, r.PathValue("document"), req.Title, req.Content)
 	if err != nil {
@@ -411,7 +411,7 @@ func (h *MissionHandlers) SubmitResearchMission(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[researchMissionReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	res, err := h.svc.SubmitResearchMission(r, tc, appmsn.ResearchMissionInput{
 		Topic:           req.Topic,
@@ -496,7 +496,7 @@ func (h *MissionHandlers) DownloadArtifact(r *web.Request) *web.Response {
 
 	data, err := io.ReadAll(io.LimitReader(rc, 10<<20))
 	if err != nil {
-		return Fail(r, http.StatusInternalServerError, CodeInternalError, "failed to read artifact", nil)
+		return FailKey(r, http.StatusInternalServerError, CodeInternalError, "api.artifact_read_failed", nil)
 	}
 	mime := art.MIMEType
 	if mime == "" {

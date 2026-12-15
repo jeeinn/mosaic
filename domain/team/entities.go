@@ -26,6 +26,7 @@ type Team struct {
 	Name             string    `json:"name"`
 	Description      string    `json:"description"`
 	CurrentVersionID string    `json:"current_version_id"`
+	SeedKey          string    `json:"seed_key,omitempty"`
 	Status           string    `json:"status"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
@@ -49,6 +50,8 @@ type TeamRepository interface {
 	FindByID(ctx context.Context, tc tenancy.TenantContext, teamID string) (Team, error)
 	List(ctx context.Context, tc tenancy.TenantContext) ([]Team, error)
 	ListByProject(ctx context.Context, tc tenancy.TenantContext, projectID string) ([]Team, error)
+	FindBySeedKey(ctx context.Context, tc tenancy.TenantContext, seedKey string) (Team, bool, error)
+	StampSeedKeyByNames(ctx context.Context, tc tenancy.TenantContext, seedKey string, knownNames []string) (Team, bool, error)
 	FindVersionByID(ctx context.Context, tc tenancy.TenantContext, versionID string) (TeamVersion, error)
 	ListVersions(ctx context.Context, tc tenancy.TenantContext, teamID string) ([]TeamVersion, error)
 	LinkProject(ctx context.Context, tc tenancy.TenantContext, projectID, teamID string, createdAt time.Time) error

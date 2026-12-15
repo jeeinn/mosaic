@@ -36,7 +36,7 @@ func (h *OrchestratorHandlers) CreateTeam(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[createTeamReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	tm, ver, err := h.svc.CreateTeam(r, tc, orchestrator.CreateTeamInput{
 		WorkspaceID: req.WorkspaceID,
@@ -63,7 +63,7 @@ func (h *OrchestratorHandlers) UpdateTeam(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[updateTeamReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	tm, ver, err := h.svc.UpdateTeam(r, tc, r.PathValue("team"), orchestrator.UpdateTeamInput{
 		Name:        req.Name,
@@ -125,7 +125,7 @@ func (h *OrchestratorHandlers) CreateWorkflowTemplate(r *web.Request) *web.Respo
 	}
 	req, err := r.JSON[createWorkflowReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	tpl, ver, err := h.svc.CreateWorkflowTemplate(r, tc, orchestrator.CreateWorkflowInput{
 		Name:        req.Name,
@@ -151,7 +151,7 @@ func (h *OrchestratorHandlers) UpdateWorkflowTemplate(r *web.Request) *web.Respo
 	}
 	req, err := r.JSON[updateWorkflowReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	tpl, ver, err := h.svc.UpdateWorkflowTemplate(r, tc, r.PathValue("workflow"), orchestrator.UpdateWorkflowInput{
 		Name:        req.Name,
@@ -221,7 +221,7 @@ func (h *OrchestratorHandlers) SubmitTeamMission(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[submitTeamMissionReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	executeNow := true
 	if req.ExecuteNow != nil {
@@ -242,7 +242,7 @@ func (h *OrchestratorHandlers) SubmitTeamMission(r *web.Request) *web.Response {
 	})
 	if err != nil {
 		if domwf.IsDAGError(err) {
-			return Fail(r, http.StatusUnprocessableEntity, CodeDAGInvalid, err.Error(), nil)
+			return FailKey(r, http.StatusUnprocessableEntity, CodeDAGInvalid, "error.dag_invalid", nil)
 		}
 		return MapDomainError(r, err)
 	}
@@ -324,7 +324,7 @@ func (h *OrchestratorHandlers) DecideApproval(r *web.Request) *web.Response {
 	approvalID := r.PathValue("approval")
 	req, err := r.JSON[decideApprovalReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	apr, err := h.svc.DecideApproval(r, tc, approvalID, orchestrator.DecideApprovalInput{
 		Decision: req.Decision,
@@ -398,7 +398,7 @@ func (h *OrchestratorHandlers) StartResearchTeamMission(r *web.Request) *web.Res
 	}
 	req, err := r.JSON[startResearchTeamReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	res, err := h.svc.StartDefaultResearchTeamMission(r, tc, orchestrator.StartResearchTeamMissionInput{
 		Topic:           req.Topic,
@@ -431,7 +431,7 @@ func (h *OrchestratorHandlers) StartDevelopmentTeamMission(r *web.Request) *web.
 	}
 	req, err := r.JSON[startDevelopmentTeamReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	res, err := h.svc.StartDefaultDevelopmentTeamMission(r, tc, orchestrator.StartPresetMissionInput{
 		Topic:           req.Topic,
@@ -457,7 +457,7 @@ func (h *OrchestratorHandlers) StartContentTeamMission(r *web.Request) *web.Resp
 	}
 	req, err := r.JSON[startResearchTeamReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	res, err := h.svc.StartDefaultContentTeamMission(r, tc, orchestrator.StartPresetMissionInput{
 		Topic:           req.Topic,
@@ -521,7 +521,7 @@ func (h *OrchestratorHandlers) UpdateMissionProject(r *web.Request) *web.Respons
 	}
 	req, err := r.JSON[updateMissionReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	msn, err := h.svc.UpdateMissionProject(r, tc, r.PathValue("mission"), req.ProjectID)
 	if err != nil {
@@ -549,7 +549,7 @@ func (h *OrchestratorHandlers) AddContextRef(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[dommsn.ContextRef]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	ref, err := h.svc.AddContextRef(r, tc, r.PathValue("mission"), req.SourceType, req.SourceID)
 	if err != nil {

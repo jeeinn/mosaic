@@ -40,25 +40,35 @@ type userRow struct {
 	Name      string    `db:"name"`
 	Email     string    `db:"email"`
 	Password  string    `db:"password"`
+	Locale    string    `db:"locale"`
 	CreatedAt time.Time `db:"created_at"`
 	UpdatedAt time.Time `db:"updated_at"`
 }
 
 func (r userRow) toDomain() tenancy.User {
+	locale := r.Locale
+	if locale == "" {
+		locale = tenancy.DefaultLocale
+	}
 	return tenancy.User{
 		ID:           r.ID,
 		Name:         r.Name,
 		Email:        r.Email,
 		PasswordHash: r.Password,
+		Locale:       locale,
 		CreatedAt:    r.CreatedAt.UTC(),
 		UpdatedAt:    r.UpdatedAt.UTC(),
 	}
 }
 
 func (UserRepository) Create(ctx context.Context, u tenancy.User) error {
+	locale := u.Locale
+	if locale == "" {
+		locale = tenancy.DefaultLocale
+	}
 	_, err := db.Exec(ctx,
-		`INSERT INTO users (id, name, email, password, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		u.ID, u.Name, u.Email, u.PasswordHash, u.CreatedAt.UTC(), u.UpdatedAt.UTC(),
+		`INSERT INTO users (id, name, email, password, locale, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		u.ID, u.Name, u.Email, u.PasswordHash, locale, u.CreatedAt.UTC(), u.UpdatedAt.UTC(),
 	)
 	if err != nil {
 		if db.FailureOf(err) == db.UniqueViolation {
@@ -71,7 +81,7 @@ func (UserRepository) Create(ctx context.Context, u tenancy.User) error {
 
 func (UserRepository) FindByEmail(ctx context.Context, email string) (tenancy.User, error) {
 	row, err := db.SelectOne[userRow](ctx,
-		`SELECT id, name, email, password, created_at, updated_at FROM users WHERE email = ?`, email)
+		`SELECT id, name, email, password, locale, created_at, updated_at FROM users WHERE email = ?`, email)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
 			return tenancy.User{}, shared.ErrNotFound
@@ -83,7 +93,7 @@ func (UserRepository) FindByEmail(ctx context.Context, email string) (tenancy.Us
 
 func (UserRepository) FindByID(ctx context.Context, id string) (tenancy.User, error) {
 	row, err := db.SelectOne[userRow](ctx,
-		`SELECT id, name, email, password, created_at, updated_at FROM users WHERE id = ?`, id)
+		`SELECT id, name, email, password, locale, created_at, updated_at FROM users WHERE id = ?`, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
 			return tenancy.User{}, shared.ErrNotFound
@@ -91,6 +101,23 @@ func (UserRepository) FindByID(ctx context.Context, id string) (tenancy.User, er
 		return tenancy.User{}, err
 	}
 	return row.toDomain(), nil
+}
+
+func (UserRepository) UpdateLocale(ctx context.Context, userID, locale string, updatedAt time.Time) error {
+	res, err := db.Exec(ctx,
+		`UPDATE users SET locale = ?, updated_at = ? WHERE id = ?`,
+		locale, updatedAt.UTC(), userID)
+	if err != nil {
+		return err
+	}
+	aff, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if aff == 0 {
+		return shared.ErrNotFound
+	}
+	return nil
 }
 
 // --- TenancyRepository ---
@@ -194,9 +221,9 @@ func (r TenancyRepository) InsertBootstrapBundle(
 			return err
 		}
 		if _, err := db.Exec(txCtx,
-			`INSERT INTO workflow_templates (id, organization_id, name, description, current_version_id, status, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
-			workflow.TemplateID, workflow.OrganizationID, workflow.Name, workflow.Description, workflow.VersionID, formatUTC(workflow.CreatedAt), formatUTC(workflow.CreatedAt)); err != nil {
+			`INSERT INTO workflow_templates (id, organization_id, name, description, current_version_id, status, seed_key, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
+			workflow.TemplateID, workflow.OrganizationID, workflow.Name, workflow.Description, workflow.VersionID, nullableSeedKey(workflow.SeedKey), formatUTC(workflow.CreatedAt), formatUTC(workflow.CreatedAt)); err != nil {
 			return err
 		}
 		if _, err := db.Exec(txCtx,
@@ -229,11 +256,50 @@ func (r TenancyRepository) InsertBootstrapBundle(
 var errBootstrapRollback = errors.New("bootstrap pk conflict rollback")
 
 // EnsureDefaultWorkflowTemplate backfills a default WorkflowTemplate for organizations that were
-// created before workflows entered auto-provision (audit U-1). Idempotent: no-op when any active
-// template already exists for the organization.
+// created before workflows entered auto-provision (audit U-1). Dedupe follows the seed_key rule:
+//  1. reuse an existing row with the same seed_key (including archived);
+//  2. otherwise stamp seed_key onto an unstamped legacy row matching a known default name
+//     (active preferred, then lowest id), without renaming it;
+//  3. otherwise no-op when the organization already has any active template;
+//  4. otherwise insert a new default template with seed_key.
 func (r TenancyRepository) EnsureDefaultWorkflowTemplate(ctx context.Context, seed tenancy.DefaultWorkflowSeed) (bool, error) {
 	var created bool
 	err := db.Transaction(ctx, func(txCtx context.Context) error {
+		if seed.SeedKey != "" {
+			existingID, err := db.SelectOne[string](txCtx,
+				`SELECT id FROM workflow_templates WHERE organization_id = ? AND seed_key = ? LIMIT 1`,
+				seed.OrganizationID, seed.SeedKey)
+			if err == nil && existingID != "" {
+				return nil
+			}
+			if err != nil && !errors.Is(err, sql.ErrNoRows) && !isNotFound(err) {
+				return err
+			}
+		}
+
+		if seed.SeedKey != "" && len(seed.KnownNames) > 0 {
+			placeholders := strings.TrimSuffix(strings.Repeat("?,", len(seed.KnownNames)), ",")
+			args := make([]any, 0, len(seed.KnownNames)+1)
+			args = append(args, seed.OrganizationID)
+			for _, name := range seed.KnownNames {
+				args = append(args, name)
+			}
+			query := `SELECT id FROM workflow_templates WHERE organization_id = ? AND seed_key IS NULL AND name IN (` + placeholders + `)
+				ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, id ASC LIMIT 1`
+			legacyID, err := db.SelectOne[string](txCtx, query, args...)
+			if err == nil && legacyID != "" {
+				if _, err := db.Exec(txCtx,
+					`UPDATE workflow_templates SET seed_key = ? WHERE organization_id = ? AND id = ? AND seed_key IS NULL`,
+					seed.SeedKey, seed.OrganizationID, legacyID); err != nil {
+					return err
+				}
+				return nil
+			}
+			if err != nil && !errors.Is(err, sql.ErrNoRows) && !isNotFound(err) {
+				return err
+			}
+		}
+
 		count, err := db.SelectOne[int64](txCtx,
 			`SELECT COUNT(*) FROM workflow_templates WHERE organization_id = ? AND status = 'active'`,
 			seed.OrganizationID)
@@ -243,21 +309,13 @@ func (r TenancyRepository) EnsureDefaultWorkflowTemplate(ctx context.Context, se
 		if count > 0 {
 			return nil
 		}
-		// Respect an explicitly archived default flow: (organization_id, name) is UNIQUE, so a
-		// same-name template (in any status) means provisioning already happened.
-		sameName, err := db.SelectOne[int64](txCtx,
-			`SELECT COUNT(*) FROM workflow_templates WHERE organization_id = ? AND name = ?`,
-			seed.OrganizationID, seed.Name)
-		if err != nil {
-			return err
-		}
-		if sameName > 0 {
-			return nil
-		}
 		if _, err := db.Exec(txCtx,
-			`INSERT INTO workflow_templates (id, organization_id, name, description, current_version_id, status, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
-			seed.TemplateID, seed.OrganizationID, seed.Name, seed.Description, seed.VersionID, formatUTC(seed.CreatedAt), formatUTC(seed.CreatedAt)); err != nil {
+			`INSERT INTO workflow_templates (id, organization_id, name, description, current_version_id, status, seed_key, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
+			seed.TemplateID, seed.OrganizationID, seed.Name, seed.Description, seed.VersionID, nullableSeedKey(seed.SeedKey), formatUTC(seed.CreatedAt), formatUTC(seed.CreatedAt)); err != nil {
+			if db.FailureOf(err) == db.UniqueViolation {
+				return fmt.Errorf("%w: workflow template name already exists", shared.ErrInvalidArgument)
+			}
 			return err
 		}
 		if _, err := db.Exec(txCtx,
@@ -270,6 +328,13 @@ func (r TenancyRepository) EnsureDefaultWorkflowTemplate(ctx context.Context, se
 		return nil
 	})
 	return created, err
+}
+
+func nullableSeedKey(seedKey string) any {
+	if seedKey == "" {
+		return nil
+	}
+	return seedKey
 }
 
 type orgRow struct {

@@ -27,6 +27,7 @@ type CreateTeamInput struct {
 	WorkspaceID string
 	Name        string
 	Description string
+	SeedKey     string
 	Members     []domtm.MemberSpec
 }
 
@@ -39,6 +40,7 @@ type UpdateTeamInput struct {
 type CreateWorkflowInput struct {
 	Name        string
 	Description string
+	SeedKey     string
 	Stages      []domwf.StageSpec
 }
 
@@ -223,6 +225,7 @@ func (s *Service) CreateTeam(ctx context.Context, tc tenancy.TenantContext, in C
 		Name:             strings.TrimSpace(in.Name),
 		Description:      strings.TrimSpace(in.Description),
 		CurrentVersionID: verID,
+		SeedKey:          strings.TrimSpace(in.SeedKey),
 		Status:           domtm.StatusActive,
 		CreatedAt:        now,
 		UpdatedAt:        now,
@@ -424,6 +427,7 @@ func (s *Service) CreateWorkflowTemplate(ctx context.Context, tc tenancy.TenantC
 		Name:             strings.TrimSpace(in.Name),
 		Description:      strings.TrimSpace(in.Description),
 		CurrentVersionID: verID,
+		SeedKey:          strings.TrimSpace(in.SeedKey),
 		Status:           domwf.StatusActive,
 		CreatedAt:        now,
 		UpdatedAt:        now,

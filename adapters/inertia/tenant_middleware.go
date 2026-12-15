@@ -30,7 +30,7 @@ var _ web.Middleware = RequireAuthMiddleware{}
 
 func (RequireAuthMiddleware) Handle(r *web.Request, next web.Next) *web.Response {
 	if models.CurrentUser(r) == nil {
-		return Fail(r, http.StatusUnauthorized, CodeUnauthenticated, "authentication required", nil)
+		return FailKey(r, http.StatusUnauthorized, CodeUnauthenticated, "api.auth_required", nil)
 	}
 	return next(r)
 }
@@ -46,7 +46,7 @@ var _ web.Middleware = TenantContextMiddleware{}
 func (m TenantContextMiddleware) Handle(r *web.Request, next web.Next) *web.Response {
 	user := models.CurrentUser(r)
 	if user == nil {
-		return Fail(r, http.StatusUnauthorized, CodeUnauthenticated, "authentication required", nil)
+		return FailKey(r, http.StatusUnauthorized, CodeUnauthenticated, "api.auth_required", nil)
 	}
 
 	reqOrgID := strings.TrimSpace(r.Header.Get(HeaderOrganizationID))
@@ -69,6 +69,7 @@ func (m TenantContextMiddleware) Handle(r *web.Request, next web.Next) *web.Resp
 	if err != nil {
 		return MapDomainError(r, err)
 	}
+	tc.UserLocale = tenancy.ResolveLocale(user.Locale)
 
 	ctx := tenancy.WithTenant(r, tc)
 	return next(r.WithContext(ctx))
@@ -101,7 +102,7 @@ func (m IdempotencyMiddleware) Handle(r *web.Request, next web.Next) *web.Respon
 
 	body, err := r.PeekBody(1 << 20)
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "failed to read request body", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_body", nil)
 	}
 	sum := sha256.Sum256(body)
 	reqHash := hex.EncodeToString(sum[:])
@@ -111,7 +112,7 @@ func (m IdempotencyMiddleware) Handle(r *web.Request, next web.Next) *web.Respon
 	now := time.Now().UTC()
 	if existing, ok, err := repo.Find(r, tc.OrganizationID, endpoint, key); err == nil && ok && existing.ExpiresAt.After(now) {
 		if existing.RequestHash != reqHash {
-			return Fail(r, http.StatusConflict, CodeIdempotencyConflict, "idempotency key reused with different payload", nil)
+			return FailKey(r, http.StatusConflict, CodeIdempotencyConflict, "api.idempotency_key_conflict", nil)
 		}
 		res := &web.Response{
 			Status: existing.StatusCode,

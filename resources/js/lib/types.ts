@@ -10,6 +10,7 @@ export interface UserSummary {
     id: string;
     name: string;
     email: string;
+    locale?: string;
 }
 
 export interface Organization {
@@ -305,6 +306,7 @@ export interface ApiEnvelope<T = unknown> {
 export interface AppPageProps {
     system: SystemInfo;
     user?: UserSummary;
+    locale: string;
     active_organization_id?: string;
     active_workspace_id?: string;
 }

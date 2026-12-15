@@ -21,6 +21,7 @@ type TenantContext struct {
 	OrganizationID string
 	WorkspaceID    string
 	UserID         string
+	UserLocale     string
 	Role           Role
 	RequestID      string
 }

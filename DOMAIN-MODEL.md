@@ -27,12 +27,14 @@
 - **交付物文件名（`Artifact.name`）**：由工具层统一派生，规则 `report-{YYYYmmdd_HHiiss}-<主题段名>.md`（Code Patch 场景为 `patch-…-<段名>.patch`/`.diff`）。时间戳取服务端本地时间；`<主题段名>` 取 Mission 标题按 `：:，,、;；/|（(【[` 切出的首段，去除文件系统非法字符、截 16 字符、空则回退「报告」。模型给出的 `name` 只决定类型与扩展名，不决定最终文件名。
 - **读模型标签**：`artifacts` 列表视图附带 `mission_title` / `project_name`（JOIN 派生，非存储列），仅供界面展示溯源，不参与任何一致性校验。
 - **项目生命周期（`projects.status`）**：`active` / `archived`。归档保留全部历史与证据（可读可下载）但拒绝新建任务（`shared.ErrStateConflict`）；删除仅当项目无任何 `missions`/`documents`/`artifacts`/`project_repos` 引用（D1），且 bootstrap 默认项目只可归档、不可删除。工作区仅 `name` 可改。
+- **用户级 locale（`users.locale`，V1.7）**：`TEXT NOT NULL DEFAULT 'zh-CN'`；仅允许精确的 `zh-CN` / `en-US`（trim 后空串回退 `zh-CN`，不做大小写折叠）。归属用户账号，不进入组织/租户设置；`GET/PATCH /api/v1/auth/me/preferences` 仅操作会话用户。
+- **系统种子键（`seed_key`，V1.7）**：`agents`、`teams`、`workflow_templates` 各增可空 `seed_key TEXT` 与部分唯一索引 `(organization_id, seed_key) WHERE seed_key IS NOT NULL`（组织内共享，用户自建资源为 `NULL`）。系统置备先按 `seed_key` 复用（含已归档行），未命中则在 `seed_key IS NULL` 行中按系统已知名（英文原名 / zh-CN / en-US）打键复用（active 优先、同状态最小 id，不改名），均未命中才插入当前 locale 新行；`instructions` 与 `stages_json` 不翻译、不参与 `seed_key`。
 
 ### 2.2 核心实体术语与 ID 前缀表
 
 | 领域模块 | 实体名 | 表名 | ID 前缀 | 职责定义 |
 |---|---|---|---|---|
-| Identity & Tenancy | `User` | `users` | `usr_` | 平台登录账号 |
+| Identity & Tenancy | `User` | `users` | `usr_` | 平台登录账号（含 `locale`：`zh-CN` / `en-US`） |
 | Identity & Tenancy | `Organization` | `organizations` | `org_` | 租户、隔离与配额主边界 |
 | Identity & Tenancy | `OrganizationMember` | `organization_members` | `mem_` | 用户在组织中的角色成员关系 |
 | Identity & Tenancy | `Workspace` | `workspaces` | `ws_` | 组织内的项目与团队容器 |
@@ -42,12 +44,12 @@
 | Project & Knowledge | `DeployCredential` | `deploy_credentials` | `dk_` | 项目/工作区作用域 SSH Deploy Key 元数据（公钥可展示；私钥经 `secret_id` 密存） |
 | Project & Knowledge | `Artifact` | `artifacts` | `art_` | 独立可追溯的交付成果对象 |
 | Agent & Capability | `ModelProvider` | `model_providers` | `mpv_` | 组织级模型提供商配置 |
-| Agent & Capability | `Agent` | `agents` | `agt_` | 智能体逻辑标识（`status`: `active` / `archived`） |
+| Agent & Capability | `Agent` | `agents` | `agt_` | 智能体逻辑标识（`status`: `active` / `archived`；可选 `seed_key` 标识系统预设） |
 | Agent & Capability | `AgentVersion` | `agent_versions` | `agv_` | 不可变的 Agent 配置快照（指令 / `model_provider_id`+`model_name` / 策略）；同名模型靠 Provider 区分网关 |
 | Agent & Capability | `ToolPermission` | `tool_permissions` | `tpm_` | Agent/策略级工具授权声明 |
-| Team & Workflow | `Team` | `teams` | `tm_` | 多 Agent 协作组织（`status`: `active` / `archived`） |
+| Team & Workflow | `Team` | `teams` | `tm_` | 多 Agent 协作组织（`status`: `active` / `archived`；可选 `seed_key`） |
 | Team & Workflow | `TeamVersion` | `team_versions` | `tmv_` | 不可变的 Team 成员与职责快照 |
-| Team & Workflow | `WorkflowTemplate` | `workflow_templates` | `wft_` | 协作流程模板定义（`status`: `active` / `archived`） |
+| Team & Workflow | `WorkflowTemplate` | `workflow_templates` | `wft_` | 协作流程模板定义（`status`: `active` / `archived`；可选 `seed_key`） |
 | Team & Workflow | `WorkflowVersion` | `workflow_versions` | `wfv_` | 不可变的 Workflow 模板快照 |
 | Mission & Execution | `Mission` | `missions` | `msn_` | 用户提交的目标定义 |
 | Mission & Execution | `MissionContextRef` | `mission_context_refs` | `mcr_` | 草稿期可选的 Document / Artifact 引用；`usage` 首版只写 `context` |
@@ -155,6 +157,7 @@ Organization (org_)
    - 主键：`user_id TEXT PRIMARY KEY`（唯一约束保证同一用户至多初始化一次）；
    - 记录 `default_organization_id`、`default_workspace_id`、`default_project_id`、`default_team_id`、`default_agent_id`、`bootstrapped_at`。
 2. 置备逻辑必须在**单个数据库事务**内执行：先尝试插入 `user_bootstrap_states(user_id, ...)`（或查重 + 唯一冲突捕获），冲突时直接回滚并返回已存在的默认实体 ID 集合。
+3. 默认实体名称/说明按注册时的 `users.locale` 生成（zh-CN 默认 / en-US）；**语言切换不重命名已置备实体**。默认流程种子写入 `seed_key = 'bootstrap:default_research_flow'`，回填按“已有 seed_key → 已知名打键 → 存在 active 流程则 no-op → 插入”顺序幂等执行；preset 种子使用 `preset:<scene>:team|workflow|agent:<role>` 稳定键并遵循同一打键规则（含已归档行，不改名）。
 
 ### 4.4 凭据响应白名单 DTO 契约
 

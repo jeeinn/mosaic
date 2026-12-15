@@ -6,8 +6,10 @@ import (
 
 	"go.laravel.com/web"
 
+	"mosaic/application/localization"
 	"mosaic/domain/shared"
 	"mosaic/domain/tenancy"
+	"mosaic/models"
 )
 
 // API error code ranges (SSOT: ARCHITECTURE.md §8.3).
@@ -50,19 +52,36 @@ type CursorPage struct {
 	HasMore    bool   `json:"has_more"`
 }
 
+// RequestLocale resolves the response locale: authenticated users follow users.locale,
+// while guests and unauthenticated requests always use zh-CN (no Accept-Language detection).
+func RequestLocale(r *web.Request) string {
+	if u := models.CurrentUser(r); u != nil {
+		return tenancy.ResolveLocale(u.Locale)
+	}
+	return tenancy.DefaultLocale
+}
+
 func OK(r *web.Request, data any) *web.Response {
+	return OKWithLocale(r, RequestLocale(r), data)
+}
+
+func OKWithLocale(r *web.Request, locale string, data any) *web.Response {
 	return jsonWithStatus(http.StatusOK, Envelope{
 		Code:      CodeOK,
-		Message:   "ok",
+		Message:   localization.Message(locale, "api.ok"),
 		Data:      data,
 		RequestID: tenancy.RequestIDFromContext(r),
 	})
 }
 
 func Created(r *web.Request, data any) *web.Response {
+	return CreatedWithLocale(r, RequestLocale(r), data)
+}
+
+func CreatedWithLocale(r *web.Request, locale string, data any) *web.Response {
 	return jsonWithStatus(http.StatusCreated, Envelope{
 		Code:      CodeOK,
-		Message:   "ok",
+		Message:   localization.Message(locale, "api.ok"),
 		Data:      data,
 		RequestID: tenancy.RequestIDFromContext(r),
 	})
@@ -73,7 +92,7 @@ func Created(r *web.Request, data any) *web.Response {
 func Accepted(r *web.Request, data any) *web.Response {
 	return jsonWithStatus(http.StatusAccepted, Envelope{
 		Code:      CodeOK,
-		Message:   "accepted",
+		Message:   localization.Message(RequestLocale(r), "api.accepted"),
 		Data:      data,
 		RequestID: tenancy.RequestIDFromContext(r),
 	})
@@ -88,31 +107,63 @@ func Fail(r *web.Request, httpStatus int, code int, message string, details any)
 	})
 }
 
+// FailKey returns a localized failure envelope for the request locale.
+func FailKey(r *web.Request, httpStatus, code int, key string, details any) *web.Response {
+	return FailKeyWithLocale(r, RequestLocale(r), httpStatus, code, key, details)
+}
+
+// FailKeyWithLocale returns a localized failure envelope for an explicit locale (used by
+// register, where the request body locale selects the response language).
+func FailKeyWithLocale(r *web.Request, locale string, httpStatus, code int, key string, details any) *web.Response {
+	return Fail(r, httpStatus, code, localization.Message(locale, key), details)
+}
+
+// FailMessageWithLocale returns a localized failure envelope with format arguments.
+func FailMessageWithLocale(r *web.Request, locale string, httpStatus, code int, key string, args []any, details any) *web.Response {
+	return Fail(r, httpStatus, code, localization.Message(locale, key, args...), details)
+}
+
 func MapDomainError(r *web.Request, err error) *web.Response {
+	return MapDomainErrorWithLocale(r, RequestLocale(r), err)
+}
+
+func sentinelEnvelope(err error) (httpStatus, code int, fallbackKey string) {
 	switch {
 	case errors.Is(err, shared.ErrInvalidArgument):
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, err.Error(), nil)
+		return http.StatusBadRequest, CodeInvalidParam, "error.invalid_argument"
 	case errors.Is(err, shared.ErrUnauthorized):
-		return Fail(r, http.StatusUnauthorized, CodeUnauthenticated, "authentication required", nil)
+		return http.StatusUnauthorized, CodeUnauthenticated, "error.unauthorized"
 	case errors.Is(err, shared.ErrCrossTenantAccess):
-		return Fail(r, http.StatusForbidden, CodeCrossTenantDenied, "cross-tenant access denied", nil)
+		return http.StatusForbidden, CodeCrossTenantDenied, "error.cross_tenant"
 	case errors.Is(err, shared.ErrForbidden):
-		return Fail(r, http.StatusForbidden, CodeForbidden, "insufficient permissions", nil)
+		return http.StatusForbidden, CodeForbidden, "error.forbidden"
 	case errors.Is(err, shared.ErrNotFound):
-		return Fail(r, http.StatusNotFound, CodeNotFound, "resource not found", nil)
+		return http.StatusNotFound, CodeNotFound, "error.not_found"
 	case errors.Is(err, shared.ErrInvalidStateTransition):
-		return Fail(r, http.StatusConflict, CodeInvalidStateChange, err.Error(), nil)
+		return http.StatusConflict, CodeInvalidStateChange, "error.invalid_state_transition"
 	case errors.Is(err, shared.ErrStateConflict):
-		return Fail(r, http.StatusConflict, CodeStateConflict, err.Error(), nil)
+		return http.StatusConflict, CodeStateConflict, "error.state_conflict"
 	case errors.Is(err, shared.ErrIdempotencyConflict):
-		return Fail(r, http.StatusConflict, CodeIdempotencyConflict, "idempotency key payload mismatch", nil)
+		return http.StatusConflict, CodeIdempotencyConflict, "error.idempotency_conflict"
 	case errors.Is(err, shared.ErrQuotaExceeded):
-		return Fail(r, http.StatusTooManyRequests, CodeQuotaCostExceeded, err.Error(), nil)
+		return http.StatusTooManyRequests, CodeQuotaCostExceeded, "error.quota_exceeded"
 	case errors.Is(err, shared.ErrIntegrityViolation):
-		return Fail(r, http.StatusInternalServerError, CodeIntegrityError, err.Error(), nil)
+		return http.StatusInternalServerError, CodeIntegrityError, "error.integrity_violation"
 	default:
-		return Fail(r, http.StatusInternalServerError, CodeInternalError, "internal server error", nil)
+		return http.StatusInternalServerError, CodeInternalError, "api.internal_error"
 	}
+}
+
+// MapDomainErrorWithLocale maps domain sentinel errors to localized envelopes.
+func MapDomainErrorWithLocale(r *web.Request, locale string, err error) *web.Response {
+	httpStatus, code, key := sentinelEnvelope(err)
+	var args []any
+	var msgErr *shared.MessageError
+	if errors.As(err, &msgErr) && msgErr.Key != "" {
+		key = msgErr.Key
+		args = msgErr.Args
+	}
+	return FailMessageWithLocale(r, locale, httpStatus, code, key, args, nil)
 }
 
 func jsonWithStatus(status int, payload Envelope) *web.Response {

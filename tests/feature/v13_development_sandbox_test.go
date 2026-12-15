@@ -84,8 +84,8 @@ func TestV13DevelopmentSandboxTestRun(t *testing.T) {
 
 	// Tester agent version must allow sandbox.test.run
 	agents := client.GetJSON("/api/v1/agents").AssertOK()
-	if !strings.Contains(agents.Body, "Development Tester") {
-		t.Fatalf("expected Development Tester agent: %s", agents.Body)
+	if !strings.Contains(agents.Body, "研发测试智能体") {
+		t.Fatalf("expected 研发测试智能体 agent: %s", agents.Body)
 	}
 	var agentList struct {
 		Items []struct {
@@ -96,7 +96,7 @@ func TestV13DevelopmentSandboxTestRun(t *testing.T) {
 	_ = json.Unmarshal(decodeEnv(t, agents.Body).Data, &agentList)
 	testerID := ""
 	for _, a := range agentList.Items {
-		if a.Name == "Development Tester" {
+		if a.Name == "研发测试智能体" {
 			testerID = a.ID
 			break
 		}

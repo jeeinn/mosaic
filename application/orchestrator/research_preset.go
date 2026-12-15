@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
+	"mosaic/application/localization"
 	domagt "mosaic/domain/agent"
 	"mosaic/domain/shared"
 	domtm "mosaic/domain/team"
@@ -24,58 +26,48 @@ type StartPresetMissionInput struct {
 type StartResearchTeamMissionInput = StartPresetMissionInput
 
 type presetRole struct {
-	Name           string
+	Key            string
 	Responsibility string
 	Instructions   string
 	AllowedTools   []string
 }
 
 type scenePreset struct {
-	SceneType       string
-	TeamName        string
-	TeamDescription string
-	WorkflowName    string
-	WorkflowDesc    string
-	AgentNote       string
-	Roles           []presetRole
-	Stages          []domwf.StageSpec
+	SceneType string
+	Roles     []presetRole
+	Stages    []domwf.StageSpec
 }
 
 func researchPreset() scenePreset {
 	return scenePreset{
-		SceneType:       "research",
-		TeamName:        "Mosaic Research Team (5 Agents)",
-		TeamDescription: "Auto-provisioned 5-Agent Research Team for Demo A (Planner, Researcher, Analyst, Writer, Reviewer).",
-		WorkflowName:    "Research 5-Agent + Human Approval",
-		WorkflowDesc:    "Planning -> Research -> Analysis -> Report -> Review -> Human Approval",
-		AgentNote:       "Preset Demo A ",
+		SceneType: "research",
 		Roles: []presetRole{
 			{
-				Name:           "Research Planner",
+				Key:            "planner",
 				Responsibility: "planning",
 				Instructions:   "Break down the research objective into clear dimensions, evaluation criteria, and information gaps.",
 				AllowedTools:   []string{"project.read"},
 			},
 			{
-				Name:           "Research Researcher",
+				Key:            "researcher",
 				Responsibility: "research",
 				Instructions:   "Gather factual evidence, architecture details, and comparisons relevant to the research objective.",
 				AllowedTools:   []string{"project.read"},
 			},
 			{
-				Name:           "Research Analyst",
+				Key:            "analyst",
 				Responsibility: "analysis",
 				Instructions:   "Synthesize collected evidence, highlight trade-offs, risks, and quantitative/qualitative comparisons.",
 				AllowedTools:   []string{"project.read"},
 			},
 			{
-				Name:           "Research Writer",
+				Key:            "writer",
 				Responsibility: "report",
 				Instructions:   "Write a thorough Markdown technical selection report and save it via artifact.markdown.create.",
 				AllowedTools:   []string{"project.read", "artifact.markdown.create"},
 			},
 			{
-				Name:           "Research Reviewer",
+				Key:            "reviewer",
 				Responsibility: "review",
 				Instructions:   "Audit completeness, factual consistency, citations, and executive readiness before Human Approval.",
 				AllowedTools:   []string{"project.read"},
@@ -155,64 +147,30 @@ func (s *Service) startScenePresetMission(ctx context.Context, tc tenancy.Tenant
 }
 
 func (s *Service) ensurePresetTeam(ctx context.Context, tc tenancy.TenantContext, workspaceID string, preset scenePreset) (string, error) {
-	teams, err := s.teams.List(ctx, tc)
-	if err != nil {
-		return "", err
-	}
-	for _, t := range teams {
-		if t.Name == preset.TeamName {
-			return t.ID, nil
-		}
-	}
+	locale := tenancy.ResolveLocale(tc.UserLocale)
+	text := localization.PresetTextFor(locale, preset.SceneType)
+	known := localization.PresetKnownNamesFor(preset.SceneType)
+	teamSeedKey := localization.PresetTeamSeedKey(preset.SceneType)
 
-	existingAgents, err := s.agents.List(ctx, tc)
-	if err != nil {
+	if tm, ok, err := s.teams.FindBySeedKey(ctx, tc, teamSeedKey); err != nil {
 		return "", err
+	} else if ok {
+		return tm.ID, nil
 	}
-	agentByName := make(map[string]domagt.Agent, len(existingAgents))
-	for _, a := range existingAgents {
-		agentByName[a.Name] = a
+	if tm, ok, err := s.teams.StampSeedKeyByNames(ctx, tc, teamSeedKey, known.TeamNames); err != nil {
+		return "", err
+	} else if ok {
+		return tm.ID, nil
 	}
 
 	now := s.clock.NowUTC()
 	members := make([]domtm.MemberSpec, 0, len(preset.Roles))
 	for _, d := range preset.Roles {
-		agt, ok := agentByName[d.Name]
-		if !ok {
-			agentID := shared.NewID(shared.PrefixAgent)
-			verID := shared.NewID(shared.PrefixAgentVersion)
-			pol := domagt.Policies{AllowedTools: d.AllowedTools}.WithDefaults()
-			caps := []string{d.Responsibility}
-			_, capsRaw, _ := shared.PayloadHash(caps)
-			_, polRaw, _ := shared.PayloadHash(pol)
-			verHash, _, _ := shared.PayloadHash(map[string]any{
-				"agent_id": agentID, "version_number": 1, "instructions": d.Instructions,
-				"model_name": "default", "capabilities": caps, "policies": pol,
-			})
-			agt = domagt.Agent{
-				ID:               agentID,
-				OrganizationID:   tc.OrganizationID,
-				Name:             d.Name,
-				Description:      preset.AgentNote + d.Responsibility + " agent.",
-				CurrentVersionID: verID,
-				CreatedAt:        now,
-				UpdatedAt:        now,
-			}
-			ver := domagt.AgentVersion{
-				ID:               verID,
-				OrganizationID:   tc.OrganizationID,
-				AgentID:          agentID,
-				VersionNumber:    1,
-				Instructions:     d.Instructions,
-				ModelName:        "default",
-				CapabilitiesJSON: string(capsRaw),
-				PoliciesJSON:     string(polRaw),
-				PayloadHash:      verHash,
-				CreatedAt:        now,
-			}
-			if err := s.agents.CreateWithVersion(ctx, tc, agt, ver); err != nil {
-				return "", err
-			}
+		roleText := text.Roles[d.Key]
+		agentSeedKey := localization.PresetAgentSeedKey(preset.SceneType, d.Key)
+		agt, err := s.resolvePresetAgent(ctx, tc, d, roleText, agentSeedKey, known.RoleNames[d.Key], now)
+		if err != nil {
+			return "", err
 		}
 		members = append(members, domtm.MemberSpec{
 			AgentID:        agt.ID,
@@ -224,8 +182,9 @@ func (s *Service) ensurePresetTeam(ctx context.Context, tc tenancy.TenantContext
 
 	tm, _, err := s.CreateTeam(ctx, tc, CreateTeamInput{
 		WorkspaceID: workspaceID,
-		Name:        preset.TeamName,
-		Description: preset.TeamDescription,
+		Name:        text.TeamName,
+		Description: text.TeamDescription,
+		SeedKey:     teamSeedKey,
 		Members:     members,
 	})
 	if err != nil {
@@ -234,19 +193,78 @@ func (s *Service) ensurePresetTeam(ctx context.Context, tc tenancy.TenantContext
 	return tm.ID, nil
 }
 
-func (s *Service) ensurePresetWorkflow(ctx context.Context, tc tenancy.TenantContext, preset scenePreset) (string, error) {
-	list, err := s.wfTemplates.List(ctx, tc)
-	if err != nil {
-		return "", err
+func (s *Service) resolvePresetAgent(ctx context.Context, tc tenancy.TenantContext, d presetRole, roleText localization.PresetRoleText, agentSeedKey string, knownNames []string, now time.Time) (domagt.Agent, error) {
+	if agt, ok, err := s.agents.FindBySeedKey(ctx, tc, agentSeedKey); err != nil {
+		return domagt.Agent{}, err
+	} else if ok {
+		return agt, nil
 	}
-	for _, w := range list {
-		if w.Name == preset.WorkflowName {
-			return w.ID, nil
-		}
+	if agt, ok, err := s.agents.StampSeedKeyByNames(ctx, tc, agentSeedKey, knownNames); err != nil {
+		return domagt.Agent{}, err
+	} else if ok {
+		return agt, nil
+	}
+
+	agentID := shared.NewID(shared.PrefixAgent)
+	verID := shared.NewID(shared.PrefixAgentVersion)
+	pol := domagt.Policies{AllowedTools: d.AllowedTools}.WithDefaults()
+	caps := []string{d.Responsibility}
+	_, capsRaw, _ := shared.PayloadHash(caps)
+	_, polRaw, _ := shared.PayloadHash(pol)
+	verHash, _, _ := shared.PayloadHash(map[string]any{
+		"agent_id": agentID, "version_number": 1, "instructions": d.Instructions,
+		"model_name": "default", "capabilities": caps, "policies": pol,
+	})
+	createdAt := now.UTC()
+	agt := domagt.Agent{
+		ID:               agentID,
+		OrganizationID:   tc.OrganizationID,
+		Name:             roleText.Name,
+		Description:      roleText.Description,
+		CurrentVersionID: verID,
+		SeedKey:          agentSeedKey,
+		Status:           domagt.StatusActive,
+		CreatedAt:        createdAt,
+		UpdatedAt:        createdAt,
+	}
+	ver := domagt.AgentVersion{
+		ID:               verID,
+		OrganizationID:   tc.OrganizationID,
+		AgentID:          agentID,
+		VersionNumber:    1,
+		Instructions:     d.Instructions,
+		ModelName:        "default",
+		CapabilitiesJSON: string(capsRaw),
+		PoliciesJSON:     string(polRaw),
+		PayloadHash:      verHash,
+		CreatedAt:        createdAt,
+	}
+	if err := s.agents.CreateWithVersion(ctx, tc, agt, ver); err != nil {
+		return domagt.Agent{}, err
+	}
+	return agt, nil
+}
+
+func (s *Service) ensurePresetWorkflow(ctx context.Context, tc tenancy.TenantContext, preset scenePreset) (string, error) {
+	locale := tenancy.ResolveLocale(tc.UserLocale)
+	text := localization.PresetTextFor(locale, preset.SceneType)
+	known := localization.PresetKnownNamesFor(preset.SceneType)
+	seedKey := localization.PresetWorkflowSeedKey(preset.SceneType)
+
+	if wf, ok, err := s.wfTemplates.FindBySeedKey(ctx, tc, seedKey); err != nil {
+		return "", err
+	} else if ok {
+		return wf.ID, nil
+	}
+	if wf, ok, err := s.wfTemplates.StampSeedKeyByNames(ctx, tc, seedKey, known.WorkflowNames); err != nil {
+		return "", err
+	} else if ok {
+		return wf.ID, nil
 	}
 	tpl, _, err := s.CreateWorkflowTemplate(ctx, tc, CreateWorkflowInput{
-		Name:        preset.WorkflowName,
-		Description: preset.WorkflowDesc,
+		Name:        text.WorkflowName,
+		Description: text.WorkflowDescription,
+		SeedKey:     seedKey,
 		Stages:      preset.Stages,
 	})
 	if err != nil {

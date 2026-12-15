@@ -109,9 +109,9 @@ func TestV16SaveArtifactAsDocumentRejectsInvalidContent(t *testing.T) {
 		content string
 		wantMsg string
 	}{
-		{"empty", "", "empty"},
+		{"empty", "", "空"},
 		{"binary", "\x00\x01\xff\xfe not utf-8", "UTF-8"},
-		{"oversized", strings.Repeat("a", 256*1024+1), "limit"},
+		{"oversized", strings.Repeat("a", 256*1024+1), "上限"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

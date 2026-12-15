@@ -33,9 +33,10 @@ func (h *SystemHandlers) pageProps(r *web.Request) inertia.Props {
 	}
 	if u := models.CurrentUser(r); u != nil {
 		props["user"] = map[string]any{
-			"id":    u.ID,
-			"name":  u.Name,
-			"email": u.Email,
+			"id":     u.ID,
+			"name":   u.Name,
+			"email":  u.Email,
+			"locale": tenancy.ResolveLocale(u.Locale),
 		}
 	}
 	if r.HasSession() {
@@ -197,20 +198,26 @@ type registerReq struct {
 	Name     string `json:"name"`
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	Locale   string `json:"locale"`
 }
 
 func (h *AuthHandlers) Register(r *web.Request) *web.Response {
 	req, err := r.JSON[registerReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
+	}
+	respLocale := tenancy.DefaultLocale
+	if loc, locErr := tenancy.NormalizeLocale(req.Locale); locErr == nil {
+		respLocale = loc
 	}
 	res, err := h.id.Register(r, appid.RegisterInput{
 		Name:     req.Name,
 		Email:    req.Email,
 		Password: req.Password,
+		Locale:   req.Locale,
 	})
 	if err != nil {
-		return MapDomainError(r, err)
+		return MapDomainErrorWithLocale(r, respLocale, err)
 	}
 
 	modelUser := models.User{
@@ -218,17 +225,18 @@ func (h *AuthHandlers) Register(r *web.Request) *web.Response {
 		Name:      res.User.Name,
 		Email:     res.User.Email,
 		Password:  res.User.PasswordHash,
+		Locale:    res.User.Locale,
 		CreatedAt: res.User.CreatedAt,
 		UpdatedAt: res.User.UpdatedAt,
 	}
 	if err := auth.Login(r, &modelUser, false); err != nil {
-		return Fail(r, http.StatusInternalServerError, CodeInternalError, "failed to establish session", nil)
+		return FailKeyWithLocale(r, respLocale, http.StatusInternalServerError, CodeInternalError, "api.session_failed", nil)
 	}
 	if r.HasSession() {
 		r.Session().Put(SessionActiveOrgKey, res.Bootstrap.DefaultOrganizationID)
 	}
 
-	return Created(r, res)
+	return CreatedWithLocale(r, respLocale, res)
 }
 
 type loginReq struct {
@@ -239,7 +247,7 @@ type loginReq struct {
 func (h *AuthHandlers) Login(r *web.Request) *web.Response {
 	req, err := r.JSON[loginReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	res, err := h.id.Authenticate(r, req.Email, req.Password)
 	if err != nil {
@@ -251,11 +259,12 @@ func (h *AuthHandlers) Login(r *web.Request) *web.Response {
 		Name:      res.User.Name,
 		Email:     res.User.Email,
 		Password:  res.User.PasswordHash,
+		Locale:    res.User.Locale,
 		CreatedAt: res.User.CreatedAt,
 		UpdatedAt: res.User.UpdatedAt,
 	}
 	if err := auth.Login(r, &modelUser, false); err != nil {
-		return Fail(r, http.StatusInternalServerError, CodeInternalError, "failed to establish session", nil)
+		return FailKey(r, http.StatusInternalServerError, CodeInternalError, "api.session_failed", nil)
 	}
 	if r.HasSession() {
 		r.Session().Put(SessionActiveOrgKey, res.Bootstrap.DefaultOrganizationID)
@@ -266,7 +275,7 @@ func (h *AuthHandlers) Login(r *web.Request) *web.Response {
 
 func (h *AuthHandlers) Logout(r *web.Request) *web.Response {
 	if err := auth.Logout(r); err != nil {
-		return Fail(r, http.StatusInternalServerError, CodeInternalError, "logout failed", nil)
+		return FailKey(r, http.StatusInternalServerError, CodeInternalError, "api.logout_failed", nil)
 	}
 	return OK(r, map[string]bool{"logged_out": true})
 }
@@ -274,13 +283,48 @@ func (h *AuthHandlers) Logout(r *web.Request) *web.Response {
 func (h *AuthHandlers) Me(r *web.Request) *web.Response {
 	u := models.CurrentUser(r)
 	if u == nil {
-		return Fail(r, http.StatusUnauthorized, CodeUnauthenticated, "authentication required", nil)
+		return FailKey(r, http.StatusUnauthorized, CodeUnauthenticated, "api.auth_required", nil)
 	}
 	return OK(r, map[string]any{
-		"id":    u.ID,
-		"name":  u.Name,
-		"email": u.Email,
+		"id":     u.ID,
+		"name":   u.Name,
+		"email":  u.Email,
+		"locale": tenancy.ResolveLocale(u.Locale),
 	})
+}
+
+type updatePreferencesReq struct {
+	Locale string `json:"locale"`
+}
+
+// GetPreferences returns the authenticated user's user-level preferences.
+func (h *AuthHandlers) GetPreferences(r *web.Request) *web.Response {
+	u := models.CurrentUser(r)
+	if u == nil {
+		return FailKey(r, http.StatusUnauthorized, CodeUnauthenticated, "api.auth_required", nil)
+	}
+	prefs, err := h.id.GetPreferences(r, u.ID)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, prefs)
+}
+
+// UpdatePreferences updates the authenticated user's locale preference (user-scoped, not tenant-scoped).
+func (h *AuthHandlers) UpdatePreferences(r *web.Request) *web.Response {
+	u := models.CurrentUser(r)
+	if u == nil {
+		return FailKey(r, http.StatusUnauthorized, CodeUnauthenticated, "api.auth_required", nil)
+	}
+	req, err := r.JSON[updatePreferencesReq]()
+	if err != nil {
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
+	}
+	prefs, err := h.id.UpdatePreferences(r, u.ID, req.Locale)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OKWithLocale(r, prefs.Locale, prefs)
 }
 
 // --- Tenancy Handlers ---
@@ -311,12 +355,12 @@ func (h *TenancyHandlers) SetActiveContext(r *web.Request) *web.Response {
 	u := models.CurrentUser(r)
 	req, err := r.JSON[activeContextReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	orgID := strings.TrimSpace(req.OrganizationID)
 	wsID := strings.TrimSpace(req.WorkspaceID)
 	if orgID == "" {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "organization_id is required", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.organization_required", nil)
 	}
 	tc, err := h.ten.ResolveTenantContext(r, u.ID, orgID, wsID, tenancy.RequestIDFromContext(r))
 	if err != nil {
@@ -335,7 +379,7 @@ func (h *TenancyHandlers) SetActiveContext(r *web.Request) *web.Response {
 			}
 		}
 		if !found {
-			return Fail(r, http.StatusBadRequest, CodeInvalidParam, "workspace not found in organization", nil)
+			return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.workspace_not_found", nil)
 		}
 	}
 	if r.HasSession() {
@@ -361,7 +405,7 @@ func (h *TenancyHandlers) CreateOrganization(r *web.Request) *web.Response {
 	u := models.CurrentUser(r)
 	req, err := r.JSON[createOrgReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	org, err := h.ten.CreateOrganization(r, u.ID, req.Name)
 	if err != nil {
@@ -382,7 +426,7 @@ func (h *TenancyHandlers) AddMember(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[addMemberReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	mem, err := h.ten.AddMemberByEmail(r, tc, req.Email, req.Role)
 	if err != nil {
@@ -414,7 +458,7 @@ func (h *TenancyHandlers) UpdateMemberRole(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[updateMemberRoleReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	mem, err := h.ten.UpdateMemberRole(r, tc, r.PathValue("member"), req.Role)
 	if err != nil {
@@ -445,7 +489,7 @@ func (h *TenancyHandlers) CreateWorkspace(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[createWorkspaceReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	ws, err := h.ten.CreateWorkspace(r, tc, req.Name)
 	if err != nil {
@@ -480,7 +524,7 @@ func (h *TenancyHandlers) CreateProject(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[createProjectReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	proj, err := h.ten.CreateProject(r, tc, req.WorkspaceID, req.Kind, req.Name, req.Description)
 	if err != nil {
@@ -516,7 +560,7 @@ func (h *TenancyHandlers) UpdateProject(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[updateProjectReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	proj, err := h.ten.UpdateProject(r, tc, r.PathValue("project"), req.Name, req.Description)
 	if err != nil {
@@ -536,7 +580,7 @@ func (h *TenancyHandlers) UpdateWorkspace(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[updateWorkspaceReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	ws, err := h.ten.UpdateWorkspace(r, tc, r.PathValue("workspace"), req.Name)
 	if err != nil {
@@ -607,7 +651,7 @@ func (h *TenancyHandlers) CreateProjectRepo(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[createProjectRepoReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	repo, err := h.ten.CreateProjectRepo(r, tc, req.ProjectID, req.CloneURL, req.SecretID, req.DeployCredentialID)
 	if err != nil {
@@ -651,7 +695,7 @@ func (h *TenancyHandlers) CreateDeployCredential(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[createDeployCredentialReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	dto, err := h.ten.CreateDeployCredential(r, tc, req.ScopeType, req.ScopeID, req.Name)
 	if err != nil {
@@ -708,7 +752,7 @@ func (h *GovernanceHandlers) CreateSecret(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[createSecretReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	dto, err := h.gov.CreateSecret(r, tc, appgov.CreateSecretInput{
 		Name:         req.Name,
@@ -758,7 +802,7 @@ func (h *GovernanceHandlers) RecordEvent(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[recordEventReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	evt, err := h.gov.RecordEvent(r, tc, req.EventType, req.Payload)
 	if err != nil {
@@ -810,7 +854,7 @@ func (h *GovernanceHandlers) UpdateQuota(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[updateQuotaReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	q, err := h.gov.UpdateQuota(r, tc, appgov.UpdateQuotaInput{
 		MaxMissionCostMicroUSD: req.MaxMissionCostMicroUSD,
@@ -890,7 +934,7 @@ func (h *GovernanceHandlers) CreateWebhook(r *web.Request) *web.Response {
 	}
 	req, err := r.JSON[createWebhookReq]()
 	if err != nil {
-		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
 	dto, err := h.gov.CreateWebhookEndpoint(r, tc, appgov.CreateWebhookInput{
 		URL:          req.URL,

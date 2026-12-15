@@ -18,6 +18,11 @@ type RegisterInput struct {
 	Name     string
 	Email    string
 	Password string
+	Locale   string
+}
+
+type LocalePreferences struct {
+	Locale string `json:"locale"`
 }
 
 type AuthResult struct {
@@ -53,6 +58,10 @@ func NewService(
 }
 
 func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthResult, error) {
+	locale, err := tenancy.NormalizeLocale(in.Locale)
+	if err != nil {
+		return AuthResult{}, err
+	}
 	name := strings.TrimSpace(in.Name)
 	email := strings.TrimSpace(strings.ToLower(in.Email))
 	if name == "" || email == "" || !strings.Contains(email, "@") || len(in.Password) < 8 {
@@ -70,6 +79,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthResult, e
 		Name:         name,
 		Email:        email,
 		PasswordHash: hashed,
+		Locale:       locale,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
@@ -120,12 +130,13 @@ func (s *Service) Authenticate(ctx context.Context, email, password string) (Aut
 // Team, and 1 default Agent inside a single transaction guarded by user_bootstrap_states PK
 // (SSOT: PRD.md §3.1, DOMAIN-MODEL.md §4.3).
 func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (tenancy.BootstrapState, error) {
+	locale := tenancy.ResolveLocale(user.Locale)
 	if existing, ok, err := s.tenancy.FindBootstrapState(ctx, user.ID); err != nil {
 		return tenancy.BootstrapState{}, err
 	} else if ok {
 		// Users bootstrapped before workflows were provisioned get an idempotent backfill so the
 		// 「新建任务」wizard is never a dead end (audit U-1). Best-effort: a failure must not block login.
-		seed, seedErr := defaultWorkflowSeed(existing.DefaultOrganizationID, existing.DefaultAgentID, s.clock.NowUTC(), localization.DefaultLocale)
+		seed, seedErr := defaultWorkflowSeed(existing.DefaultOrganizationID, existing.DefaultAgentID, s.clock.NowUTC(), locale)
 		if seedErr != nil {
 			return tenancy.BootstrapState{}, seedErr
 		}
@@ -138,7 +149,7 @@ func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (t
 	}
 
 	now := s.clock.NowUTC()
-	seedText := localization.SeedTextFor(localization.DefaultLocale)
+	seedText := localization.SeedTextFor(locale)
 	orgID := shared.NewID(shared.PrefixOrganization)
 	wsID := shared.NewID(shared.PrefixWorkspace)
 	projID := shared.NewID(shared.PrefixProject)
@@ -149,7 +160,7 @@ func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (t
 
 	org := tenancy.Organization{
 		ID:              orgID,
-		Name:            localization.OrganizationName(localization.DefaultLocale, user.Name),
+		Name:            localization.OrganizationName(locale, user.Name),
 		Slug:            "org-" + strings.ToLower(orgID[len("org_"):]),
 		CreatedByUserID: user.ID,
 		CreatedAt:       now,
@@ -239,7 +250,7 @@ func (s *Service) EnsureAutoProvision(ctx context.Context, user tenancy.User) (t
 		BootstrappedAt:        now,
 	}
 
-	workflowSeed, err := defaultWorkflowSeed(orgID, agentID, now, localization.DefaultLocale)
+	workflowSeed, err := defaultWorkflowSeed(orgID, agentID, now, locale)
 	if err != nil {
 		return tenancy.BootstrapState{}, err
 	}
@@ -295,10 +306,36 @@ func defaultWorkflowSeed(orgID, agentID string, now time.Time, locale string) (t
 		TemplateID:     shared.NewID(shared.PrefixWorkflow),
 		VersionID:      shared.NewID(shared.PrefixWorkflowVer),
 		OrganizationID: orgID,
+		SeedKey:        localization.SeedKeyDefaultWorkflow,
+		KnownNames:     localization.DefaultWorkflowKnownNames(),
 		Name:           seedText.WorkflowName,
 		Description:    seedText.WorkflowDescription,
 		StagesRaw:      string(stagesJSON),
 		PayloadHash:    payloadHash,
 		CreatedAt:      now,
 	}, nil
+}
+
+// GetPreferences returns the authenticated user's locale preference.
+func (s *Service) GetPreferences(ctx context.Context, userID string) (LocalePreferences, error) {
+	user, err := s.users.FindByID(ctx, userID)
+	if err != nil {
+		return LocalePreferences{}, err
+	}
+	return LocalePreferences{Locale: tenancy.ResolveLocale(user.Locale)}, nil
+}
+
+// UpdatePreferences validates and persists the authenticated user's locale preference.
+func (s *Service) UpdatePreferences(ctx context.Context, userID, rawLocale string) (LocalePreferences, error) {
+	locale, err := tenancy.NormalizeLocale(rawLocale)
+	if err != nil {
+		return LocalePreferences{}, err
+	}
+	if _, err := s.users.FindByID(ctx, userID); err != nil {
+		return LocalePreferences{}, err
+	}
+	if err := s.users.UpdateLocale(ctx, userID, locale, s.clock.NowUTC()); err != nil {
+		return LocalePreferences{}, err
+	}
+	return LocalePreferences{Locale: locale}, nil
 }

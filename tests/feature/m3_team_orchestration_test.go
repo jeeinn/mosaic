@@ -276,11 +276,8 @@ func TestSubmitRejectsWorkflowAgentOutsideTeam(t *testing.T) {
 		"execute_now":          false,
 	}).AssertStatus(http.StatusUnprocessableEntity)
 	env := decodeEnv(t, bad.Body)
-	if env.Code != inertiaadapter.CodeDAGInvalid {
-		t.Fatalf("expected CodeDAGInvalid, got %d (%s)", env.Code, bad.Body)
-	}
-	if !strings.Contains(bad.Body, "outside frozen team") && !strings.Contains(bad.Body, "must belong to selected team") {
-		t.Fatalf("expected frozen-team message, got: %s", bad.Body)
+	if env.Code != inertiaadapter.CodeDAGInvalid || env.Message == "" {
+		t.Fatalf("expected localized CodeDAGInvalid message, got %d (%s)", env.Code, bad.Body)
 	}
 
 	// No team_id: solo Agent path (team_id NULL) — design allows independent Agent.

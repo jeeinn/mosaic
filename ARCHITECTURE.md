@@ -259,6 +259,7 @@ type TenantContext struct {
     OrganizationID string
     WorkspaceID    string
     UserID         string
+    UserLocale     string // trusted, from users.locale; empty/unknown falls back to zh-CN
     Role           string // owner | admin | member | viewer
     RequestID      string
 }
@@ -375,6 +376,7 @@ V1.0 自部署默认使用 SQLite，必须配置：
 
 - 成功：`code = 0`，HTTP 状态码使用语义化 `200`/`201`/`202`。
 - 失败：`code != 0`，`data` 可选包含字段级 `details`，HTTP 状态码与错误分段对齐。
+- **`message` 本地化（V1.7）**：信封 `message` 由服务端 `application/localization` 字典按请求 locale 生成；`code`、HTTP 状态码、`request_id` 与错误码分段保持不变。locale 解析顺序：已认证请求取 `users.locale`；注册请求取 body 中合法 `locale`；其他未登录请求固定 `zh-CN`（不读 `Accept-Language`）。`PATCH /api/v1/auth/me/preferences` 成功响应使用更新后的 locale。`domain/application` 可通过 `shared.MessageError`（sentinel + 消息 key + 参数）提供本地化细节，否则按 sentinel 输出通用本地化消息；日志/审计保留原始诊断且不翻译。
 
 ### 8.3 错误码分段规范
 
@@ -438,6 +440,14 @@ Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。�
 | `GET` | `/api/v1/artifacts?project_id=` | 交付物列表新增可选过滤（与现有 `limit` 叠加） |
 
 `GET /api/v1/documents?project_id=` 已存在，资料 Tab 直接复用。三条增量均零新表、零迁移。
+
+### 8.8 用户级偏好与本地化约定（V1.7 增量）
+
+- `GET /api/v1/auth/me/preferences`（需登录，用户级 `RequireAuthMiddleware`，不走租户中间件）→ `data: { "locale": "zh-CN" }`；预留未来用户级字段（如 `timezone`）扩展。
+- `PATCH /api/v1/auth/me/preferences`，body `{ "locale": "en-US" }`；trim 后空串回退 `zh-CN`，仅接受精确 `zh-CN` / `en-US`（`en-us`、`fr-FR` 返回 `CodeInvalidParam`），只更新会话用户；成功响应使用更新后的 locale。
+- `POST /api/v1/auth/register` 请求体增加可选 `locale`（默认 `zh-CN`，同一校验规则）；`Register` 先确定并写入 `users.locale`，再按该 locale 置备默认实体。`GET /api/v1/auth/me` 与注册/登录返回的 `user` 包含 `locale`。
+- Inertia：`bootstrap/app.go` 的 `share` 为所有页面（含 Auth/Error 游客页）注入共享 prop `locale`（游客默认 `zh-CN`）；`LocaleViewDataMiddleware` 在 Inertia 状态建立后通过 `inertia.ViewData` 写入根模板 `locale` / `title`，`resources/views/app.html` 用其渲染 `<html lang>` 与 `<title>`。
+- 切换语言调用偏好接口后整页刷新；已置备的默认/preset 实体名称不重命名，新置备实体按当前 `TenantContext.UserLocale` 生成。
 
 资料管理补齐（2026-12-15）：`PATCH /api/v1/documents/{document}`（改 `title`/`content`）与 `DELETE /api/v1/documents/{document}`。资料是可变的当前知识；已冻结的 Run 清单持有自身副本，删除或修改资料不影响历史执行。
 

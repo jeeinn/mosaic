@@ -386,14 +386,14 @@ func (s *Service) DeleteProject(ctx context.Context, tc domten.TenantContext, pr
 		return fmt.Errorf("%w: project id is required", shared.ErrInvalidArgument)
 	}
 	if boot, ok, err := s.repo.FindBootstrapState(ctx, tc.UserID); err == nil && ok && boot.DefaultProjectID == projectID {
-		return fmt.Errorf("%w: the default project cannot be deleted (archive it instead)", shared.ErrStateConflict)
+		return shared.NewMessageError(shared.ErrStateConflict, "error.project_delete_default")
 	}
 	n, err := s.repo.CountProjectReferences(ctx, tc, projectID)
 	if err != nil {
 		return err
 	}
 	if n > 0 {
-		return fmt.Errorf("%w: project still has %d references (missions/documents/artifacts/repos), archive it instead", shared.ErrStateConflict, n)
+		return shared.NewMessageError(shared.ErrStateConflict, "error.project_delete_non_empty", n)
 	}
 	return s.repo.DeleteProject(ctx, tc, projectID)
 }

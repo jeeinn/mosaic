@@ -46,6 +46,7 @@ type User struct {
 	Name         string    `json:"name"`
 	Email        string    `json:"email"`
 	PasswordHash string    `json:"-"`
+	Locale       string    `json:"locale"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
 }
@@ -204,6 +205,8 @@ type DefaultWorkflowSeed struct {
 	TemplateID     string
 	VersionID      string
 	OrganizationID string
+	SeedKey        string
+	KnownNames     []string
 	Name           string
 	Description    string
 	StagesRaw      string
@@ -215,6 +218,7 @@ type UserRepository interface {
 	Create(ctx context.Context, user User) error
 	FindByEmail(ctx context.Context, email string) (User, error)
 	FindByID(ctx context.Context, id string) (User, error)
+	UpdateLocale(ctx context.Context, userID, locale string, updatedAt time.Time) error
 }
 
 type TenancyRepository interface {

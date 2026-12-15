@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"go.laravel.com/db"
@@ -139,6 +140,7 @@ type agentRow struct {
 	Name             string    `db:"name"`
 	Description      string    `db:"description"`
 	CurrentVersionID *string   `db:"current_version_id"`
+	SeedKey          *string   `db:"seed_key"`
 	Status           string    `db:"status"`
 	CreatedAt        time.Time `db:"created_at"`
 	UpdatedAt        time.Time `db:"updated_at"`
@@ -148,6 +150,10 @@ func (r agentRow) toDomain() agent.Agent {
 	curVer := ""
 	if r.CurrentVersionID != nil {
 		curVer = *r.CurrentVersionID
+	}
+	seedKey := ""
+	if r.SeedKey != nil {
+		seedKey = *r.SeedKey
 	}
 	status := r.Status
 	if status == "" {
@@ -159,6 +165,7 @@ func (r agentRow) toDomain() agent.Agent {
 		Name:             r.Name,
 		Description:      r.Description,
 		CurrentVersionID: curVer,
+		SeedKey:          seedKey,
 		Status:           status,
 		CreatedAt:        r.CreatedAt.UTC(),
 		UpdatedAt:        r.UpdatedAt.UTC(),
@@ -204,9 +211,12 @@ func (AgentRepository) CreateWithVersion(ctx context.Context, tc tenancy.TenantC
 		status = agent.StatusActive
 	}
 	if _, err := db.Exec(ctx,
-		`INSERT INTO agents (id, organization_id, name, description, current_version_id, status, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, tc.OrganizationID, a.Name, a.Description, a.CurrentVersionID, status, formatUTC(a.CreatedAt), formatUTC(a.UpdatedAt)); err != nil {
+		`INSERT INTO agents (id, organization_id, name, description, current_version_id, status, seed_key, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, tc.OrganizationID, a.Name, a.Description, a.CurrentVersionID, status, nullableSeedKey(a.SeedKey), formatUTC(a.CreatedAt), formatUTC(a.UpdatedAt)); err != nil {
+		if db.FailureOf(err) == db.UniqueViolation {
+			return fmt.Errorf("%w: agent seed key already exists", shared.ErrInvalidArgument)
+		}
 		return err
 	}
 	_, err := db.Exec(ctx,
@@ -258,7 +268,7 @@ func (AgentRepository) SetStatus(ctx context.Context, tc tenancy.TenantContext, 
 
 func (AgentRepository) FindByID(ctx context.Context, tc tenancy.TenantContext, agentID string) (agent.Agent, error) {
 	row, err := db.SelectOne[agentRow](ctx,
-		`SELECT id, organization_id, name, description, current_version_id, status, created_at, updated_at
+		`SELECT id, organization_id, name, description, current_version_id, seed_key, status, created_at, updated_at
 		 FROM agents WHERE organization_id = ? AND id = ?`, tc.OrganizationID, agentID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
@@ -271,7 +281,7 @@ func (AgentRepository) FindByID(ctx context.Context, tc tenancy.TenantContext, a
 
 func (AgentRepository) List(ctx context.Context, tc tenancy.TenantContext) ([]agent.Agent, error) {
 	rows, err := db.Select[agentRow](ctx,
-		`SELECT id, organization_id, name, description, current_version_id, status, created_at, updated_at
+		`SELECT id, organization_id, name, description, current_version_id, seed_key, status, created_at, updated_at
 		 FROM agents WHERE organization_id = ? AND status = 'active' ORDER BY id ASC`, tc.OrganizationID)
 	if err != nil {
 		return nil, err
@@ -281,6 +291,49 @@ func (AgentRepository) List(ctx context.Context, tc tenancy.TenantContext) ([]ag
 		out = append(out, r.toDomain())
 	}
 	return out, nil
+}
+
+func (AgentRepository) FindBySeedKey(ctx context.Context, tc tenancy.TenantContext, seedKey string) (agent.Agent, bool, error) {
+	if strings.TrimSpace(seedKey) == "" {
+		return agent.Agent{}, false, nil
+	}
+	row, err := db.SelectOne[agentRow](ctx,
+		`SELECT id, organization_id, name, description, current_version_id, seed_key, status, created_at, updated_at
+		 FROM agents WHERE organization_id = ? AND seed_key = ? LIMIT 1`, tc.OrganizationID, seedKey)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
+			return agent.Agent{}, false, nil
+		}
+		return agent.Agent{}, false, err
+	}
+	return row.toDomain(), true, nil
+}
+
+func (r AgentRepository) StampSeedKeyByNames(ctx context.Context, tc tenancy.TenantContext, seedKey string, knownNames []string) (agent.Agent, bool, error) {
+	if strings.TrimSpace(seedKey) == "" || len(knownNames) == 0 {
+		return agent.Agent{}, false, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(knownNames)), ",")
+	args := make([]any, 0, len(knownNames)+1)
+	args = append(args, tc.OrganizationID)
+	for _, name := range knownNames {
+		args = append(args, name)
+	}
+	query := `SELECT id FROM agents WHERE organization_id = ? AND seed_key IS NULL AND name IN (` + placeholders + `)
+		ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, id ASC LIMIT 1`
+	id, err := db.SelectOne[string](ctx, query, args...)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
+			return agent.Agent{}, false, nil
+		}
+		return agent.Agent{}, false, err
+	}
+	if _, err := db.Exec(ctx,
+		`UPDATE agents SET seed_key = ? WHERE organization_id = ? AND id = ? AND seed_key IS NULL`,
+		seedKey, tc.OrganizationID, id); err != nil {
+		return agent.Agent{}, false, err
+	}
+	return r.FindBySeedKey(ctx, tc, seedKey)
 }
 
 func (AgentRepository) FindVersionByID(ctx context.Context, tc tenancy.TenantContext, versionID string) (agent.AgentVersion, error) {

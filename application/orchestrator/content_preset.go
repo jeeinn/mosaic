@@ -9,39 +9,34 @@ import (
 
 func contentPreset() scenePreset {
 	return scenePreset{
-		SceneType:       "content",
-		TeamName:        "Mosaic Content Team (5 Agents)",
-		TeamDescription: "Auto-provisioned 5-Agent Content Team (Planner, Researcher, Writer, Editor, Reviewer).",
-		WorkflowName:    "Content 5-Agent + Human Approval",
-		WorkflowDesc:    "Planning -> Research -> Writing -> Editing -> Review -> Human Approval",
-		AgentNote:       "Preset Content ",
+		SceneType: "content",
 		Roles: []presetRole{
 			{
-				Name:           "Content Planner",
+				Key:            "planner",
 				Responsibility: "planning",
 				Instructions:   "Turn the content brief into an outline: audience, angle, section plan, and the claims that need sources.",
 				AllowedTools:   []string{"project.read"},
 			},
 			{
-				Name:           "Content Researcher",
+				Key:            "researcher",
 				Responsibility: "research",
 				Instructions:   "Collect source material and quotable facts for the article. Do not invent citations.",
 				AllowedTools:   []string{"project.read"},
 			},
 			{
-				Name:           "Content Writer",
+				Key:            "writer",
 				Responsibility: "writing",
 				Instructions:   "Write the article as Markdown and save it with artifact.markdown.create. File name must be article.md. Include three sections: 标题备选 (at least 3 titles), 正文, and 引用.",
 				AllowedTools:   []string{"project.read", "artifact.markdown.create"},
 			},
 			{
-				Name:           "Content Editor",
+				Key:            "editor",
 				Responsibility: "editing",
 				Instructions:   "Edit for clarity, tone, and structure. Confirm the draft has title options, a body, and citations.",
 				AllowedTools:   []string{"project.read"},
 			},
 			{
-				Name:           "Content Reviewer",
+				Key:            "reviewer",
 				Responsibility: "review",
 				Instructions:   "Check the article is publishable and the citations match the body before Human Approval.",
 				AllowedTools:   []string{"project.read"},

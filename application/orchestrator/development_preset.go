@@ -12,33 +12,28 @@ import (
 
 func developmentPreset() scenePreset {
 	return scenePreset{
-		SceneType:       "development",
-		TeamName:        "Mosaic Development Team (4 Agents + Sandbox)",
-		TeamDescription: "Auto-provisioned Development Team (Planner, Developer, Tester, Reviewer). Read-only clone, local patch, and whitelisted sandbox.test.run.",
-		WorkflowName:    "Development 4-Agent + Human Approval",
-		WorkflowDesc:    "Planning -> Develop -> Test -> Review -> Human Approval",
-		AgentNote:       "Preset Development ",
+		SceneType: "development",
 		Roles: []presetRole{
 			{
-				Name:           "Development Planner",
+				Key:            "planner",
 				Responsibility: "planning",
 				Instructions:   "Break the change request into a small patch plan. Do not push, open a pull request, or request write credentials.",
 				AllowedTools:   []string{"project.read"},
 			},
 			{
-				Name:           "Development Developer",
+				Key:            "developer",
 				Responsibility: "develop",
 				Instructions:   "After the read-only clone listing, write a unified diff and a short change note. Save it with artifact.markdown.create as change.patch. Do not push or modify the remote.",
 				AllowedTools:   []string{"project.read", "artifact.markdown.create"},
 			},
 			{
-				Name:           "Development Tester",
+				Key:            "tester",
 				Responsibility: "test",
 				Instructions:   "In the durable read-only clone directory, run sandbox.test.run with a whitelisted command (go test ./..., go vet ./..., npm test, or pytest). Summarize exit_code and timed_out. Do not push or open a shell.",
 				AllowedTools:   []string{"project.read", "sandbox.test.run"},
 			},
 			{
-				Name:           "Development Reviewer",
+				Key:            "reviewer",
 				Responsibility: "review",
 				Instructions:   "Check the patch is local-only and ready for the user to download, apply, test, and push themselves.",
 				AllowedTools:   []string{"project.read"},
