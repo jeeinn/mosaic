@@ -4,6 +4,7 @@ import { Link } from '@inertiajs/vue3';
 import ToastHost from '@/components/ui/ToastHost.vue';
 import { useTenant } from '@/composables/useTenant';
 import type { AppPageProps } from '@/lib/types';
+import { t } from '@/lib/i18n';
 
 const props = defineProps<AppPageProps & { title?: string }>();
 const emit = defineEmits<{ contextChanged: []; ready: [] }>();
@@ -33,18 +34,18 @@ const currentPath = computed(() => {
 const orchOpen = ref(currentPath.value.startsWith('/orchestration'));
 
 const navItems = [
-    { href: '/', label: '首页', match: (path: string) => path === '/' },
-    { href: '/missions', label: '任务', match: (path: string) => path.startsWith('/missions') },
-    { href: '/artifacts', label: '成果库', match: (path: string) => path.startsWith('/artifacts') },
-    { href: '/workspace', label: '工作区', match: (path: string) => path.startsWith('/workspace') },
-    { href: '/settings', label: '设置', match: (path: string) => path.startsWith('/settings') },
+    { href: '/', label: t('首页'), match: (path: string) => path === '/' },
+    { href: '/missions', label: t('任务'), match: (path: string) => path.startsWith('/missions') },
+    { href: '/artifacts', label: t('成果库'), match: (path: string) => path.startsWith('/artifacts') },
+    { href: '/workspace', label: t('工作区'), match: (path: string) => path.startsWith('/workspace') },
+    { href: '/settings', label: t('设置'), match: (path: string) => path.startsWith('/settings') },
 ];
 
 const orchChildren = [
-    { href: '/orchestration/agents', label: '智能体' },
-    { href: '/orchestration/teams', label: '团队' },
-    { href: '/orchestration/workflows', label: '工作流' },
-    { href: '/orchestration/repos', label: '仓库' },
+    { href: '/orchestration/agents', label: t('智能体') },
+    { href: '/orchestration/teams', label: t('团队') },
+    { href: '/orchestration/workflows', label: t('工作流') },
+    { href: '/orchestration/repos', label: t('仓库') },
 ];
 
 async function logout() {
@@ -59,7 +60,7 @@ async function onOrgChange() {
         selectedWs.value = currentWorkspaceID();
         emit('contextChanged');
     } catch (e) {
-        contextError.value = e instanceof Error ? e.message : '切换组织失败';
+        contextError.value = e instanceof Error ? e.message : t('切换组织失败');
     }
 }
 
@@ -69,7 +70,7 @@ async function onWsChange() {
         await switchWorkspace(selectedWs.value);
         emit('contextChanged');
     } catch (e) {
-        contextError.value = e instanceof Error ? e.message : '切换工作区失败';
+        contextError.value = e instanceof Error ? e.message : t('切换工作区失败');
     }
 }
 
@@ -119,7 +120,7 @@ watch(currentPath, (path) => {
                 <button
                     type="button"
                     class="hidden rounded p-1 text-zinc-500 hover:bg-zinc-100 md:inline-flex"
-                    :title="sidebarCollapsed ? '展开侧栏' : '折叠侧栏'"
+                    :title="sidebarCollapsed ? t('展开侧栏') : t('折叠侧栏')"
                     @click="sidebarCollapsed = !sidebarCollapsed"
                 >
                     <span class="text-xs">{{ sidebarCollapsed ? '»' : '«' }}</span>
@@ -154,7 +155,7 @@ watch(currentPath, (path) => {
                         "
                         @click="mobileOpen = false"
                     >
-                        <span class="mx-auto">编</span>
+                        <span class="mx-auto">{{ t('编') }}</span>
                     </Link>
                     <button
                         v-else
@@ -167,7 +168,7 @@ watch(currentPath, (path) => {
                         "
                         @click="orchOpen = !orchOpen"
                     >
-                        <span>编排</span>
+                        <span>{{ t('编排') }}</span>
                         <span class="text-[10px] opacity-70">{{ orchOpen ? '▾' : '▸' }}</span>
                     </button>
                     <div v-if="orchOpen && !sidebarCollapsed" class="mt-0.5 space-y-0.5 border-l border-zinc-200 ml-3 pl-2">
@@ -198,7 +199,7 @@ watch(currentPath, (path) => {
                     "
                     @click="mobileOpen = false"
                 >
-                    <span :class="sidebarCollapsed ? 'mx-auto' : ''">{{ sidebarCollapsed ? '设' : '设置' }}</span>
+                    <span :class="sidebarCollapsed ? 'mx-auto' : ''">{{ sidebarCollapsed ? t('设') : t('设置') }}</span>
                 </Link>
             </nav>
 
@@ -215,7 +216,7 @@ watch(currentPath, (path) => {
                     class="rounded border border-zinc-300 px-2 py-1 text-xs md:hidden"
                     @click="mobileOpen = true"
                 >
-                    菜单
+                    {{ t('菜单') }}
                 </button>
                 <h1 class="min-w-0 flex-1 truncate text-sm font-semibold">{{ title || system.name }}</h1>
 
@@ -238,11 +239,11 @@ watch(currentPath, (path) => {
                         <option v-for="ws in workspaces" :key="ws.id" :value="ws.id">{{ ws.name }}</option>
                     </select>
                     <span v-else class="hidden max-w-[12rem] truncate text-xs text-zinc-500 sm:inline">{{ workspaces[0]?.name }}</span>
-                    <button type="button" class="text-xs text-zinc-500 underline" @click="logout">退出</button>
+                    <button type="button" class="text-xs text-zinc-500 underline" @click="logout">{{ t('退出') }}</button>
                 </template>
                 <template v-else>
-                    <a href="/login" class="text-xs font-medium underline">登录</a>
-                    <a href="/register" class="rounded bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white">注册</a>
+                    <a href="/login" class="text-xs font-medium underline">{{ t('登录') }}</a>
+                    <a href="/register" class="rounded bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white">{{ t('注册') }}</a>
                 </template>
             </header>
 

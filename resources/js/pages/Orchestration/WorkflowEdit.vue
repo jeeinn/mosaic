@@ -4,6 +4,7 @@ import { router } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import { apiFetch } from '@/lib/api';
 import type { AgentRow, AppPageProps, WorkflowRow, WorkflowVersionRow } from '@/lib/types';
+import { t } from '@/lib/i18n';
 
 const props = defineProps<AppPageProps & { workflow_id: string }>();
 
@@ -20,14 +21,14 @@ const STAGE_PRESETS = [
 // stage_role is the source of execution semantics; renaming a stage must not change behaviour
 // (ARCHITECTURE.md §4.3a / P2-2).
 const STAGE_ROLES = [
-    { value: 'planning', label: '规划' },
-    { value: 'research', label: '调研' },
-    { value: 'report', label: '成文报告' },
-    { value: 'writing', label: '写作' },
-    { value: 'develop', label: '编码（克隆仓库）' },
-    { value: 'test', label: '测试（沙箱运行）' },
-    { value: 'review', label: '评审' },
-    { value: 'other', label: '其他（无特殊行为）' },
+    { value: 'planning', label: t('规划') },
+    { value: 'research', label: t('调研') },
+    { value: 'report', label: t('成文报告') },
+    { value: 'writing', label: t('写作') },
+    { value: 'develop', label: t('编码（克隆仓库）') },
+    { value: 'test', label: t('测试（沙箱运行）') },
+    { value: 'review', label: t('评审') },
+    { value: 'other', label: t('其他（无特殊行为）') },
 ] as const;
 
 const ROLE_BY_STAGE_NAME: Record<string, string> = {
@@ -84,7 +85,7 @@ function stageSummary(stagesJSON: string): string {
         return stages
             .map((s) => {
                 const who = s.agent_id || s.responsibility || '';
-                const gate = s.requires_approval ? ' [审批]' : '';
+                const gate = s.requires_approval ? t(' [审批]') : '';
                 const role = s.stage_role ? `{${s.stage_role}}` : '';
                 return `${s.name}${role}${who ? `(${who})` : ''}${gate}`;
             })
@@ -211,7 +212,7 @@ async function publish() {
     msg.value = '';
     const stages = normalizeStages(editStages.value);
     if (stages.length === 0) {
-        msg.value = '至少需要一个阶段';
+        msg.value = t('至少需要一个阶段');
         return;
     }
     const json = await apiFetch(`/api/v1/workflows/${props.workflow_id}`, {
@@ -222,20 +223,20 @@ async function publish() {
         router.visit('/orchestration/workflows');
         return;
     }
-    msg.value = json.message || '发布失败';
+    msg.value = json.message || t('发布失败');
 }
 </script>
 
 <template>
-    <AppShell v-bind="props" title="编排 · 发版 Workflow" @ready="load" @context-changed="load">
+    <AppShell v-bind="props" :title="t('编排 · 发版 Workflow')" @ready="load" @context-changed="load">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <p class="text-xs text-zinc-500">{{ workflow?.name || props.workflow_id }} · Append-Only 发布新版本</p>
-            <a href="/orchestration/workflows" class="text-xs text-zinc-500 underline">返回列表</a>
+            <p class="text-xs text-zinc-500">{{ workflow?.name || props.workflow_id }} {{ t('· Append-Only 发布新版本') }}</p>
+            <a href="/orchestration/workflows" class="text-xs text-zinc-500 underline">{{ t('返回列表') }}</a>
         </div>
         <p v-if="msg" class="mb-3 text-xs text-red-600">{{ msg }}</p>
 
         <section class="mb-4 rounded-xl border border-zinc-200 bg-white p-5">
-            <h2 class="text-sm font-medium">历史版本</h2>
+            <h2 class="text-sm font-medium">{{ t('历史版本') }}</h2>
             <p v-for="ver in versions" :key="ver.id" class="mt-2 text-[11px] text-zinc-600">
                 v{{ ver.version_number }} · {{ stageSummary(ver.stages_json) }}
             </p>
@@ -255,28 +256,28 @@ async function publish() {
                             :value="STAGE_PRESETS.includes(st.name as (typeof STAGE_PRESETS)[number]) ? st.name : ''"
                             @change="onPresetSelect(st, ($event.target as HTMLSelectElement).value)"
                         >
-                            <option value="" disabled>选择阶段名</option>
+                            <option value="" disabled>{{ t('选择阶段名') }}</option>
                             <option v-for="p in STAGE_PRESETS" :key="p" :value="p">{{ p }}</option>
-                            <option value="__custom__">自定义…</option>
+                            <option value="__custom__">{{ t('自定义…') }}</option>
                         </select>
                         <template v-else>
-                            <input v-model="st.name" placeholder="自定义阶段名" class="w-full rounded border border-zinc-300 px-2 py-1 text-xs" />
+                            <input v-model="st.name" :placeholder="t('自定义阶段名')" class="w-full rounded border border-zinc-300 px-2 py-1 text-xs" />
                             <button type="button" class="text-[10px] text-zinc-500 underline" @click="st.nameMode = 'preset'; onNameModeChange(st)">
-                                改回预设
+                                {{ t('改回预设') }}
                             </button>
                         </template>
                     </div>
-                    <select v-model="st.stage_role" class="rounded border border-zinc-300 px-2 py-1 text-xs" title="执行语义（改名不影响）">
+                    <select v-model="st.stage_role" class="rounded border border-zinc-300 px-2 py-1 text-xs" :title="t('执行语义（改名不影响）')">
                         <option v-for="r in STAGE_ROLES" :key="r.value" :value="r.value">{{ r.label }}</option>
                     </select>
                     <select v-model="st.agent_id" class="rounded border border-zinc-300 px-2 py-1 text-xs">
-                        <option value="">（按职责匹配）</option>
+                        <option value="">{{ t('（按职责匹配）') }}</option>
                         <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>
                     </select>
-                    <input v-model="st.responsibility" placeholder="职责（可选）" class="rounded border border-zinc-300 px-2 py-1 text-xs" />
+                    <input v-model="st.responsibility" :placeholder="t('职责（可选）')" class="rounded border border-zinc-300 px-2 py-1 text-xs" />
                     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-600 lg:col-span-4">
-                        <span>依赖</span>
-                        <span v-if="otherStageNames(idx).length === 0">（无其他阶段时沿用上一阶段）</span>
+                        <span>{{ t('依赖') }}</span>
+                        <span v-if="otherStageNames(idx).length === 0">{{ t('（无其他阶段时沿用上一阶段）') }}</span>
                         <label v-for="other in otherStageNames(idx)" :key="other" class="flex items-center gap-1">
                             <input type="checkbox" :checked="st.depends_on.includes(other)" @change="toggleDep(st, other)" />
                             {{ other }}
@@ -285,7 +286,7 @@ async function publish() {
                     <div class="flex flex-wrap items-center gap-2 text-xs">
                         <label class="flex items-center gap-1">
                             <input v-model="st.requires_approval" type="checkbox" @change="onApprovalToggle(st)" />
-                            人工审批
+                            {{ t('人工审批') }}
                         </label>
                         <button type="button" class="rounded border border-zinc-300 px-1.5 py-0.5 disabled:opacity-30" :disabled="idx === 0" @click="moveStage(idx, -1)">
                             ↑
@@ -298,12 +299,12 @@ async function publish() {
                         >
                             ↓
                         </button>
-                        <button type="button" class="underline text-zinc-500" @click="removeStage(idx)">移除</button>
+                        <button type="button" class="underline text-zinc-500" @click="removeStage(idx)">{{ t('移除') }}</button>
                     </div>
                 </div>
                 <div class="flex gap-2">
-                    <button type="button" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" @click="addStage">加阶段</button>
-                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">发布新版本</button>
+                    <button type="button" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" @click="addStage">{{ t('加阶段') }}</button>
+                    <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">{{ t('发布新版本') }}</button>
                 </div>
             </form>
         </section>

@@ -6,6 +6,7 @@ import MissionRunDetail from '@/components/MissionRunDetail.vue';
 import NewMissionWizard from '@/components/NewMissionWizard.vue';
 import { apiFetch } from '@/lib/api';
 import type { AppPageProps, MissionContextView, MissionListItem } from '@/lib/types';
+import { t } from '@/lib/i18n';
 
 const props = defineProps<AppPageProps & { mission_id: string }>();
 
@@ -19,22 +20,22 @@ const continueArtifactIDs = ref<string[]>([]);
 const missionContext = ref<MissionContextView | null>(null);
 const ctxBusy = ref('');
 
-const title = computed(() => mission.value?.title || '任务详情');
+const title = computed(() => mission.value?.title || t('任务详情'));
 const headerStatus = computed(() => liveStatus.value || mission.value?.latest_run_status || mission.value?.status || '');
 // Context is editable only while the mission has no run (DOMAIN-MODEL §6.1a).
 const contextFrozen = computed(() => !!runId.value || !!mission.value?.latest_run_id);
 const sourceTitle = computed(() => missionContext.value?.derived_from?.source_title || '');
 const statusLabel: Record<string, string> = {
-    draft: '草稿',
-    ready: '待执行',
-    queued: '排队中',
-    planning: '规划中',
-    running: '执行中',
-    waiting_approval: '等待审批',
-    paused: '已暂停',
-    completed: '已完成',
-    failed: '失败',
-    cancelled: '已取消',
+    draft: t('草稿'),
+    ready: t('待执行'),
+    queued: t('排队中'),
+    planning: t('规划中'),
+    running: t('执行中'),
+    waiting_approval: t('等待审批'),
+    paused: t('已暂停'),
+    completed: t('已完成'),
+    failed: t('失败'),
+    cancelled: t('已取消'),
 }
 
 async function resolveRun() {
@@ -65,7 +66,7 @@ async function resolveRun() {
         runId.value = data.mission_run?.id || props.mission_id;
         return;
     }
-    errorMsg.value = '未找到该任务或其执行记录';
+    errorMsg.value = t('未找到该任务或其执行记录');
 }
 
 async function executeMission() {
@@ -75,7 +76,7 @@ async function executeMission() {
     try {
         const json = await apiFetch(`/api/v1/missions/${mission.value.id}/execute`, { method: 'POST' });
         if (json.code !== 0) {
-            errorMsg.value = json.message || '执行失败';
+            errorMsg.value = json.message || t('执行失败');
             return;
         }
         await resolveRun();
@@ -91,7 +92,7 @@ async function removeContextRef(refID: string) {
     try {
         const json = await apiFetch(`/api/v1/missions/${mission.value.id}/context-refs/${refID}`, { method: 'DELETE' });
         if (json.code !== 0) {
-            errorMsg.value = json.message || '移除失败';
+            errorMsg.value = json.message || t('移除失败');
             return;
         }
         await resolveRun();
@@ -117,7 +118,7 @@ async function removeDerivedFrom() {
     try {
         const json = await apiFetch(`/api/v1/missions/${mission.value.id}/derived-from`, { method: 'DELETE' });
         if (json.code !== 0) {
-            errorMsg.value = json.message || '移除失败';
+            errorMsg.value = json.message || t('移除失败');
             return;
         }
         await resolveRun();
@@ -153,7 +154,7 @@ async function moveProject() {
             body: JSON.stringify({ project_id: moveProjectID.value }),
         });
         if (json.code !== 0) {
-            errorMsg.value = json.message || '改挂失败';
+            errorMsg.value = json.message || t('改挂失败');
             return;
         }
         moveOpen.value = false;
@@ -167,24 +168,24 @@ async function moveProject() {
 <template>
     <AppShell v-bind="props" :title="title" @ready="resolveRun" @context-changed="resolveRun">
         <div class="mb-4">
-            <Link href="/missions" class="text-xs text-zinc-500 underline">← 返回任务列表</Link>
+            <Link href="/missions" class="text-xs text-zinc-500 underline">{{ t('← 返回任务列表') }}</Link>
         </div>
 
         <div v-if="mission" class="mb-4 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs text-zinc-700">
-            <p><span class="text-zinc-500">目标：</span>{{ mission.goal || mission.title }}</p>
+            <p><span class="text-zinc-500">{{ t('目标：') }}</span>{{ mission.goal || mission.title }}</p>
             <p v-if="mission.project_name || canMoveProject" class="mt-1 flex flex-wrap items-center gap-2">
-                <span class="text-zinc-500">项目：</span>
+                <span class="text-zinc-500">{{ t('项目：') }}</span>
                 <span v-if="mission.project_name">{{ mission.project_name }}</span>
-                <span v-else class="text-zinc-400">未归属</span>
+                <span v-else class="text-zinc-400">{{ t('未归属') }}</span>
                 <span v-if="mission.project_kind" class="text-zinc-400">（{{ mission.project_kind }}）</span>
-                <span v-if="projectPinned" class="text-[11px] text-zinc-400">已固定项目（含上下文引用或来源关系，不可改挂）</span>
+                <span v-if="projectPinned" class="text-[11px] text-zinc-400">{{ t('已固定项目（含上下文引用或来源关系，不可改挂）') }}</span>
                 <button
                     v-if="canMoveProject && !moveOpen"
                     type="button"
                     class="text-[11px] text-zinc-500 underline decoration-dotted hover:text-zinc-800"
                     @click="openMoveProject"
                 >
-                    {{ mission.project_id ? '改项目' : '挂到项目' }}
+                    {{ mission.project_id ? t('改项目') : t('挂到项目') }}
                 </button>
             </p>
             <div v-if="moveOpen" class="mt-2 flex flex-wrap items-center gap-2">
@@ -197,15 +198,15 @@ async function moveProject() {
                     :disabled="moveBusy || !moveProjectID || moveProjectID === mission.project_id"
                     @click="moveProject"
                 >
-                    {{ moveBusy ? '保存中…' : '保存' }}
+                    {{ moveBusy ? t('保存中…') : t('保存') }}
                 </button>
-                <button type="button" class="text-[11px] text-zinc-500 underline" @click="moveOpen = false">取消</button>
-                <span class="text-[11px] text-zinc-400">有上下文引用或来源关系的任务不能改挂</span>
+                <button type="button" class="text-[11px] text-zinc-500 underline" @click="moveOpen = false">{{ t('取消') }}</button>
+                <span class="text-[11px] text-zinc-400">{{ t('有上下文引用或来源关系的任务不能改挂') }}</span>
             </div>
             <div v-if="sourceTitle || missionContext?.refs?.length" class="mt-2 border-t border-zinc-100 pt-2">
-                <p class="text-[11px] text-zinc-400">{{ contextFrozen ? '上下文已随执行冻结' : '上下文（执行前可调整）' }}</p>
+                <p class="text-[11px] text-zinc-400">{{ contextFrozen ? t('上下文已随执行冻结') : t('上下文（执行前可调整）') }}</p>
                 <p v-if="sourceTitle" class="mt-1 flex items-center gap-2">
-                    <span class="text-zinc-500">来源任务：</span>{{ sourceTitle }}
+                    <span class="text-zinc-500">{{ t('来源任务：') }}</span>{{ sourceTitle }}
                     <button
                         v-if="!contextFrozen"
                         type="button"
@@ -213,13 +214,13 @@ async function moveProject() {
                         :disabled="ctxBusy === 'derived'"
                         @click="removeDerivedFrom"
                     >
-                        移除
+                        {{ t('移除') }}
                     </button>
                 </p>
                 <ul v-if="missionContext?.refs?.length" class="mt-1 space-y-1">
                     <li v-for="ref in missionContext.refs" :key="ref.id" class="flex items-center gap-2">
                         <span class="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-600">
-                            {{ ref.source_type === 'document' ? '资料' : '交付物' }}
+                            {{ ref.source_type === 'document' ? t('资料') : t('交付物') }}
                         </span>
                         <span>{{ ref.label || ref.source_id }}</span>
                         <button
@@ -229,16 +230,16 @@ async function moveProject() {
                             :disabled="ctxBusy === ref.id"
                             @click="removeContextRef(ref.id)"
                         >
-                            移除
+                            {{ t('移除') }}
                         </button>
                     </li>
                 </ul>
             </div>
             <p v-if="mission.workflow_name" class="mt-1">
-                <span class="text-zinc-500">工作流：</span>{{ mission.workflow_name }}
+                <span class="text-zinc-500">{{ t('工作流：') }}</span>{{ mission.workflow_name }}
             </p>
             <p class="mt-1 text-xs text-zinc-600">
-                状态：<span class="font-medium">{{ statusLabel[headerStatus] || headerStatus }}</span>
+                {{ t('状态：') }}<span class="font-medium">{{ statusLabel[headerStatus] || headerStatus }}</span>
                 <span class="ml-1 font-mono text-[11px] text-zinc-400">{{ headerStatus }}</span>
             </p>
             <button
@@ -248,7 +249,7 @@ async function moveProject() {
                 :disabled="executing"
                 @click="executeMission"
             >
-                {{ executing ? '启动中…' : '执行' }}
+                {{ executing ? t('启动中…') : t('执行') }}
             </button>
             <button
                 v-if="mission.project_id"
@@ -256,7 +257,7 @@ async function moveProject() {
                 class="mt-3 ml-2 rounded border border-zinc-300 px-3 py-1.5 text-xs"
                 @click="continueFromHere"
             >
-                基于此任务继续
+                {{ t('基于此任务继续') }}
             </button>
         </div>
         <NewMissionWizard
@@ -270,6 +271,6 @@ async function moveProject() {
 
         <p v-if="errorMsg" class="text-xs text-red-600">{{ errorMsg }}</p>
         <MissionRunDetail v-if="runId" :run-id="runId" @status="liveStatus = $event" />
-        <p v-else-if="mission && !mission.can_execute" class="text-xs text-zinc-400">暂无执行记录</p>
+        <p v-else-if="mission && !mission.can_execute" class="text-xs text-zinc-400">{{ t('暂无执行记录') }}</p>
     </AppShell>
 </template>

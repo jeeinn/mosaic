@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui';
+import { t } from '@/lib/i18n';
 
 defineProps<{
     open: boolean;
@@ -31,7 +32,7 @@ defineEmits<{ confirm: []; cancel: [] }>();
                             :disabled="loading"
                             @click="$emit('cancel')"
                         >
-                            取消
+                            {{ t('取消') }}
                         </button>
                     </DialogClose>
                     <button
@@ -41,7 +42,7 @@ defineEmits<{ confirm: []; cancel: [] }>();
                         :disabled="loading"
                         @click="$emit('confirm')"
                     >
-                        {{ loading ? '处理中…' : confirmLabel || '确认' }}
+                        {{ loading ? t('处理中…') : confirmLabel || t('确认') }}
                     </button>
                 </div>
             </DialogContent>

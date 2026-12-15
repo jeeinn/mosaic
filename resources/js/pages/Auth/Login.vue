@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { t } from '@/lib/i18n';
 
 const email = ref('');
 const password = ref('');
@@ -17,7 +18,7 @@ async function submit() {
         });
         const json = (await res.json()) as { code: number; message: string };
         if (json.code !== 0) {
-            errorMsg.value = json.message || '登录失败';
+            errorMsg.value = json.message || t('登录失败');
             return;
         }
         window.location.href = '/';
@@ -30,12 +31,12 @@ async function submit() {
 <template>
     <main class="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
         <section class="rounded-xl border border-zinc-200 bg-white p-8 shadow-xs">
-            <h1 class="text-xl font-semibold text-zinc-900">登录 Mosaic</h1>
-            <p class="mt-1 text-xs text-zinc-500">登录后将自动进入你的默认工作区</p>
+            <h1 class="text-xl font-semibold text-zinc-900">{{ t('登录 Mosaic') }}</h1>
+            <p class="mt-1 text-xs text-zinc-500">{{ t('登录后将自动进入你的默认工作区') }}</p>
 
             <form class="mt-6 space-y-4" @submit.prevent="submit">
                 <div>
-                    <label class="block text-xs font-medium text-zinc-700">邮箱</label>
+                    <label class="block text-xs font-medium text-zinc-700">{{ t('邮箱') }}</label>
                     <input
                         v-model="email"
                         type="email"
@@ -44,7 +45,7 @@ async function submit() {
                     />
                 </div>
                 <div>
-                    <label class="block text-xs font-medium text-zinc-700">密码</label>
+                    <label class="block text-xs font-medium text-zinc-700">{{ t('密码') }}</label>
                     <input
                         v-model="password"
                         type="password"
@@ -58,13 +59,13 @@ async function submit() {
                     :disabled="loading"
                     class="w-full rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
                 >
-                    {{ loading ? '登录中...' : '登录' }}
+                    {{ loading ? t('登录中...') : t('登录') }}
                 </button>
             </form>
 
             <p class="mt-4 text-center text-xs text-zinc-500">
-                还没有账号？
-                <a href="/register" class="font-medium text-zinc-900 underline">立即注册</a>
+                {{ t('还没有账号？') }}
+                <a href="/register" class="font-medium text-zinc-900 underline">{{ t('立即注册') }}</a>
             </p>
         </section>
     </main>

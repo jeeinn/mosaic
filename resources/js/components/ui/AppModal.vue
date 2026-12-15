@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { DialogClose, DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui';
+import { t } from '@/lib/i18n';
 
 defineProps<{
     open: boolean;
@@ -22,7 +23,7 @@ defineEmits<{ close: [] }>();
                         <p v-if="subtitle" class="mt-1 text-xs text-zinc-500">{{ subtitle }}</p>
                     </div>
                     <DialogClose as-child>
-                        <button type="button" class="shrink-0 text-xs text-zinc-500 underline hover:text-zinc-800">关闭</button>
+                        <button type="button" class="shrink-0 text-xs text-zinc-500 underline hover:text-zinc-800">{{ t('关闭') }}</button>
                     </DialogClose>
                 </div>
                 <div class="mt-4">
