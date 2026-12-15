@@ -26,6 +26,7 @@
 - **主键**：应用层生成的 **带前缀 ULID**（格式：`<prefix>_<26位ULID>`），具备字典序时间单调性、不依赖数据库自增序列，且日志排查一眼识别实体类型。
 - **交付物文件名（`Artifact.name`）**：由工具层统一派生，规则 `report-{YYYYmmdd_HHiiss}-<主题段名>.md`（Code Patch 场景为 `patch-…-<段名>.patch`/`.diff`）。时间戳取服务端本地时间；`<主题段名>` 取 Mission 标题按 `：:，,、;；/|（(【[` 切出的首段，去除文件系统非法字符、截 16 字符、空则回退「报告」。模型给出的 `name` 只决定类型与扩展名，不决定最终文件名。
 - **读模型标签**：`artifacts` 列表视图附带 `mission_title` / `project_name`（JOIN 派生，非存储列），仅供界面展示溯源，不参与任何一致性校验。
+- **项目生命周期（`projects.status`）**：`active` / `archived`。归档保留全部历史与证据（可读可下载）但拒绝新建任务（`shared.ErrStateConflict`）；删除仅当项目无任何 `missions`/`documents`/`artifacts`/`project_repos` 引用（D1），且 bootstrap 默认项目只可归档、不可删除。工作区仅 `name` 可改。
 
 ### 2.2 核心实体术语与 ID 前缀表
 

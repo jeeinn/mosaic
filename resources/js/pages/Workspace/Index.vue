@@ -1,14 +1,19 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { Link } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import { apiFetch } from '@/lib/api';
 import { useToast } from '@/composables/useToast';
 import type { AppPageProps, ProjectDocument, ProjectSummary, WorkspaceSummary } from '@/lib/types';
 
 const props = defineProps<AppPageProps>();
 const toast = useToast();
+
+const visibleProjects = computed(() =>
+    showArchived.value ? projects.value : projects.value.filter((p) => (p.status || 'active') !== 'archived'),
+);
 
 type Panel = 'resources' | 'documents';
 const panel = ref<Panel>('resources');
@@ -21,6 +26,12 @@ const workspaceError = ref('');
 const projectError = ref('');
 const showCreateWorkspace = ref(false);
 const showCreateProject = ref(false);
+const showArchived = ref(false);
+const renameWs = ref<WorkspaceSummary | null>(null);
+const renameWsName = ref('');
+const renameError = ref('');
+const deleteTarget = ref<ProjectSummary | null>(null);
+const deleteBusy = ref(false);
 
 const documentProjectID = ref('');
 const documents = ref<ProjectDocument[]>([]);
@@ -105,6 +116,60 @@ async function createProject() {
     projectError.value = json.message || '创建失败';
 }
 
+function openRenameWorkspace(ws: WorkspaceSummary) {
+    renameWs.value = ws;
+    renameWsName.value = ws.name;
+    renameError.value = '';
+}
+
+async function renameWorkspace() {
+    if (!renameWs.value) return;
+    const name = renameWsName.value.trim();
+    if (!name) {
+        renameError.value = '请填写工作区名称';
+        return;
+    }
+    const json = await apiFetch(`/api/v1/workspaces/${renameWs.value.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name }),
+    });
+    if (json.code !== 0) {
+        renameError.value = json.message || '重命名失败';
+        return;
+    }
+    renameWs.value = null;
+    toast.success('工作区已更新');
+    await load();
+}
+
+async function toggleArchiveProject(p: ProjectSummary) {
+    const archived = (p.status || 'active') === 'archived';
+    const json = await apiFetch(`/api/v1/projects/${p.id}/${archived ? 'unarchive' : 'archive'}`, { method: 'POST' });
+    if (json.code === 0) {
+        toast.success(archived ? '项目已恢复' : '项目已归档');
+        await load();
+    } else {
+        toast.error(json.message || '操作失败');
+    }
+}
+
+async function deleteProject() {
+    if (!deleteTarget.value || deleteBusy.value) return;
+    deleteBusy.value = true;
+    try {
+        const json = await apiFetch(`/api/v1/projects/${deleteTarget.value.id}`, { method: 'DELETE' });
+        if (json.code === 0) {
+            toast.success('项目已删除');
+            deleteTarget.value = null;
+            await load();
+        } else {
+            toast.error(json.message || '删除失败');
+        }
+    } finally {
+        deleteBusy.value = false;
+    }
+}
+
 async function loadDocuments() {
     if (!documentProjectID.value) return;
     const json = await apiFetch<{ items: ProjectDocument[] }>(
@@ -166,8 +231,15 @@ async function saveDocument() {
                     <button type="button" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white" @click="openCreateWorkspace">添加</button>
                 </div>
                 <ul class="space-y-2">
-                    <li v-for="ws in workspaces" :key="ws.id" class="rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs">
+                    <li
+                        v-for="ws in workspaces"
+                        :key="ws.id"
+                        class="flex items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs"
+                    >
                         {{ ws.name }}
+                        <button type="button" class="shrink-0 text-[11px] text-zinc-500 underline decoration-dotted hover:text-zinc-800" @click="openRenameWorkspace(ws)">
+                            重命名
+                        </button>
                     </li>
                 </ul>
                 <p v-if="workspaces.length === 0" class="text-xs text-zinc-500">暂无工作区。点击「添加」创建。</p>
@@ -185,12 +257,29 @@ async function saveDocument() {
                     </button>
                 </div>
                 <ul class="space-y-2">
-                    <li v-for="p in projects" :key="p.id" class="flex justify-between rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs">
-                        <Link :href="`/projects/${p.id}`" class="font-medium text-zinc-900 underline decoration-zinc-300 underline-offset-2 hover:text-zinc-700">{{ p.name }}</Link>
-                        <span class="font-mono text-zinc-500">{{ p.kind }}</span>
+                    <li v-for="p in visibleProjects" :key="p.id" class="rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs">
+                        <div class="flex items-center justify-between gap-2">
+                            <Link :href="`/projects/${p.id}`" class="font-medium text-zinc-900 underline decoration-zinc-300 underline-offset-2 hover:text-zinc-700">
+                                {{ p.name }}
+                            </Link>
+                            <div class="flex shrink-0 items-center gap-2">
+                                <span v-if="(p.status || 'active') === 'archived'" class="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-500">已归档</span>
+                                <span class="font-mono text-zinc-500">{{ p.kind }}</span>
+                            </div>
+                        </div>
+                        <div class="mt-1.5 flex gap-3 text-[11px] text-zinc-500">
+                            <button type="button" class="underline decoration-dotted hover:text-zinc-800" @click="toggleArchiveProject(p)">
+                                {{ (p.status || 'active') === 'archived' ? '取消归档' : '归档' }}
+                            </button>
+                            <button type="button" class="underline decoration-dotted hover:text-red-700" @click="deleteTarget = p">删除</button>
+                        </div>
                     </li>
                 </ul>
                 <p v-if="projects.length === 0" class="text-xs text-zinc-500">暂无项目。点击「添加」创建。</p>
+                <label v-else class="mt-2 flex items-center gap-2 text-[11px] text-zinc-500">
+                    <input v-model="showArchived" type="checkbox" class="rounded border-zinc-300" />
+                    显示已归档
+                </label>
             </section>
         </div>
 
@@ -262,5 +351,23 @@ async function saveDocument() {
                 <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">创建项目</button>
             </form>
         </ResourceCreateModal>
+        <ResourceCreateModal :open="!!renameWs" title="重命名工作区" @close="renameWs = null">
+            <form class="space-y-2" @submit.prevent="renameWorkspace">
+                <input v-model="renameWsName" required placeholder="工作区名称" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
+                <p v-if="renameError" class="text-xs text-red-600">{{ renameError }}</p>
+                <button type="submit" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white">保存</button>
+            </form>
+        </ResourceCreateModal>
+
+        <ConfirmDialog
+            :open="!!deleteTarget"
+            :title="`删除项目「${deleteTarget?.name || ''}」？`"
+            message="仅当项目没有任何任务、资料、交付物与仓库时可删除。有历史请改用「归档」。"
+            confirm-label="删除"
+            danger
+            :loading="deleteBusy"
+            @confirm="deleteProject"
+            @cancel="deleteTarget = null"
+        />
     </AppShell>
 </template>

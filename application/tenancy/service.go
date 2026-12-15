@@ -287,6 +287,7 @@ func (s *Service) CreateProject(ctx context.Context, tc domten.TenantContext, wo
 		Kind:           kind,
 		Name:           strings.TrimSpace(name),
 		Description:    strings.TrimSpace(description),
+		Status:         domten.ProjectStatusActive,
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
@@ -330,6 +331,71 @@ func (s *Service) UpdateProject(ctx context.Context, tc domten.TenantContext, pr
 	proj.Name = name
 	proj.Description = strings.TrimSpace(description)
 	return proj, nil
+}
+
+// UpdateWorkspace renames a workspace (name is the only editable field).
+func (s *Service) UpdateWorkspace(ctx context.Context, tc domten.TenantContext, workspaceID, name string) (domten.Workspace, error) {
+	if !tc.Role.CanManageMembers() {
+		return domten.Workspace{}, shared.ErrForbidden
+	}
+	workspaceID = strings.TrimSpace(workspaceID)
+	name = strings.TrimSpace(name)
+	if workspaceID == "" || name == "" {
+		return domten.Workspace{}, fmt.Errorf("%w: workspace id and name are required", shared.ErrInvalidArgument)
+	}
+	if err := s.repo.UpdateWorkspaceName(ctx, tc, workspaceID, name, s.clock.NowUTC()); err != nil {
+		return domten.Workspace{}, err
+	}
+	list, err := s.repo.ListWorkspaces(ctx, tc)
+	if err != nil {
+		return domten.Workspace{}, err
+	}
+	for _, ws := range list {
+		if ws.ID == workspaceID {
+			return ws, nil
+		}
+	}
+	return domten.Workspace{ID: workspaceID, OrganizationID: tc.OrganizationID, Name: name}, nil
+}
+
+// SetProjectArchived archives or unarchives a project. Archived projects stay fully
+// readable (history/evidence preserved) but reject new missions; delete stays
+// available only while the project is empty (D1).
+func (s *Service) SetProjectArchived(ctx context.Context, tc domten.TenantContext, projectID string, archived bool) (domten.Project, error) {
+	if !tc.Role.CanManageMembers() {
+		return domten.Project{}, shared.ErrForbidden
+	}
+	status := domten.ProjectStatusActive
+	if archived {
+		status = domten.ProjectStatusArchived
+	}
+	if err := s.repo.SetProjectStatus(ctx, tc, strings.TrimSpace(projectID), status, s.clock.NowUTC()); err != nil {
+		return domten.Project{}, err
+	}
+	return s.repo.FindProject(ctx, tc, projectID)
+}
+
+// DeleteProject removes a project only while it references nothing (D1 semantics):
+// 0 missions, documents, artifacts and repos. Anything with history must be archived.
+func (s *Service) DeleteProject(ctx context.Context, tc domten.TenantContext, projectID string) error {
+	if !tc.Role.CanManageMembers() {
+		return shared.ErrForbidden
+	}
+	projectID = strings.TrimSpace(projectID)
+	if projectID == "" {
+		return fmt.Errorf("%w: project id is required", shared.ErrInvalidArgument)
+	}
+	if boot, ok, err := s.repo.FindBootstrapState(ctx, tc.UserID); err == nil && ok && boot.DefaultProjectID == projectID {
+		return fmt.Errorf("%w: the default project cannot be deleted (archive it instead)", shared.ErrStateConflict)
+	}
+	n, err := s.repo.CountProjectReferences(ctx, tc, projectID)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("%w: project still has %d references (missions/documents/artifacts/repos), archive it instead", shared.ErrStateConflict, n)
+	}
+	return s.repo.DeleteProject(ctx, tc, projectID)
 }
 
 func (s *Service) ListProjectRepos(ctx context.Context, tc domten.TenantContext, projectID string) ([]domten.ProjectRepo, error) {

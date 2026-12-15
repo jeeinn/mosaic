@@ -350,6 +350,8 @@ Manifest 正文落 `run_context_manifests`（Append-Only），不写入 `evidenc
 
 > **成果回流契约（2026-12-15，AC-19）**：`POST /api/v1/artifacts/{artifact}/save-as-document` 把交付物正文复制为同项目资料（UTF-8，不建版本表）。「基于此任务继续」默认勾选该次 Run 的交付物，不勾选其他历史。空项目概览提示先写说明或从报告接着做。
 
+> **工作区/项目管理契约（2026-12-15，AC-20）**：`PATCH /api/v1/workspaces/{workspace}` 仅改名；`POST /api/v1/projects/{project}/archive|unarchive` 切换 `projects.status`（归档拒新建任务，历史保留）；`DELETE /api/v1/projects/{project}` 仅零引用且非默认项目（409 提示归档）。验收：AC-20；负面测试：非空删除 409、默认项目删除 409、归档后提交任务 409、跨租户 404。
+
 > **V1.6-A 契约（2026-12-15，先文档后实现）**：Inertia 页 `/projects/{project}` 三 Tab——**概览**（描述/类型/统计/最近任务/最近交付/项目内新建任务）、**任务**（复用 Missions 列表组件，按 `project_id` 过滤+分页+状态/关键词）、**资料**（复用 Documents CRUD，`project_id` 过滤已有）。**仓库与设置不做 Tab**，只留跳转（仓库登记在 `/orchestration/repos`）。API 增量三条：`PATCH /api/v1/projects/{project}`（仅 `name`/`description`，`kind` 不可改，需 `CanManageMembers`）；`GET /api/v1/missions?project_id=`、`GET /api/v1/artifacts?project_id=` 过滤参数（documents 已有）。**零新表、零迁移**。概览聚合端点不做（用过滤参数前端组合，裁决 §3 设计位）。验收：AC-15（PRD §9）；负面测试：跨租户 PATCH/GET 拒绝、`kind` 传入被忽略或拒绝、无权限 PATCH 拒绝。
 
 ---

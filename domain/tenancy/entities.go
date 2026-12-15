@@ -83,9 +83,16 @@ type Project struct {
 	Kind           ProjectKind `json:"kind"`
 	Name           string      `json:"name"`
 	Description    string      `json:"description"`
+	Status         string      `json:"status"`
 	CreatedAt      time.Time   `json:"created_at"`
 	UpdatedAt      time.Time   `json:"updated_at"`
 }
+
+// Project lifecycle (archive flag, not the execution state machine).
+const (
+	ProjectStatusActive   = "active"
+	ProjectStatusArchived = "archived"
+)
 
 // ProjectRepo is a repository linked to a project (DOMAIN-MODEL.md §4.1a).
 // V1.4-B prefers SSH CloneURL + DeployCredentialID; SecretID remains for legacy HTTPS read-only.
@@ -231,10 +238,14 @@ type TenancyRepository interface {
 
 	// Workspaces & Projects (strictly tenant-scoped via TenantContext)
 	CreateWorkspace(ctx context.Context, tc TenantContext, ws Workspace) error
+	UpdateWorkspaceName(ctx context.Context, tc TenantContext, workspaceID, name string, updatedAt time.Time) error
 	ListWorkspaces(ctx context.Context, tc TenantContext) ([]Workspace, error)
 	CreateProject(ctx context.Context, tc TenantContext, proj Project) error
 	FindProject(ctx context.Context, tc TenantContext, projectID string) (Project, error)
 	UpdateProject(ctx context.Context, tc TenantContext, projectID, name, description string, updatedAt time.Time) error
+	SetProjectStatus(ctx context.Context, tc TenantContext, projectID, status string, updatedAt time.Time) error
+	DeleteProject(ctx context.Context, tc TenantContext, projectID string) error
+	CountProjectReferences(ctx context.Context, tc TenantContext, projectID string) (int64, error)
 	ListProjects(ctx context.Context, tc TenantContext, workspaceID string) ([]Project, error)
 	EnsureProjectRepo(ctx context.Context, tc TenantContext, repo ProjectRepo) (ProjectRepo, error)
 	ListProjectRepos(ctx context.Context, tc TenantContext, projectID string) ([]ProjectRepo, error)

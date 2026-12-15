@@ -530,6 +530,9 @@ func (s *Service) SubmitTeamMission(ctx context.Context, tc tenancy.TenantContex
 	if goal == "" || projectID == "" || workflowID == "" {
 		return SubmitTeamMissionResult{}, fmt.Errorf("%w: project_id, workflow_template_id, and goal are required", shared.ErrInvalidArgument)
 	}
+	if proj, err := s.tenancy.FindProject(ctx, tc, projectID); err == nil && proj.Status == tenancy.ProjectStatusArchived {
+		return SubmitTeamMissionResult{}, fmt.Errorf("%w: project is archived", shared.ErrStateConflict)
+	}
 
 	tpl, err := s.wfTemplates.FindByID(ctx, tc, workflowID)
 	if err != nil {

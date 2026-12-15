@@ -80,6 +80,9 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Post("/workspaces", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).CreateWorkspace(r)
 			})
+			scoped.Patch("/workspaces/{workspace}", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).UpdateWorkspace(r)
+			})
 			scoped.Get("/projects", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).ListProjects(r)
 			})
@@ -88,6 +91,15 @@ func API(route *routing.Router, cfg *config.Config) {
 			})
 			scoped.Patch("/projects/{project}", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).UpdateProject(r)
+			})
+			scoped.Post("/projects/{project}/archive", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).ArchiveProject(r)
+			})
+			scoped.Post("/projects/{project}/unarchive", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).UnarchiveProject(r)
+			})
+			scoped.Delete("/projects/{project}", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).DeleteProject(r)
 			})
 			scoped.Get("/project-repos", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewTenancyHandlers(services.From(r).Tenancy).ListProjectRepos(r)

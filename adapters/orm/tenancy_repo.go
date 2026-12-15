@@ -470,6 +470,7 @@ type projectRow struct {
 	Kind           string    `db:"kind"`
 	Name           string    `db:"name"`
 	Description    string    `db:"description"`
+	Status         string    `db:"status"`
 	CreatedAt      time.Time `db:"created_at"`
 	UpdatedAt      time.Time `db:"updated_at"`
 }
@@ -478,10 +479,14 @@ func (TenancyRepository) CreateProject(ctx context.Context, tc tenancy.TenantCon
 	if proj.OrganizationID != tc.OrganizationID {
 		return shared.ErrCrossTenantAccess
 	}
+	status := proj.Status
+	if status == "" {
+		status = tenancy.ProjectStatusActive
+	}
 	_, err := db.Exec(ctx,
-		`INSERT INTO projects (id, organization_id, workspace_id, kind, name, description, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		proj.ID, tc.OrganizationID, proj.WorkspaceID, string(proj.Kind), proj.Name, proj.Description, proj.CreatedAt.UTC(), proj.UpdatedAt.UTC())
+		`INSERT INTO projects (id, organization_id, workspace_id, kind, name, description, status, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		proj.ID, tc.OrganizationID, proj.WorkspaceID, string(proj.Kind), proj.Name, proj.Description, status, proj.CreatedAt.UTC(), proj.UpdatedAt.UTC())
 	if err != nil && db.FailureOf(err) == db.ForeignKeyViolation {
 		return shared.ErrCrossTenantAccess
 	}
@@ -496,6 +501,7 @@ func projectFromRow(r projectRow) tenancy.Project {
 		Kind:           tenancy.ProjectKind(r.Kind),
 		Name:           r.Name,
 		Description:    r.Description,
+		Status:         r.Status,
 		CreatedAt:      r.CreatedAt.UTC(),
 		UpdatedAt:      r.UpdatedAt.UTC(),
 	}
@@ -503,7 +509,7 @@ func projectFromRow(r projectRow) tenancy.Project {
 
 func (TenancyRepository) FindProject(ctx context.Context, tc tenancy.TenantContext, projectID string) (tenancy.Project, error) {
 	row, err := db.SelectOne[projectRow](ctx,
-		`SELECT id, organization_id, workspace_id, kind, name, description, created_at, updated_at
+		`SELECT id, organization_id, workspace_id, kind, name, description, status, created_at, updated_at
 		 FROM projects WHERE organization_id = ? AND id = ?`, tc.OrganizationID, projectID)
 	if err != nil {
 		if isNotFound(err) || errors.Is(err, sql.ErrNoRows) {
@@ -533,6 +539,70 @@ func (TenancyRepository) UpdateProject(ctx context.Context, tc tenancy.TenantCon
 	return nil
 }
 
+func (TenancyRepository) UpdateWorkspaceName(ctx context.Context, tc tenancy.TenantContext, workspaceID, name string, updatedAt time.Time) error {
+	res, err := db.Exec(ctx,
+		`UPDATE workspaces SET name = ?, updated_at = ? WHERE organization_id = ? AND id = ?`,
+		name, updatedAt.UTC(), tc.OrganizationID, workspaceID)
+	if err != nil {
+		return err
+	}
+	aff, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if aff == 0 {
+		return shared.ErrNotFound
+	}
+	return nil
+}
+
+func (TenancyRepository) SetProjectStatus(ctx context.Context, tc tenancy.TenantContext, projectID, status string, updatedAt time.Time) error {
+	res, err := db.Exec(ctx,
+		`UPDATE projects SET status = ?, updated_at = ? WHERE organization_id = ? AND id = ?`,
+		status, updatedAt.UTC(), tc.OrganizationID, projectID)
+	if err != nil {
+		return err
+	}
+	aff, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if aff == 0 {
+		return shared.ErrNotFound
+	}
+	return nil
+}
+
+func (TenancyRepository) DeleteProject(ctx context.Context, tc tenancy.TenantContext, projectID string) error {
+	res, err := db.Exec(ctx,
+		`DELETE FROM projects WHERE organization_id = ? AND id = ?`, tc.OrganizationID, projectID)
+	if err != nil {
+		if db.FailureOf(err) == db.ForeignKeyViolation {
+			return shared.ErrStateConflict
+		}
+		return err
+	}
+	aff, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if aff == 0 {
+		return shared.ErrNotFound
+	}
+	return nil
+}
+
+// CountProjectReferences counts missions + documents + artifacts + project_repos
+// rows that point at the project (D1: delete only while empty).
+func (TenancyRepository) CountProjectReferences(ctx context.Context, tc tenancy.TenantContext, projectID string) (int64, error) {
+	return db.SelectOne[int64](ctx,
+		`SELECT (SELECT COUNT(*) FROM missions WHERE organization_id = ? AND project_id = ?)
+		      + (SELECT COUNT(*) FROM documents WHERE organization_id = ? AND project_id = ?)
+		      + (SELECT COUNT(*) FROM artifacts WHERE organization_id = ? AND project_id = ?)
+		      + (SELECT COUNT(*) FROM project_repos WHERE organization_id = ? AND project_id = ?)`,
+		tc.OrganizationID, projectID, tc.OrganizationID, projectID, tc.OrganizationID, projectID, tc.OrganizationID, projectID)
+}
+
 func (TenancyRepository) ListProjects(ctx context.Context, tc tenancy.TenantContext, workspaceID string) ([]tenancy.Project, error) {
 	var (
 		rows []projectRow
@@ -540,11 +610,11 @@ func (TenancyRepository) ListProjects(ctx context.Context, tc tenancy.TenantCont
 	)
 	if strings.TrimSpace(workspaceID) != "" {
 		rows, err = db.Select[projectRow](ctx,
-			`SELECT id, organization_id, workspace_id, kind, name, description, created_at, updated_at
+			`SELECT id, organization_id, workspace_id, kind, name, description, status, created_at, updated_at
 			 FROM projects WHERE organization_id = ? AND workspace_id = ? ORDER BY id ASC`, tc.OrganizationID, workspaceID)
 	} else {
 		rows, err = db.Select[projectRow](ctx,
-			`SELECT id, organization_id, workspace_id, kind, name, description, created_at, updated_at
+			`SELECT id, organization_id, workspace_id, kind, name, description, status, created_at, updated_at
 			 FROM projects WHERE organization_id = ? ORDER BY id ASC`, tc.OrganizationID)
 	}
 	if err != nil {

@@ -214,6 +214,10 @@ func (s *Service) SubmitQuickAsk(ctx context.Context, tc tenancy.TenantContext, 
 		}
 	}
 
+	if proj, err := s.tenancy.FindProject(ctx, tc, projectID); err == nil && proj.Status == tenancy.ProjectStatusArchived {
+		return QuickAskResult{}, fmt.Errorf("%w: project is archived", shared.ErrStateConflict)
+	}
+
 	agt, err := s.agents.FindByID(ctx, tc, agentID)
 	if err != nil {
 		return QuickAskResult{}, err

@@ -469,6 +469,17 @@ Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。�
 
 交付物文件名由 `artifact.markdown.create` 工具层派生：`report-{YYYYmmdd_HHiiss}-<主题段名>.md`（patch 场景 `patch-…-<段名>.patch`），完整规则见 `DOMAIN-MODEL.md §2.1`。`GET /api/v1/artifacts` 附带 `mission_title` / `project_name` 读模型标签供界面溯源；成果库预览对 Markdown 渲染（非文本保留 `<pre>` 原文）。
 
+### 8.11 工作区改名与项目归档/删除（AC-20）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `PATCH` | `/api/v1/workspaces/{workspace}` | 仅改 `name`，需 `CanManageMembers`，跨租户 404 |
+| `POST` | `/api/v1/projects/{project}/archive` | 归档：历史与证据保留可读，新建任务被拒（409） |
+| `POST` | `/api/v1/projects/{project}/unarchive` | 取消归档 |
+| `DELETE` | `/api/v1/projects/{project}` | 仅空项目（零引用）可删；非空或默认项目 409，提示改用归档 |
+
+归档项目在列表默认隐藏（可切「显示已归档」），概览页显示只读横幅并隐藏「新建任务」。
+
 列表接口仅返回 `status=active` 的 Agent / Team / WorkflowTemplate。
 
 ---

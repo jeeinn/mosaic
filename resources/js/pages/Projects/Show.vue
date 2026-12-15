@@ -9,6 +9,7 @@ import type { AppPageProps, ArtifactSummary, MissionListItem, ProjectDocument, P
 
 const props = defineProps<AppPageProps & { project_id: string }>();
 const toast = useToast();
+const archived = computed(() => (project.value?.status || 'active') === 'archived');
 
 // V1.6-A: overview / missions / documents tabs. Repos and settings stay links (ROADMAP §3.9).
 type Tab = 'overview' | 'missions' | 'documents';
@@ -277,6 +278,9 @@ async function init() {
             </p>
 
             <template v-else>
+                <p v-if="archived" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+                    该项目已归档：历史任务、资料与交付物保持可查，但不能新建任务。可在「工作区」页取消归档。
+                </p>
                 <!-- Header -->
                 <header class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
                     <div class="flex flex-wrap items-start justify-between gap-3">
@@ -361,6 +365,7 @@ async function init() {
                         <div class="flex items-center justify-between">
                             <h2 class="text-sm font-medium">最近任务</h2>
                             <button
+                                v-if="!archived"
                                 type="button"
                                 class="rounded bg-zinc-900 px-2.5 py-1 text-xs text-white hover:bg-zinc-700"
                                 @click="wizardOpen = true"

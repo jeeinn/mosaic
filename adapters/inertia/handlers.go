@@ -525,6 +525,61 @@ func (h *TenancyHandlers) UpdateProject(r *web.Request) *web.Response {
 	return OK(r, proj)
 }
 
+type updateWorkspaceReq struct {
+	Name string `json:"name"`
+}
+
+func (h *TenancyHandlers) UpdateWorkspace(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[updateWorkspaceReq]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	ws, err := h.ten.UpdateWorkspace(r, tc, r.PathValue("workspace"), req.Name)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, ws)
+}
+
+func (h *TenancyHandlers) ArchiveProject(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	proj, err := h.ten.SetProjectArchived(r, tc, r.PathValue("project"), true)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, proj)
+}
+
+func (h *TenancyHandlers) UnarchiveProject(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	proj, err := h.ten.SetProjectArchived(r, tc, r.PathValue("project"), false)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, proj)
+}
+
+func (h *TenancyHandlers) DeleteProject(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	if err := h.ten.DeleteProject(r, tc, r.PathValue("project")); err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"deleted": true})
+}
+
 func (h *TenancyHandlers) ListProjectRepos(r *web.Request) *web.Response {
 	tc, err := tenancy.FromContext(r)
 	if err != nil {
