@@ -41,9 +41,9 @@ const navItems = [
 ];
 
 const orchChildren = [
-    { href: '/orchestration/agents', label: 'Agents' },
-    { href: '/orchestration/teams', label: 'Teams' },
-    { href: '/orchestration/workflows', label: 'Workflows' },
+    { href: '/orchestration/agents', label: '智能体' },
+    { href: '/orchestration/teams', label: '团队' },
+    { href: '/orchestration/workflows', label: '工作流' },
     { href: '/orchestration/repos', label: '仓库' },
 ];
 

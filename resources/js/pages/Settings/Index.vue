@@ -290,7 +290,7 @@ function statusLabel(status: string): string {
                 v-for="t in [
                     { key: 'model', label: '模型与凭据' },
                     { key: 'governance', label: '成员与治理' },
-                    { key: 'integrations', label: 'Webhook / MCP' },
+                    { key: 'integrations', label: '通知与外部工具' },
                     { key: 'integrity', label: '完整性巡检' },
                 ]"
                 :key="t.key"
@@ -330,7 +330,7 @@ function statusLabel(status: string): string {
                     <select v-model="providerType" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
                         <option value="openai">OpenAI 兼容</option>
                         <option value="anthropic">Anthropic</option>
-                        <option value="mock">Mock</option>
+                        <option value="mock">测试模型</option>
                     </select>
                     <input v-model="providerBaseURL" placeholder="Base URL（可选）" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
                     <input v-model="providerModel" placeholder="默认模型" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs" />
@@ -379,10 +379,10 @@ function statusLabel(status: string): string {
                     class="min-w-48 flex-1 rounded border border-zinc-300 px-2.5 py-1"
                 />
                 <select v-model="memberInviteForm.role" class="rounded border border-zinc-300 px-2 py-1">
-                    <option value="viewer">viewer</option>
-                    <option value="member">member</option>
-                    <option value="admin">admin</option>
-                    <option value="owner">owner</option>
+                    <option value="viewer">只读</option>
+                    <option value="member">成员</option>
+                    <option value="admin">管理员</option>
+                    <option value="owner">所有者</option>
                 </select>
                 <button type="button" class="rounded bg-zinc-900 px-2.5 py-1 text-white" @click="inviteMember">邀请成员</button>
             </div>
@@ -395,10 +395,10 @@ function statusLabel(status: string): string {
                             class="rounded border border-zinc-300 px-1.5 py-0.5 text-[11px]"
                             @change="changeMemberRole(mem.id, ($event.target as HTMLSelectElement).value)"
                         >
-                            <option value="viewer">viewer</option>
-                            <option value="member">member</option>
-                            <option value="admin">admin</option>
-                            <option value="owner">owner</option>
+                            <option value="viewer">只读</option>
+                            <option value="member">成员</option>
+                            <option value="admin">管理员</option>
+                            <option value="owner">所有者</option>
                         </select>
                         <button type="button" class="text-[11px] text-red-600 underline" @click="removeMember(mem.id)">移除</button>
                     </span>
@@ -416,7 +416,7 @@ function statusLabel(status: string): string {
                     <input v-model="webhookSecretName" placeholder="签名密钥名称" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" />
                     <input v-model="webhookSecretValue" type="password" placeholder="密钥明文" class="rounded border border-zinc-300 px-2.5 py-1 text-xs" />
                     <button type="button" class="rounded bg-zinc-900 px-2.5 py-1 text-xs text-white" @click="createWebhookSecret">
-                        保存 Secret
+                        保存密钥
                     </button>
                 </div>
                 <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -439,11 +439,11 @@ function statusLabel(status: string): string {
                 </ul>
             </section>
             <section class="mt-4 rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
-                <h2 class="text-sm font-semibold">MCP ToolProvider</h2>
+                <h2 class="text-sm font-semibold">外部工具（MCP）</h2>
                 <p class="mt-1 text-xs leading-relaxed text-zinc-600">
-                    V1.3 提供 HTTP JSON-RPC MCP 适配。工具名形如
-                    <code class="font-mono">mcp.SERVER.TOOL</code>，须写入 Agent 版本的
-                    <code class="font-mono">allowed_tools</code>（在工作区页发布新版本）。
+                    可通过标准接口接入外部工具，工具名形如
+                    <code class="font-mono">mcp.SERVER.TOOL</code>，需写入智能体版本的
+                    <code class="font-mono">allowed_tools</code>（在编排页发布新版本）。
                 </p>
             </section>
         </template>
@@ -452,7 +452,7 @@ function statusLabel(status: string): string {
             <div class="flex items-center justify-between gap-2">
                 <div>
                     <h2 class="text-sm font-semibold">完整性巡检</h2>
-                    <p class="mt-0.5 text-xs text-zinc-500">后台 Job 分批重算证据链与 Artifact SHA-256；触及时长上限自动中止并保留已检查结果。</p>
+                    <p class="mt-0.5 text-xs text-zinc-500">后台会分批重新校验成果的完整性；达到时长上限会自动停止，并保留已检查的结果。</p>
                     <p v-if="inspectionMsg" class="mt-1 text-xs text-emerald-700">{{ inspectionMsg }}</p>
                 </div>
                 <button

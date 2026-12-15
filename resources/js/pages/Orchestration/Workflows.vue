@@ -34,13 +34,13 @@ async function confirmArchive() {
 </script>
 
 <template>
-    <AppShell v-bind="props" title="编排 · Workflows" @ready="load" @context-changed="load">
+    <AppShell v-bind="props" title="编排 · 工作流" @ready="load" @context-changed="load">
         <p class="mb-4 text-xs text-zinc-500">
             用有序阶段列表配置工作流。创建与发版均为独立页；不做可视化拖拽编辑器。
         </p>
 
         <div class="mb-3 flex items-center justify-between gap-2">
-            <h2 class="text-sm font-medium text-zinc-800">已有 Workflows</h2>
+            <h2 class="text-sm font-medium text-zinc-800">已有工作流</h2>
             <button
                 type="button"
                 class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white"
@@ -64,12 +64,12 @@ async function confirmArchive() {
                 </div>
             </li>
         </ul>
-        <p v-if="workflows.length === 0" class="text-xs text-zinc-500">暂无 Workflow。点击「添加」配置阶段。</p>
+        <p v-if="workflows.length === 0" class="text-xs text-zinc-500">暂无工作流。点击「添加」配置阶段。</p>
 
         <ConfirmDialog
             :open="!!archiveTargetID"
-            title="归档 Workflow"
-            message="确认归档该 Workflow？归档后向导与列表将不再显示，历史版本仍保留（Append-Only）。"
+            title="归档工作流"
+            message="确认归档该工作流？归档后向导与列表将不再显示，历史版本仍保留。"
             confirm-label="归档"
             danger
             @cancel="archiveTargetID = ''"

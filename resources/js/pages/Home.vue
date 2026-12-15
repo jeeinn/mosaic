@@ -61,17 +61,17 @@ async function submitQuickAsk() {
                 <li class="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5">
                     <span class="font-mono text-[11px] text-zinc-400">01</span>
                     <p class="mt-1 font-medium text-zinc-800">描述目标</p>
-                    <p class="mt-1 leading-5">在上方 Quick Ask 说清要解决的问题，或点「新建任务」走向导。</p>
+                    <p class="mt-1 leading-5">在上方直接说清要解决的问题，或点「新建任务」走向导。</p>
                 </li>
                 <li class="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5">
                     <span class="font-mono text-[11px] text-zinc-400">02</span>
-                    <p class="mt-1 font-medium text-zinc-800">Agent 自动执行</p>
-                    <p class="mt-1 leading-5">默认 Agent 按流程执行；需要人工确认时会停在「等待审批」。</p>
+                    <p class="mt-1 font-medium text-zinc-800">系统自动执行</p>
+                    <p class="mt-1 leading-5">系统按流程自动执行；需要你确认时会停在「等待审批」。</p>
                 </li>
                 <li class="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5">
                     <span class="font-mono text-[11px] text-zinc-400">03</span>
                     <p class="mt-1 font-medium text-zinc-800">下载并校验</p>
-                    <p class="mt-1 leading-5">在任务页预览 Markdown 成果、下载文件，并核对完整性校验状态。</p>
+                    <p class="mt-1 leading-5">在任务页预览成果、下载文件，并查看校验状态。</p>
                 </li>
             </ol>
         </section>
@@ -79,8 +79,8 @@ async function submitQuickAsk() {
         <section class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs sm:p-6">
             <div class="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                    <h2 class="text-sm font-medium text-zinc-900">快速提问（Quick Ask）</h2>
-                    <p class="mt-1 text-xs text-zinc-500">零前置配置，直连默认单 Agent。</p>
+                    <h2 class="text-sm font-medium text-zinc-900">快速提问</h2>
+                    <p class="mt-1 text-xs text-zinc-500">无需配置，直接提问。</p>
                 </div>
                 <button
                     v-if="user"
@@ -96,7 +96,7 @@ async function submitQuickAsk() {
                 v-if="user && providerStateLoaded && !hasRealProvider"
                 class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
             >
-                <span>当前未接入真实模型，回答将由<strong>内置 Mock 模型</strong>生成，仅用于验证流程。</span>
+                <span>当前未接入真实模型，回答将由<strong>内置测试模型</strong>生成，仅用于体验流程。</span>
                 <Link href="/settings" class="font-medium underline">去设置接入模型 →</Link>
             </div>
 
@@ -109,7 +109,7 @@ async function submitQuickAsk() {
                 />
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <span v-if="errorMsg" class="text-xs text-red-600">{{ errorMsg }}</span>
-                    <span v-else class="text-xs text-zinc-400">执行结果会写入任务与证据链，可在「任务」页查看。</span>
+                    <span v-else class="text-xs text-zinc-400">执行结果会保存到任务中，可在「任务」页查看。</span>
                     <button
                         type="submit"
                         :disabled="submitting || !prompt.trim()"
@@ -124,7 +124,7 @@ async function submitQuickAsk() {
                 <a href="/register" class="font-medium underline">注册</a>
                 或
                 <a href="/login" class="font-medium underline">登录</a>
-                ，系统将自动置备默认工作空间与 Agent。
+                ，系统会自动为你准备好默认的工作区与智能体。
             </div>
         </section>
 
@@ -150,7 +150,7 @@ async function submitQuickAsk() {
                 v-else
                 class="rounded-xl border border-dashed border-zinc-200 bg-white px-4 py-6 text-center text-xs text-zinc-400"
             >
-                还没有任务。用 Quick Ask 或「新建任务」开始。
+                还没有任务。用快速提问或「新建任务」开始。
             </p>
         </section>
 

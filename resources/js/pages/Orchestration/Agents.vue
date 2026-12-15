@@ -154,7 +154,7 @@ async function createAgent() {
     if (json.code === 0) {
         showCreate.value = false;
         resetCreateForm();
-        toast.success('Agent 已创建');
+        toast.success('智能体已创建');
         await load();
         return;
     }
@@ -177,13 +177,13 @@ async function confirmArchive() {
 </script>
 
 <template>
-    <AppShell v-bind="props" title="编排 · Agents" @ready="load" @context-changed="load">
-        <p class="mb-3 text-xs text-zinc-500">配置可复用的 Agent；删除即归档，版本表仍为 Append-Only。工具为进程内建目录，不可用户自建。</p>
+    <AppShell v-bind="props" title="编排 · 智能体" @ready="load" @context-changed="load">
+        <p class="mb-3 text-xs text-zinc-500">配置可复用的智能体；删除即归档，历史版本会保留。工具为系统内置，暂不支持自建。</p>
         <nav class="mb-4 flex flex-wrap gap-1.5">
             <button
                 v-for="p in [
-                    { key: 'agents', label: 'Agents' },
-                    { key: 'tools', label: 'Tools' },
+                    { key: 'agents', label: '智能体' },
+                    { key: 'tools', label: '工具' },
                 ]"
                 :key="p.key"
                 type="button"
@@ -198,15 +198,15 @@ async function confirmArchive() {
         <template v-if="panel === 'tools'">
             <section class="rounded-xl border border-zinc-200 bg-white p-5">
                 <h2 class="text-sm font-medium">内建工具目录（只读）</h2>
-                <p class="mt-1 text-[11px] text-zinc-500">勾选授权在 Agents 表单完成；MCP 工具仅在运行时挂载后可用，此处不列出。</p>
+                <p class="mt-1 text-[11px] text-zinc-500">在智能体表单里勾选授权；外部工具需运行时接入，此处不展示。</p>
                 <ul class="mt-3 divide-y divide-zinc-100 text-xs">
                     <li v-for="t in catalog" :key="t.name" class="py-2.5">
                         <p class="font-mono font-medium">{{ t.name }}</p>
                         <p class="mt-0.5 text-zinc-600">{{ t.description }}</p>
                         <p class="mt-0.5 text-[11px] text-zinc-400">
-                            permission: {{ t.required_permission || '—' }}
-                            <span v-if="t.has_side_effect"> · side-effect</span>
-                            <span v-if="t.requires_approval"> · needs approval</span>
+                            所需权限：{{ t.required_permission || '—' }}
+                            <span v-if="t.has_side_effect"> · 有副作用</span>
+                            <span v-if="t.requires_approval"> · 需审批</span>
                         </p>
                     </li>
                 </ul>
@@ -216,7 +216,7 @@ async function confirmArchive() {
 
         <template v-else>
             <div class="mb-3 flex items-center justify-between gap-2">
-                <h2 class="text-sm font-medium text-zinc-800">已有 Agents</h2>
+                <h2 class="text-sm font-medium text-zinc-800">已有智能体</h2>
                 <button type="button" class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white" @click="openCreate">添加</button>
             </div>
 
@@ -234,13 +234,13 @@ async function confirmArchive() {
                     </div>
                 </li>
             </ul>
-            <p v-if="agents.length === 0" class="text-xs text-zinc-500">暂无 Agent。点击「添加」创建。</p>
+            <p v-if="agents.length === 0" class="text-xs text-zinc-500">暂无智能体。点击「添加」创建。</p>
         </template>
 
         <ResourceCreateModal
             :open="showCreate"
-            title="添加 Agent"
-            subtitle="绑定提供商 + 模型；同名模型靠提供商区分网关"
+            title="添加智能体"
+            subtitle="选择模型服务商与模型"
             @close="showCreate = false"
         >
             <form class="grid gap-2 sm:grid-cols-2" @submit.prevent="createAgent">
@@ -323,7 +323,7 @@ async function confirmArchive() {
                         v-model="createForm.instructions"
                         required
                         rows="3"
-                        placeholder="定义该 Agent 的角色、目标与行为约束（会作为系统提示词发给模型）"
+                        placeholder="描述这个智能体的职责、目标与行为要求（会作为指令发给模型）"
                         class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
                     />
                 </div>
@@ -340,8 +340,8 @@ async function confirmArchive() {
 
         <ConfirmDialog
             :open="!!archiveTargetID"
-            title="归档 Agent"
-            message="确认归档该 Agent？归档后向导与列表将不再显示，历史版本仍保留。"
+            title="归档智能体"
+            message="确认归档该智能体？归档后向导与列表将不再显示，历史版本仍保留。"
             confirm-label="归档"
             danger
             @cancel="archiveTargetID = ''"

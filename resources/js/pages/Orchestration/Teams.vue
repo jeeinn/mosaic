@@ -76,7 +76,7 @@ async function createTeam() {
         return;
     }
     if (createForm.value.members.some((m) => !m.agent_id || !m.responsibility.trim())) {
-        createError.value = '请为每位成员选择 Agent 与职责';
+        createError.value = '请为每位成员选择智能体与职责';
         return;
     }
     const json = await apiFetch('/api/v1/teams', {
@@ -91,7 +91,7 @@ async function createTeam() {
     if (json.code === 0) {
         showCreate.value = false;
         resetCreateForm();
-        toast.success('Team 已创建');
+        toast.success('团队已创建');
         await load();
         return;
     }
@@ -114,16 +114,16 @@ async function confirmArchive() {
 </script>
 
 <template>
-    <AppShell v-bind="props" title="编排 · Teams" @ready="load" @context-changed="load">
-        <p class="mb-4 text-xs text-zinc-500">勾选多个 Agent 并指定职责；删除即归档。发版进入独立页。</p>
+    <AppShell v-bind="props" title="编排 · 团队" @ready="load" @context-changed="load">
+        <p class="mb-4 text-xs text-zinc-500">选择多个智能体并指定职责；删除即归档。发版在独立页面进行。</p>
         <p v-if="agents.length === 0" class="mb-3 text-xs text-amber-700">
-            暂无 Agent，请先到
-            <a href="/orchestration/agents" class="underline">Agents</a>
+            暂无智能体，请先到
+            <a href="/orchestration/agents" class="underline">智能体</a>
             创建。
         </p>
 
         <div class="mb-3 flex items-center justify-between gap-2">
-            <h2 class="text-sm font-medium text-zinc-800">已有 Teams</h2>
+            <h2 class="text-sm font-medium text-zinc-800">已有团队</h2>
             <button
                 type="button"
                 class="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white disabled:opacity-40"
@@ -145,12 +145,12 @@ async function confirmArchive() {
                 </div>
             </li>
         </ul>
-        <p v-if="teams.length === 0" class="text-xs text-zinc-500">暂无 Team。点击「添加」创建。</p>
+        <p v-if="teams.length === 0" class="text-xs text-zinc-500">暂无团队。点击「添加」创建。</p>
 
         <ConfirmDialog
             :open="!!archiveTargetID"
-            title="归档 Team"
-            message="确认归档该 Team？归档后向导与列表将不再显示。"
+            title="归档团队"
+            message="确认归档该团队？归档后向导与列表将不再显示。"
             confirm-label="归档"
             danger
             @cancel="archiveTargetID = ''"
@@ -159,8 +159,8 @@ async function confirmArchive() {
 
         <ResourceCreateModal
             :open="showCreate"
-            title="添加 Team"
-            subtitle="勾选 Agent 并指定职责"
+            title="添加团队"
+            subtitle="选择智能体并指定职责"
             @close="showCreate = false"
         >
             <form class="space-y-2" @submit.prevent="createTeam">

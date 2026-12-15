@@ -32,7 +32,7 @@ async function submit() {
     <main class="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
         <section class="rounded-xl border border-zinc-200 bg-white p-8 shadow-xs">
             <h1 class="text-xl font-semibold text-zinc-900">注册 Mosaic</h1>
-            <p class="mt-1 text-xs text-zinc-500">首登自动置备默认组织、工作空间、调研项目与默认 Agent（0 前置配置）</p>
+            <p class="mt-1 text-xs text-zinc-500">首次登录会自动为你准备好组织、工作区、示例项目与智能体，无需任何配置</p>
 
             <form class="mt-6 space-y-4" @submit.prevent="submit">
                 <div>

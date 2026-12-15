@@ -31,7 +31,7 @@ async function submit() {
     <main class="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
         <section class="rounded-xl border border-zinc-200 bg-white p-8 shadow-xs">
             <h1 class="text-xl font-semibold text-zinc-900">登录 Mosaic</h1>
-            <p class="mt-1 text-xs text-zinc-500">登录后将自动载入你的默认工作空间</p>
+            <p class="mt-1 text-xs text-zinc-500">登录后将自动进入你的默认工作区</p>
 
             <form class="mt-6 space-y-4" @submit.prevent="submit">
                 <div>

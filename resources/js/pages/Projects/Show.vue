@@ -4,6 +4,7 @@ import { Link } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import NewMissionWizard from '@/components/NewMissionWizard.vue';
 import { apiFetch } from '@/lib/api';
+import { kindLabel } from '@/lib/labels';
 import { useToast } from '@/composables/useToast';
 import type { AppPageProps, ArtifactSummary, MissionListItem, ProjectDocument, ProjectSummary } from '@/lib/types';
 
@@ -45,12 +46,6 @@ const editDocContent = ref('');
 
 const wizardOpen = ref(false);
 
-const kindLabel: Record<string, string> = {
-    general: '通用',
-    research: '调研',
-    content: '内容',
-    development: '研发',
-};
 const statusLabel: Record<string, string> = {
     draft: '草稿',
     ready: '待执行',

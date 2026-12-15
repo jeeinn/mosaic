@@ -5,6 +5,7 @@ import AppShell from '@/layouts/AppShell.vue';
 import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import { apiFetch } from '@/lib/api';
+import { kindText } from '@/lib/labels';
 import { useToast } from '@/composables/useToast';
 import type { AppPageProps, ProjectDocument, ProjectSummary, WorkspaceSummary } from '@/lib/types';
 
@@ -204,7 +205,7 @@ async function saveDocument() {
 <template>
     <AppShell v-bind="props" title="工作区" @ready="load" @context-changed="load">
         <p class="mb-3 text-xs text-zinc-500">
-            Agent / Team / Workflow / 仓库请到
+            智能体 / 团队 / 工作流 / 仓库请到
             <a href="/orchestration/agents" class="underline">编排</a>
             配置。
         </p>
@@ -264,7 +265,7 @@ async function saveDocument() {
                             </Link>
                             <div class="flex shrink-0 items-center gap-2">
                                 <span v-if="(p.status || 'active') === 'archived'" class="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-500">已归档</span>
-                                <span class="font-mono text-zinc-500">{{ p.kind }}</span>
+                                <span class="text-zinc-500">{{ kindText(p.kind) }}</span>
                             </div>
                         </div>
                         <div class="mt-1.5 flex gap-3 text-[11px] text-zinc-500">
@@ -291,7 +292,7 @@ async function saveDocument() {
                 @change="loadDocuments"
             >
                 <option v-for="proj in projects" :key="proj.id" :value="proj.id">
-                    {{ proj.name }}（{{ proj.kind }}）
+                    {{ proj.name }}（{{ kindText(proj.kind) }}）
                 </option>
             </select>
             <ul v-if="documents.length" class="mt-3 space-y-2">
@@ -322,7 +323,7 @@ async function saveDocument() {
             </form>
         </ResourceCreateModal>
 
-        <ResourceCreateModal :open="showCreateProject" title="添加项目" subtitle="归属工作区并选择 kind" @close="showCreateProject = false">
+        <ResourceCreateModal :open="showCreateProject" title="添加项目" subtitle="归属工作区并选择类型" @close="showCreateProject = false">
             <form class="space-y-2" @submit.prevent="createProject">
                 <select v-model="projectForm.workspace_id" class="w-full rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
                     <option value="" disabled>选择工作区</option>
@@ -336,10 +337,10 @@ async function saveDocument() {
                         class="flex-1 rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
                     />
                     <select v-model="projectForm.kind" class="rounded border border-zinc-300 px-2.5 py-1.5 text-xs">
-                        <option value="general">general</option>
-                        <option value="research">research</option>
-                        <option value="content">content</option>
-                        <option value="development">development</option>
+                        <option value="general">通用</option>
+                        <option value="research">调研</option>
+                        <option value="content">内容</option>
+                        <option value="development">研发</option>
                     </select>
                 </div>
                 <input

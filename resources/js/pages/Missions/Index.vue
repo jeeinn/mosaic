@@ -4,6 +4,7 @@ import { router } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import NewMissionWizard from '@/components/NewMissionWizard.vue';
 import { apiFetch } from '@/lib/api';
+import { kindText } from '@/lib/labels';
 import type { AppPageProps, MissionListItem } from '@/lib/types';
 
 const props = defineProps<AppPageProps>();
@@ -150,13 +151,13 @@ function openDetail(m: MissionListItem) {
                     @change="onStatusChange"
                 >
                     <option value="">全部状态</option>
-                    <option value="draft">draft</option>
-                    <option value="ready">ready</option>
-                    <option value="running">running</option>
-                    <option value="waiting_approval">waiting_approval</option>
-                    <option value="completed">completed</option>
-                    <option value="cancelled">cancelled</option>
-                    <option value="failed">failed</option>
+                    <option value="draft">草稿</option>
+                    <option value="ready">待执行</option>
+                    <option value="running">执行中</option>
+                    <option value="waiting_approval">等待审批</option>
+                    <option value="completed">已完成</option>
+                    <option value="cancelled">已取消</option>
+                    <option value="failed">失败</option>
                 </select>
                 <button type="submit" class="rounded border border-zinc-300 bg-white px-2.5 py-1.5 text-xs">搜索</button>
                 <span v-if="loading" class="text-[11px] text-zinc-400">加载中…</span>
@@ -198,7 +199,7 @@ function openDetail(m: MissionListItem) {
                             </td>
                             <td class="whitespace-nowrap px-3 py-2 text-zinc-700">
                                 {{ m.project_name || '—' }}
-                                <span v-if="m.project_kind" class="text-zinc-400">（{{ m.project_kind }}）</span>
+                                <span v-if="m.project_kind" class="text-zinc-400">（{{ kindText(m.project_kind) }}）</span>
                             </td>
                             <td class="max-w-[140px] truncate px-3 py-2 text-zinc-700" :title="m.workflow_name">
                                 {{ m.workflow_name || '—' }}

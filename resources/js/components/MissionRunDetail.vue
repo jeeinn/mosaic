@@ -264,7 +264,7 @@ defineExpose({ pollRun, loadFullRun });
         </p>
 
         <div v-if="activeRun.work_items?.length" class="mt-4">
-            <p class="text-xs font-medium text-zinc-600">协作阶段（{{ activeRun.work_items.length }} 步）</p>
+            <p class="text-xs font-medium text-zinc-600">执行步骤（{{ activeRun.work_items.length }} 步）</p>
             <div class="mt-2 flex flex-wrap gap-2">
                 <span
                     v-for="wi in activeRun.work_items"
@@ -298,7 +298,7 @@ defineExpose({ pollRun, loadFullRun });
             <pre
                 v-else
                 class="overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-zinc-50 p-4 text-xs leading-relaxed text-zinc-800"
-            >{{ activeRun.executions[activeRun.executions.length - 1].error_message || '等待 Worker 调度...' }}</pre>
+            >{{ activeRun.executions[activeRun.executions.length - 1].error_message || '等待后台执行…' }}</pre>
             <details class="mt-2 text-[11px] text-zinc-500">
                 <summary class="cursor-pointer select-none text-zinc-500">技术详情（快照标识）</summary>
                 <div class="mt-1.5 flex flex-col gap-1 font-mono text-[11px] text-zinc-500">

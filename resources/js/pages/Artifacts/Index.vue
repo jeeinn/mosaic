@@ -33,7 +33,7 @@ function formatTime(v?: string): string {
     <AppShell v-bind="props" title="成果库" @ready="load" @context-changed="load">
         <section class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs sm:p-6">
             <h2 class="text-sm font-semibold">组织成果库</h2>
-            <p class="mt-1 text-xs text-zinc-500">交付产物受租户隔离，并附带内容 SHA-256。</p>
+            <p class="mt-1 text-xs text-zinc-500">成果仅本团队可见，并带有内容校验码。</p>
             <ul v-if="items.length" class="mt-4 space-y-2">
                 <li
                     v-for="art in items"
@@ -65,7 +65,7 @@ function formatTime(v?: string): string {
                     </div>
                 </li>
             </ul>
-            <p v-else class="mt-4 text-xs text-zinc-400">暂无 Artifact。</p>
+            <p v-else class="mt-4 text-xs text-zinc-400">暂无成果。</p>
 
             <div v-if="preview" class="mt-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4">
                 <div class="mb-2 flex items-center justify-between">
