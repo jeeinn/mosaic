@@ -459,4 +459,10 @@ export const zhCN: Partial<Record<MessageKey, string>> = {
     "workflow_created": "工作流已创建",
     "secret_saved": "密钥已保存",
     "model_provider_saved": "模型提供商已保存",
+    "appearance": "外观",
+    "theme": "主题",
+    "theme_auto": "跟随系统",
+    "theme_light": "浅色",
+    "theme_dark": "深色",
+    "theme_hint": "“跟随系统”会随操作系统的浅色/深色设置切换。该选择保存在当前浏览器中。",
 };

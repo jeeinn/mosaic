@@ -457,6 +457,12 @@ export const enUS = {
     "workflow_created": "Workflow created",
     "secret_saved": "Secret saved",
     "model_provider_saved": "Model provider saved",
+    "appearance": "Appearance",
+    "theme": "Theme",
+    "theme_auto": "System",
+    "theme_light": "Light",
+    "theme_dark": "Dark",
+    "theme_hint": "System follows your operating system's light or dark setting. The choice is stored in this browser.",
 } as const;
 
 export type MessageKey = keyof typeof enUS;

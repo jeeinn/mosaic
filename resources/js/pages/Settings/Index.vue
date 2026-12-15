@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import AppShell from '@/layouts/AppShell.vue';
 import { apiFetch } from '@/lib/api';
 import { useToast } from '@/composables/useToast';
+import { setThemeMode, themeMode, type ThemeMode } from '@/composables/useTheme';
 import { t } from '@/lib/i18n';
 import type {
     AppPageProps,
@@ -18,8 +19,14 @@ import type {
 const props = defineProps<AppPageProps>();
 const toast = useToast();
 
-type Tab = 'model' | 'governance' | 'integrations' | 'integrity' | 'language';
+type Tab = 'model' | 'governance' | 'integrations' | 'integrity' | 'language' | 'appearance';
 const tab = ref<Tab>('model');
+
+const themeOptions = computed<{ value: ThemeMode; label: string }[]>(() => [
+    { value: 'auto', label: t('theme_auto') },
+    { value: 'light', label: t('theme_light') },
+    { value: 'dark', label: t('theme_dark') },
+]);
 
 const secrets = ref<SecretSummary[]>([]);
 const secretName = ref('');
@@ -306,6 +313,7 @@ function statusLabel(status: string): string {
                     { key: 'integrations', label: t('notifications_and_external_tools') },
                     { key: 'integrity', label: t('integrity_checks') },
                     { key: 'language', label: t('language') },
+                    { key: 'appearance', label: t('appearance') },
                 ]"
                 :key="tabItem.key"
                 type="button"
@@ -510,6 +518,23 @@ function statusLabel(status: string): string {
                 </button>
                 <span v-if="switchingLocale" class="self-center text-xs text-zinc-400">{{ t('switching') }}</span>
             </div>
+        </section>
+
+        <section v-else-if="tab === 'appearance'" class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
+            <h2 class="text-sm font-semibold">{{ t('theme') }}</h2>
+            <div class="mt-3 flex flex-wrap gap-2">
+                <button
+                    v-for="opt in themeOptions"
+                    :key="opt.value"
+                    type="button"
+                    class="rounded-md px-3 py-1.5 text-xs font-medium"
+                    :class="themeMode === opt.value ? 'bg-zinc-900 text-white' : 'bg-white text-zinc-600 ring-1 ring-zinc-200'"
+                    @click="setThemeMode(opt.value)"
+                >
+                    {{ opt.label }}
+                </button>
+            </div>
+            <p class="mt-3 text-xs text-zinc-500">{{ t('theme_hint') }}</p>
         </section>
     </AppShell>
 </template>

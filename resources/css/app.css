@@ -2,3 +2,63 @@
 
 @source '../js';
 @source not '../../storage';
+
+/* Class-based dark mode: the Theme setting (and the pre-paint script in
+   app.html) toggles `.dark` on <html>. Without this, `dark:` utilities would key
+   off prefers-color-scheme and disagree with the palette below. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+    color-scheme: light;
+}
+
+/* The UI is a monochrome zinc ramp, so remapping the palette variables under
+   `.dark` re-themes every existing utility (`bg-white`, `text-zinc-900`,
+   `border-zinc-200`, …) without touching a single template. Accent ramps are
+   retuned too: chips keep light-on-tint text, and `bg-emerald-700 text-white`
+   style buttons land on a light accent with dark text. */
+.dark {
+    color-scheme: dark;
+
+    --color-white: #17171a;
+    --color-zinc-50: #0b0b0d;
+    --color-zinc-100: #202024;
+    --color-zinc-200: #2a2a2f;
+    --color-zinc-300: #3f3f46;
+    --color-zinc-400: #70707a;
+    --color-zinc-500: #9b9ba4;
+    --color-zinc-600: #b4b4bb;
+    --color-zinc-700: #d0d0d6;
+    --color-zinc-800: #e4e4e7;
+    --color-zinc-900: #fafafa;
+
+    --color-emerald-50: #06281f;
+    --color-emerald-200: #12513c;
+    --color-emerald-700: #34d399;
+
+    --color-red-50: #2b1214;
+    --color-red-200: #4d1d20;
+    --color-red-300: #7f2529;
+    --color-red-600: #f87171;
+    --color-red-700: #fca5a5;
+
+    --color-amber-50: #2a1f08;
+    --color-amber-100: #33250a;
+    --color-amber-200: #4a3309;
+    --color-amber-300: #5c3f0b;
+    --color-amber-700: #fbbf24;
+    --color-amber-800: #fcd34d;
+    --color-amber-900: #fde68a;
+}
+
+/* Opacity variants (`bg-white/95`, `bg-zinc-900/40`) are compiled to literal hex
+   plus color-mix, so they do not follow the variables above. Give the two that
+   matter an explicit dark value: the sticky header keeps its frosted look, and
+   modal scrims still dim the page. */
+.dark .bg-white\/95 {
+    background-color: color-mix(in lab, var(--color-white) 95%, transparent);
+}
+
+.dark .bg-zinc-900\/40 {
+    background-color: rgb(0 0 0 / 0.6);
+}
