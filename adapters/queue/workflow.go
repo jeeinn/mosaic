@@ -10,6 +10,7 @@ import (
 	"mosaic/application/ports"
 	dommsn "mosaic/domain/mission"
 	"mosaic/domain/tenancy"
+	domwf "mosaic/domain/workflow"
 )
 
 type TeamOrchestratorRunner interface {
@@ -68,17 +69,52 @@ func (w MultiAgentMissionWorkflow) Handle(run *workflow.Run) error {
 		return err
 	}
 
-	var stepFailure string
-	for _, item := range planRes.Items {
-		wi := item
-		err := run.Do("work-item-"+wi.WorkItemID, func(ctx context.Context) error {
-			orch := resolveOrchestrator(ctx)
-			ctx = tenancy.WithRequestID(tenancy.WithTenant(ctx, tc), w.RequestID)
-			return orch.ExecuteWorkItemStep(ctx, tc, w.MissionRunID, wi.WorkItemID)
-		}, workflow.Tries(1))
-		if err != nil {
-			stepFailure = err.Error()
+	// One worker, readiness order (ARCHITECTURE.md §4.3b). A failed branch blocks
+	// only its dependents; siblings that are already ready still run.
+	stepFailure := ""
+	succeeded := map[string]bool{}
+	failed := map[string]bool{}
+	left := make([]orchestrator.PlannedWorkItem, len(planRes.Items))
+	copy(left, planRes.Items)
+	for len(left) > 0 {
+		nodes := make([]domwf.WorkNode, len(left))
+		byKey := make(map[string]orchestrator.PlannedWorkItem, len(left))
+		for i, item := range left {
+			nodes[i] = domwf.WorkNode{Key: item.NodeKey, DependsOn: item.DependsOn}
+			byKey[item.NodeKey] = item
+		}
+		ready, waiting, blocked := domwf.PartitionReady(nodes, succeeded, failed)
+		for _, node := range blocked {
+			failed[node.Key] = true
+			if stepFailure == "" {
+				stepFailure = "upstream dependency failed for " + node.Key
+			}
+		}
+		if len(ready) == 0 {
+			if len(waiting) > 0 && stepFailure == "" {
+				stepFailure = "dag has no ready work item"
+			}
 			break
+		}
+		for _, node := range ready {
+			wi := byKey[node.Key]
+			err := run.Do("work-item-"+wi.WorkItemID, func(ctx context.Context) error {
+				orch := resolveOrchestrator(ctx)
+				ctx = tenancy.WithRequestID(tenancy.WithTenant(ctx, tc), w.RequestID)
+				return orch.ExecuteWorkItemStep(ctx, tc, w.MissionRunID, wi.WorkItemID)
+			}, workflow.Tries(1))
+			if err != nil {
+				failed[wi.NodeKey] = true
+				if stepFailure == "" {
+					stepFailure = err.Error()
+				}
+				continue
+			}
+			succeeded[wi.NodeKey] = true
+		}
+		left = left[:0]
+		for _, node := range waiting {
+			left = append(left, byKey[node.Key])
 		}
 	}
 

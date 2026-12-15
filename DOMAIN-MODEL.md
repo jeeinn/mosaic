@@ -124,7 +124,8 @@ Organization (org_)
 - **多仓执行语义（Development）**：列表按 `id ASC` 稳定排序。执行时按序克隆**全部**已登记仓到 `storage/clones/{workspace}/{project}/{run}/{repo_id}/`；**第一项 = primary**（`sandbox.test.run` 默认 cwd）；每仓解析 DeployCredential（SSH）或回退历史 HTTPS `secret_id`；任一仓克隆失败则该 WorkItem 失败。受控 push 仅 `ai/task-*` 分支。不做并行分仓、跨仓统一 diff、Agent↔Repo ACL、自动 PR。
 - **归档**：Agent / Team / WorkflowTemplate 的产品「删除」= `status=archived`；列表与向导下拉仅显 `active`；版本表仍 Append-Only（禁止物理删 version 行）。
 - **结构化发起**：`POST /api/v1/team-missions` 以 `project_id` + `workflow_template_id` + `goal` 为主；可选 `execute_now`（默认 `true`）。`false` 时仅建 `ready` Mission（持久化 `workflow_template_id`），不建 Run；`POST /api/v1/missions/{id}/execute` 再建 Run 并启动。`team_id` 可空：有覆盖工作流钉死 Agent 的 Team 则绑定；否则 **`team_id=NULL` 独立 Agent**（`default_agent_id` + 工作流 `agent_id` / 组织可用 Agent，`team_version_id` 可空）。显式传入的 `team_id` 仍须覆盖计划内 Agent。Development preset 入参为 `project_id`（+ topic），拒绝裸 `repo_url` 成功路径；`<1` 仓则明确错误。
-- **StageSpec**：可选 `agent_id` / `responsibility` / **`stage_role`**；Planner 优先显式 `agent_id`，否则回退职责匹配。
+- **StageSpec**：可选 `agent_id` / `responsibility` / **`stage_role`** / **`depends_on`**。Planner 优先显式 `agent_id`，再按职责，再按阶段名；三者都空则报错，禁止 `idx % len` 静默改派。`depends_on` 是同一版本内的阶段名。整份版本都没写 `depends_on` 时，每个节点依赖上一个非审批阶段。任一阶段写了 `depends_on` 之后，空列表表示没有上游（可以和其他根并行），非空列表只连到点名的阶段。成环与悬空依赖由既有 DAG 校验拒绝。
+- **配置快照 `schema_version`（P2-1 起为 1）**：新 Run 的配置根载荷必须带 `schema_version=1`、既有四段配置引用、`plan_snapshot`，以及 `context.manifest_hash`（尚无上下文时为空字符串）。缺 `schema_version` 的历史快照视为版本 0，完整性校验不重算其哈希。V1.6-B 只填写 `manifest_hash`，不改变载荷形状。Manifest 正文将来落独立 Append-Only 表，不写入 `evidence_ledger`。
 - **`stage_role`（V1.5 / P2-2，显式语义，禁止再靠阶段名猜）**：取值 `planning｜research｜report｜writing｜develop｜test｜review｜other`，落 `workflow_versions.stages_json` 与 `work_items.stage_role`。执行器按 **role** 决定特殊行为（`report/writing` 的提示前缀、`develop/test` 的仓库克隆与 `sandbox.test.run` 工作目录）；`stage_name` 仅作展示，用户可任意重命名而不改变行为。
 - **兼容与回退**：`stage_role` 为空时按旧规则从 `stage_name`（`report`/`writing`/`develop`/`test`）推断，仅用于历史版本；新建/改版工作流必须显式写入 role。`human_approval` 阶段以 `requires_approval=true` 为准，名称判断仅为兼容。
 - **JSON 列消费**：`tool_calls_json` / `payload_json` / 快照类列在跨库（SQLite TEXT vs PG JSONB）回读时空白可能不同；**禁止**把 DB 原文当字符串参与哈希/幂等/测试断言，须先 `json.Unmarshal`（或 Canonical JSON）再比较。框架表 `sessions` / `jobs` / `cache` / `workflow_*` 由 Laravel Go 管理：`sessions.user_id` 必须为 TEXT（与 `usr_` ULID 对齐）；其余框架表类型豁免业务十条禁令但不得被业务代码依赖其方言特性。
@@ -251,7 +252,7 @@ Organization (org_)
 3. **`agent_version_ids`**（参与的所有 `agv_` 集合，含 Instructions / Model / Policies）+ `agents_snapshot_hash`
 4. **`mission_plan_snapshot`**（经 Orchestrator 验证通过的 DAG JSON 与运行参数限制，如 max_tokens / max_cost / timeout）+ `plan_snapshot_hash`
 
-上述四项合成为 `MissionRun` 的 **配置根哈希 `config_snapshot_hash`**（`run_snapshots` 表，Append-Only）。
+上述四项合成为 `MissionRun` 的 **配置根哈希 `config_snapshot_hash`**（`run_snapshots` 表，Append-Only）。自 P2-1 起，参与哈希的 Canonical JSON 另含 `schema_version`（新 Run 为 `1`）与 `context.manifest_hash`（空字符串直到 V1.6-B 写入真实清单哈希）。历史行没有这两个字段，按版本 0 原样校验。
 
 ### 6.2 执行快照与 Run 内局部哈希链
 

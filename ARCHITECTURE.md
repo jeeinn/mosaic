@@ -201,6 +201,13 @@ ExecutionLoop (护栏检查：循环次数/Token/超时/取消)
 - 历史数据用迁移回填（`report/writing/develop/test` 按名映射），空 role 才走名称回退，且该回退不用于新版本；
 - Human Gate 以 `requires_approval` 判定，不再依赖 `human_approval` 这个字面量。
 
+### 4.3b 阶段依赖与就绪调度（P2-1）
+
+- `StageSpec.depends_on` 引用同一 `WorkflowVersion` 内的阶段名。整份版本都没写该字段时，生成器把节点连到上一个非审批阶段，既有线性预设不变。任一阶段写了依赖后，空列表是根节点，非空列表只连到点名的阶段。
+- Agent 匹配顺序：阶段 `agent_id` → 成员职责 → 阶段名。仍无匹配则计划失败，不按成员下标轮转。
+- Durable Workflow 仍是单个 worker：按依赖领取就绪 WorkItem。一个分支失败只阻塞它的下游，不取消无关兄弟；汇聚节点等全部依赖 `succeeded`。不在 SQLite 写池 = 1 上改成多 worker 真并行。
+- `workflows.Start` 发生在建 Run 的事务提交之后。`Start` 返回错误时，该 Run 从 `queued` CAS 到 `failed`。`Start` 已成功则不改状态。
+
 ### 4.4 MVP 内置工具集
 
 所有内置工具必须显式声明：`name`、`description`、`input_schema`、`required_permission`、`timeout`、`has_side_effect`、`requires_approval`。

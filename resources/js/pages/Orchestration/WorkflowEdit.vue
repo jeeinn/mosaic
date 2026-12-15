@@ -53,6 +53,7 @@ type StageDraft = {
     agent_id: string;
     responsibility: string;
     stage_role: string;
+    depends_on: string[];
     nameMode: 'preset' | 'custom';
 };
 
@@ -66,6 +67,7 @@ function toDraft(partial: Partial<StageDraft> & { name?: string }): StageDraft {
         agent_id: partial.agent_id || '',
         responsibility: partial.responsibility || '',
         stage_role: deriveRole(name, partial.stage_role),
+        depends_on: [...(partial.depends_on || [])],
         nameMode: name && !isPreset ? 'custom' : 'preset',
     };
 }
@@ -140,17 +142,36 @@ function onApprovalToggle(st: StageDraft) {
     }
 }
 
+function otherStageNames(idx: number): string[] {
+    const own = editStages.value[idx]?.name.trim();
+    const names: string[] = [];
+    editStages.value.forEach((s, i) => {
+        const name = s.name.trim();
+        if (i !== idx && name && name !== own && !names.includes(name)) names.push(name);
+    });
+    return names;
+}
+
+function toggleDep(st: StageDraft, name: string) {
+    const has = st.depends_on.includes(name);
+    st.depends_on = has ? st.depends_on.filter((d) => d !== name) : [...st.depends_on, name];
+}
+
 function normalizeStages(stages: StageDraft[]) {
     return stages
         .filter((s) => s.name.trim())
-        .map((s) => ({
-            name: s.name.trim(),
-            required: s.required !== false,
-            requires_approval: !!s.requires_approval,
-            agent_id: s.agent_id || undefined,
-            responsibility: s.responsibility.trim() || undefined,
-            stage_role: s.stage_role || undefined,
-        }));
+        .map((s) => {
+            const deps = (s.depends_on || []).map((d) => d.trim()).filter((d) => d && d !== s.name.trim());
+            return {
+                name: s.name.trim(),
+                required: s.required !== false,
+                requires_approval: !!s.requires_approval,
+                agent_id: s.agent_id || undefined,
+                responsibility: s.responsibility.trim() || undefined,
+                stage_role: s.stage_role || undefined,
+                depends_on: deps.length ? deps : undefined,
+            };
+        });
 }
 
 async function load() {
@@ -176,6 +197,8 @@ async function load() {
                       requires_approval: !!s.requires_approval,
                       agent_id: s.agent_id || '',
                       responsibility: s.responsibility || '',
+                      stage_role: s.stage_role || '',
+                      depends_on: s.depends_on || [],
                   }),
               )
             : [emptyStage()];
@@ -251,6 +274,14 @@ async function publish() {
                         <option v-for="agt in agents" :key="agt.id" :value="agt.id">{{ agt.name }}</option>
                     </select>
                     <input v-model="st.responsibility" placeholder="职责（可选）" class="rounded border border-zinc-300 px-2 py-1 text-xs" />
+                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-600 lg:col-span-4">
+                        <span>依赖</span>
+                        <span v-if="otherStageNames(idx).length === 0">（无其他阶段时沿用上一阶段）</span>
+                        <label v-for="other in otherStageNames(idx)" :key="other" class="flex items-center gap-1">
+                            <input type="checkbox" :checked="st.depends_on.includes(other)" @change="toggleDep(st, other)" />
+                            {{ other }}
+                        </label>
+                    </div>
                     <div class="flex flex-wrap items-center gap-2 text-xs">
                         <label class="flex items-center gap-1">
                             <input v-model="st.requires_approval" type="checkbox" @change="onApprovalToggle(st)" />

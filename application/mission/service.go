@@ -298,12 +298,7 @@ func (s *Service) SubmitQuickAsk(ctx context.Context, tc tenancy.TenantContext, 
 		"agent_version_hash": agentVer.PayloadHash,
 	}
 	_, planJSON, _ := shared.PayloadHash(planPayload)
-	configSnapPayload := map[string]any{
-		"workflow_version_id": "",
-		"team_version_id":     "",
-		"agent_version_ids":   agentIDs,
-		"plan_snapshot":       planPayload,
-	}
+	configSnapPayload := domgov.ConfigSnapshotV1("", "", "", "", agentIDs, planPayload)
 	configSnapHash, configSnapCanonical, err := shared.PayloadHash(configSnapPayload)
 	if err != nil {
 		return QuickAskResult{}, err

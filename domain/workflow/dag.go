@@ -129,6 +129,44 @@ func ValidatePlan(plan MissionPlan, stages []StageSpec, allowedAgentIDs map[stri
 	return ordered, nil
 }
 
+// WorkNode is one schedulable step. DependsOn holds other node keys.
+type WorkNode struct {
+	Key       string
+	DependsOn []string
+}
+
+// PartitionReady splits nodes into those whose dependencies are done, those still
+// waiting, and those blocked because a dependency failed. A single worker runs
+// the ready set one by one; a failed sibling must not cancel the rest of that set.
+func PartitionReady(nodes []WorkNode, succeeded, failed map[string]bool) (ready, waiting, blocked []WorkNode) {
+	for _, n := range nodes {
+		depFailed := false
+		waitingOn := false
+		for _, dep := range n.DependsOn {
+			dep = strings.TrimSpace(dep)
+			if dep == "" {
+				continue
+			}
+			if failed[dep] {
+				depFailed = true
+				break
+			}
+			if !succeeded[dep] {
+				waitingOn = true
+			}
+		}
+		switch {
+		case depFailed:
+			blocked = append(blocked, n)
+		case waitingOn:
+			waiting = append(waiting, n)
+		default:
+			ready = append(ready, n)
+		}
+	}
+	return ready, waiting, blocked
+}
+
 // IsDAGError reports whether err is a DAG validation error.
 func IsDAGError(err error) bool {
 	return errors.Is(err, ErrEmptyPlan) ||

@@ -16,6 +16,9 @@ type StageSpec struct {
 	Responsibility   string `json:"responsibility,omitempty"`
 	// StageRole drives execution semantics; Name is display-only (ARCHITECTURE.md §4.3a, P2-2).
 	StageRole string `json:"stage_role,omitempty"`
+	// DependsOn names other stages in the same version (ARCHITECTURE.md §4.3b, P2-1).
+	// An entirely empty set across the version keeps the legacy linear chain.
+	DependsOn []string `json:"depends_on,omitempty"`
 }
 
 // Stage roles: the single source of stage semantics. Renaming a stage must never change behaviour.

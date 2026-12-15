@@ -86,10 +86,11 @@ type MissionListItem struct {
 }
 
 type PlannedWorkItem struct {
-	WorkItemID string `json:"work_item_id"`
-	NodeKey    string `json:"node_key"`
-	StageName  string `json:"stage_name"`
-	StageRole  string `json:"stage_role,omitempty"`
+	WorkItemID string   `json:"work_item_id"`
+	NodeKey    string   `json:"node_key"`
+	StageName  string   `json:"stage_name"`
+	StageRole  string   `json:"stage_role,omitempty"`
+	DependsOn  []string `json:"depends_on,omitempty"`
 }
 
 type PlanFreezeResult struct {
@@ -368,6 +369,19 @@ func normalizeStages(stages []domwf.StageSpec) ([]domwf.StageSpec, error) {
 		if role == "" {
 			role = domwf.ResolveStageRole("", name)
 		}
+		deps := make([]string, 0, len(st.DependsOn))
+		seenDep := map[string]bool{}
+		for _, dep := range st.DependsOn {
+			dep = strings.TrimSpace(dep)
+			if dep == "" || seenDep[strings.ToLower(dep)] {
+				continue
+			}
+			if strings.EqualFold(dep, name) {
+				return nil, fmt.Errorf("%w: stage %q cannot depend on itself", shared.ErrInvalidArgument, name)
+			}
+			seenDep[strings.ToLower(dep)] = true
+			deps = append(deps, dep)
+		}
 		out = append(out, domwf.StageSpec{
 			Name:             name,
 			Required:         st.Required,
@@ -375,6 +389,7 @@ func normalizeStages(stages []domwf.StageSpec) ([]domwf.StageSpec, error) {
 			AgentID:          strings.TrimSpace(st.AgentID),
 			Responsibility:   strings.TrimSpace(st.Responsibility),
 			StageRole:        role,
+			DependsOn:        deps,
 		})
 	}
 	return out, nil
@@ -695,7 +710,7 @@ func (s *Service) SubmitTeamMission(ctx context.Context, tc tenancy.TenantContex
 
 	wfID, err := s.workflows.Start(ctx, s.wfFactory.NewTeamMissionWorkflow(tc, run.ID))
 	if err != nil {
-		return SubmitTeamMissionResult{}, fmt.Errorf("start durable team workflow: %w", err)
+		return SubmitTeamMissionResult{}, s.failQueuedRun(ctx, tc, run.ID, fmt.Errorf("start durable team workflow: %w", err))
 	}
 
 	return SubmitTeamMissionResult{
@@ -775,7 +790,7 @@ func (s *Service) ExecuteMission(ctx context.Context, tc tenancy.TenantContext, 
 	}
 	started, err := s.workflows.Start(ctx, s.wfFactory.NewTeamMissionWorkflow(tc, run.ID))
 	if err != nil {
-		return SubmitTeamMissionResult{}, fmt.Errorf("start durable team workflow: %w", err)
+		return SubmitTeamMissionResult{}, s.failQueuedRun(ctx, tc, run.ID, fmt.Errorf("start durable team workflow: %w", err))
 	}
 	return SubmitTeamMissionResult{Mission: msn, MissionRun: &run, WorkflowID: started}, nil
 }
@@ -785,6 +800,18 @@ type MissionListPage struct {
 	Total    int               `json:"total"`
 	Page     int               `json:"page"`
 	PageSize int               `json:"page_size"`
+}
+
+// failQueuedRun records that the durable workflow never started. The run would
+// otherwise stay queued with nothing to advance it (P2-3).
+func (s *Service) failQueuedRun(ctx context.Context, tc tenancy.TenantContext, runID string, cause error) error {
+	if cause == nil {
+		return nil
+	}
+	if err := s.missions.TransitionRunStatus(ctx, tc, runID, dommsn.RunQueued, dommsn.RunFailed, cause.Error(), s.clock.NowUTC()); err != nil {
+		return fmt.Errorf("%w (mark run failed: %v)", cause, err)
+	}
+	return cause
 }
 
 func (s *Service) ListMissions(ctx context.Context, tc tenancy.TenantContext, page, pageSize int, statusFilter, query string) (MissionListPage, error) {
@@ -912,7 +939,12 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 		}
 	}
 
-	plan := buildDefaultDAGPlan(msn.Goal, members, stages)
+	plan, err := buildDefaultDAGPlan(msn.Goal, members, stages)
+	if err != nil {
+		_ = s.missions.TransitionRunStatus(ctx, tc, run.ID, dommsn.RunPlanning, dommsn.RunFailed, err.Error(), s.clock.NowUTC())
+		_ = s.missions.TransitionMissionStatus(ctx, tc, msn.ID, dommsn.MissionRunning, dommsn.MissionFailed, s.clock.NowUTC())
+		return PlanFreezeResult{}, err
+	}
 
 	orderedNodes, err := s.validatePlanWithMembers(ctx, tc, members, wfVer.ID, plan)
 	if err != nil {
@@ -967,19 +999,13 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 			NodeKey:    wi.NodeKey,
 			StageName:  wi.StageName,
 			StageRole:  wi.StageRole,
+			DependsOn:  deps,
 		})
 	}
 
 	_, agentIDsJSON, _ := shared.PayloadHash(agentVerIDs)
 	_, planJSON, _ := shared.PayloadHash(orderedNodes)
-	configSnapPayload := map[string]any{
-		"workflow_version_id": wfVer.ID,
-		"workflow_hash":       wfVer.PayloadHash,
-		"team_version_id":     teamVerID,
-		"team_hash":           teamHash,
-		"agent_version_ids":   agentVerIDs,
-		"plan_snapshot":       orderedNodes,
-	}
+	configSnapPayload := domgov.ConfigSnapshotV1(wfVer.ID, wfVer.PayloadHash, teamVerID, teamHash, agentVerIDs, orderedNodes)
 	configHash, configCanonical, err := shared.PayloadHash(configSnapPayload)
 	if err != nil {
 		return PlanFreezeResult{}, err
@@ -1466,7 +1492,7 @@ func (s *Service) buildPlanForMembers(ctx context.Context, tc tenancy.TenantCont
 	if err := json.Unmarshal([]byte(wfVer.StagesJSON), &stages); err != nil {
 		return domwf.MissionPlan{}, err
 	}
-	return buildDefaultDAGPlan(goal, members, stages), nil
+	return buildDefaultDAGPlan(goal, members, stages)
 }
 
 func (s *Service) validatePlanWithMembers(ctx context.Context, tc tenancy.TenantContext, members []domtm.MemberSpec, wfVerID string, plan domwf.MissionPlan) ([]domwf.PlanNode, error) {
@@ -1559,7 +1585,7 @@ func (s *Service) buildPlanForVersions(ctx context.Context, tc tenancy.TenantCon
 	if err := json.Unmarshal([]byte(wfVer.StagesJSON), &stages); err != nil {
 		return domwf.MissionPlan{}, err
 	}
-	return buildDefaultDAGPlan(goal, members, stages), nil
+	return buildDefaultDAGPlan(goal, members, stages)
 }
 
 func (s *Service) validateCandidatePlan(ctx context.Context, tc tenancy.TenantContext, teamVerID, wfVerID string, plan domwf.MissionPlan) ([]domwf.PlanNode, error) {
@@ -1904,51 +1930,83 @@ func stageTitle(name string) string {
 	return name
 }
 
-func buildDefaultDAGPlan(goal string, members []domtm.MemberSpec, stages []domwf.StageSpec) domwf.MissionPlan {
-	enabled := make([]domtm.MemberSpec, 0, len(members))
+func buildDefaultDAGPlan(goal string, members []domtm.MemberSpec, stages []domwf.StageSpec) (domwf.MissionPlan, error) {
 	byResp := make(map[string]string, len(members))
 	for _, m := range members {
 		if memberActive(m) {
-			enabled = append(enabled, m)
 			byResp[strings.ToLower(m.Responsibility)] = m.AgentID
 		}
 	}
 
-	nodes := make([]domwf.PlanNode, 0, len(stages))
-	var prevKey string
+	type staged struct {
+		spec domwf.StageSpec
+		idx  int
+		name string
+		key  string
+	}
+	built := make([]staged, 0, len(stages))
+	nameToKey := make(map[string]string, len(stages))
+	graphMode := false
 	for idx, st := range stages {
-		stageName := strings.ToLower(strings.TrimSpace(st.Name))
-		if stageName == "" || domwf.IsApprovalStage(st) {
+		name := strings.ToLower(strings.TrimSpace(st.Name))
+		if name == "" || domwf.IsApprovalStage(st) {
 			continue
 		}
-		agentID := strings.TrimSpace(st.AgentID)
+		if _, dup := nameToKey[name]; dup {
+			return domwf.MissionPlan{}, fmt.Errorf("%w: duplicate stage name %q", shared.ErrInvalidArgument, st.Name)
+		}
+		key := fmt.Sprintf("stage_%02d_%s", idx+1, name)
+		nameToKey[name] = key
+		for _, dep := range st.DependsOn {
+			if strings.TrimSpace(dep) != "" {
+				graphMode = true
+			}
+		}
+		built = append(built, staged{spec: st, idx: idx, name: name, key: key})
+	}
+
+	nodes := make([]domwf.PlanNode, 0, len(built))
+	var prevKey string
+	for _, st := range built {
+		agentID := strings.TrimSpace(st.spec.AgentID)
 		if agentID == "" {
-			if resp := strings.ToLower(strings.TrimSpace(st.Responsibility)); resp != "" {
+			if resp := strings.ToLower(strings.TrimSpace(st.spec.Responsibility)); resp != "" {
 				agentID = byResp[resp]
 			}
 		}
 		if agentID == "" {
-			agentID = byResp[stageName]
+			agentID = byResp[st.name]
 		}
-		if agentID == "" && len(enabled) > 0 {
-			agentID = enabled[idx%len(enabled)].AgentID
+		if agentID == "" {
+			return domwf.MissionPlan{}, fmt.Errorf("%w: stage %q has no matching agent", shared.ErrInvalidArgument, st.spec.Name)
 		}
-		key := fmt.Sprintf("stage_%02d_%s", idx+1, stageName)
 		var deps []string
-		if prevKey != "" {
+		if graphMode {
+			for _, depName := range st.spec.DependsOn {
+				depName = strings.ToLower(strings.TrimSpace(depName))
+				if depName == "" {
+					continue
+				}
+				depKey, ok := nameToKey[depName]
+				if !ok {
+					return domwf.MissionPlan{}, fmt.Errorf("%w: stage %q depends on unknown %q", shared.ErrInvalidArgument, st.spec.Name, depName)
+				}
+				deps = append(deps, depKey)
+			}
+		} else if prevKey != "" {
 			deps = []string{prevKey}
 		}
 		nodes = append(nodes, domwf.PlanNode{
-			Key:         key,
-			Title:       fmt.Sprintf("%s: %s", stageTitle(stageName), goal),
-			Description: fmt.Sprintf("Execute stage %q for mission goal: %s", stageName, goal),
-			Stage:       stageName,
-			Role:        domwf.ResolveStageRole(st.StageRole, st.Name),
+			Key:         st.key,
+			Title:       fmt.Sprintf("%s: %s", stageTitle(st.name), goal),
+			Description: fmt.Sprintf("Execute stage %q for mission goal: %s", st.name, goal),
+			Stage:       st.name,
+			Role:        domwf.ResolveStageRole(st.spec.StageRole, st.spec.Name),
 			AgentID:     agentID,
 			DependsOn:   deps,
-			Priority:    len(stages) - idx,
+			Priority:    len(stages) - st.idx,
 		})
-		prevKey = key
+		prevKey = st.key
 	}
-	return domwf.MissionPlan{Nodes: nodes}
+	return domwf.MissionPlan{Nodes: nodes}, nil
 }

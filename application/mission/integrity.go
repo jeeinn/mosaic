@@ -121,6 +121,8 @@ func (s *Service) VerifyRunIntegrity(ctx context.Context, tc tenancy.TenantConte
 		}
 
 		if idx == 0 {
+			// Compare the stored hashes. Payloads written before schema_version 1 omit
+			// that field (version 0) and are not rewritten.
 			if entry.RecordType != domgov.EvidenceConfigSnapshot || entry.PayloadHash != snap.ConfigSnapshotHash {
 				report.Issues = append(report.Issues, "genesis evidence entry does not match run_snapshot.config_snapshot_hash")
 			}
