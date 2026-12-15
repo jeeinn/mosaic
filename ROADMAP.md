@@ -339,7 +339,7 @@
 | 序 | 项 | 依赖 |
 |---|---|---|
 | 1 | **V1.5-P2-1** ✅ 真 DAG，同批 **P2-3**（`workflows.Start` 失败则 Run `queued→failed`） | 已落地（2026-12-15，见 §3.8 落地记录）。V1.6 产品面可开工 |
-| 2 | **V1.6-A** Project 工作台（三 Tab，零新表） | 与 P2-1 无技术依赖；已开工（契约见下） |
+| 2 | **V1.6-A** ✅ Project 工作台（三 Tab，零新表） | 已落地（2026-12-15，见契约与 AC-15） |
 | 3 | **V1.6-B** 上下文最小闭环 | 快照已是 `schema_version=1`；只填写 `context.manifest_hash`，不改载荷形状 |
 
 Manifest 正文将来落独立 Append-Only 表，不写入 `evidence_ledger`。PRD 验收从 **AC-15** 续编，不使用提案里的 `AC-16-*`。
