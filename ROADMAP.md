@@ -345,6 +345,8 @@
 Manifest 正文落 `run_context_manifests`（Append-Only），不写入 `evidence_ledger`。PRD 在 AC-15 之后续编为 **AC-16**、**AC-17**，不使用提案里的 `AC-16-*`。
 
 > **V1.6-B 契约（2026-12-15，先文档后实现）**：表 `mission_context_refs`（`mcr_`，草稿可增删）、`mission_relationships`（`msr_`，只写 `derived_from`）、`run_context_manifests`（`rcm_`，Append-Only）。引用仅 `document` / `artifact`，且必须与 Mission 同项目。Run 创建时把 Document 当时正文和 Artifact 的 `id+SHA-256` 写入清单，`config` 载荷只填 `context.manifest_hash`。执行器把清单节选拼进提示词。向导步骤可选且默认收起。「基于此任务继续」是向导预填，不是新接口。验收：AC-16、AC-17。负面测试：跨项目/跨租户引用拒绝、已有 Run 后增删拒绝、改资料后历史哈希不变。
+>
+> **任务补挂契约（2026-12-15，V1.6 收官项）**：`PATCH /api/v1/missions/{mission}`，body 仅 `{project_id}`。规则：同租户目标 Project 必须存在；任务无上下文引用、无 `derived_from`（任一方向）才允许；有 Run 时同事务迁移其产物的 `project_id`；冻结清单不动；不允许清空。验收：AC-18。负面测试：带引用/带关系拒绝、跨租户拒绝、产物随迁断言。**已落地（2026-12-15）**：服务在 `orchestrator.UpdateMissionProject`（引用/关系门禁 + 事务随迁），任务详情「改项目/挂到项目」入口随上下文块联动显隐；`TestV16MissionReassign{Project,Denied}` 双库绿。**裁决 §8 全部开放项至此关闭，V1.6 收官。**
 
 > **V1.6-A 契约（2026-12-15，先文档后实现）**：Inertia 页 `/projects/{project}` 三 Tab——**概览**（描述/类型/统计/最近任务/最近交付/项目内新建任务）、**任务**（复用 Missions 列表组件，按 `project_id` 过滤+分页+状态/关键词）、**资料**（复用 Documents CRUD，`project_id` 过滤已有）。**仓库与设置不做 Tab**，只留跳转（仓库登记在 `/orchestration/repos`）。API 增量三条：`PATCH /api/v1/projects/{project}`（仅 `name`/`description`，`kind` 不可改，需 `CanManageMembers`）；`GET /api/v1/missions?project_id=`、`GET /api/v1/artifacts?project_id=` 过滤参数（documents 已有）。**零新表、零迁移**。概览聚合端点不做（用过滤参数前端组合，裁决 §3 设计位）。验收：AC-15（PRD §9）；负面测试：跨租户 PATCH/GET 拒绝、`kind` 传入被忽略或拒绝、无权限 PATCH 拒绝。
 

@@ -425,6 +425,7 @@ Inertia 页面：`/orchestration` → `/orchestration/agents`；另有 `/orchest
 | `POST` | `/api/v1/missions/{id}/execute` | 对 `ready`/`draft` 且尚无 Run 的任务启动首个 MissionRun |
 | `POST` | `/api/v1/team-missions` | 主发起路径：`project_id` + `workflow_template_id` + `goal`；`execute_now` 默认 true |
 | `POST` | `/api/v1/development/team-missions` | Development：`project_id` + `topic`；仓由项目带出；拒绝裸 `repo_url` |
+| `PATCH` | `/api/v1/missions/{mission}` | 补挂/改挂项目：body `{project_id}`，仅此一字段；需 `CanWriteResources`；任务无上下文引用且无 `derived_from`（任一方向）才允许；有 Run 时产物 `project_id` 同事务随迁 |
 
 ### 8.7 Project 工作台 API（V1.6-A 增量）
 
