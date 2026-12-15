@@ -4,10 +4,10 @@ import { apiFetch } from '@/lib/api';
 import { useToast } from '@/composables/useToast';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import MarkdownView from '@/components/MarkdownView.vue';
-import type { RunDetail } from '@/lib/types';
+import type { ApprovalDetail, RunDetail } from '@/lib/types';
 import { t } from '@/lib/i18n';
 
-const props = defineProps<{ runId: string }>();
+const props = defineProps<{ runId: string; workflowTemplateId?: string }>();
 const emit = defineEmits<{ (e: 'status', status: string): void }>();
 
 const activeRun = ref<RunDetail | null>(null);
@@ -21,7 +21,37 @@ const previewArtifact = ref<{ artifact: { id: string; name: string }; content: s
 const savedDocs = ref<Record<string, boolean>>({});
 const savingArtifactID = ref('');
 const agentNames = ref<Record<string, string>>({});
+const workflowStages = ref<WorkflowStage[]>([]);
+let stagesLoadedKey = '';
 let pollToken = 0;
+
+type WorkflowStage = {
+    name: string;
+    requires_approval?: boolean;
+    executor_kind?: 'agent' | 'team';
+    agent_id?: string;
+    team_id?: string;
+    stage_role?: string;
+    depends_on?: string[];
+};
+
+type StepStatus = 'pending' | 'ready' | 'running' | 'waiting' | 'completed' | 'failed' | 'blocked' | 'cancelled';
+
+type SubStepView = {
+    key: string;
+    label: string;
+    status: StepStatus;
+    agent?: string;
+};
+
+type StepView = {
+    key: string;
+    label: string;
+    status: StepStatus;
+    kind: 'agent' | 'team' | 'approval';
+    meta: string;
+    subSteps?: SubStepView[];
+};
 
 // Human-readable run states (audit U-8: no bare machine status in the UI).
 const statusLabel: Record<string, string> = {
@@ -97,6 +127,282 @@ async function loadAgentNames() {
     }
 }
 
+async function loadWorkflowStages() {
+    const templateId = (props.workflowTemplateId || '').trim();
+    const versionId =
+        activeRun.value?.snapshot?.workflow_version_id || activeRun.value?.mission_run.workflow_version_id || '';
+    if (!templateId) return;
+    const key = `${templateId}:${versionId}`;
+    if (stagesLoadedKey === key && workflowStages.value.length) return;
+    const json = await apiFetch<{ items: { id: string; stages_json: string }[] }>(
+        `/api/v1/workflows/${encodeURIComponent(templateId)}/versions`,
+    );
+    if (json.code === 0 && json.data) {
+        const items = json.data.items || [];
+        const hit = items.find((v) => v.id === versionId) || items[items.length - 1];
+        if (hit?.stages_json) {
+            try {
+                const parsed = JSON.parse(hit.stages_json) as WorkflowStage[];
+                workflowStages.value = Array.isArray(parsed) ? parsed : [];
+                stagesLoadedKey = key;
+            } catch {
+                workflowStages.value = [];
+            }
+        }
+    }
+}
+
+function workItemStepStatus(status?: string): StepStatus {
+    switch (status) {
+        case 'succeeded':
+            return 'completed';
+        case 'running':
+            return 'running';
+        case 'failed':
+            return 'failed';
+        case 'blocked':
+            return 'blocked';
+        case 'cancelled':
+            return 'cancelled';
+        case 'ready':
+            return 'ready';
+        default:
+            return 'pending';
+    }
+}
+
+function approvalStepStatus(approval?: ApprovalDetail, runStatus?: string): StepStatus {
+    if (!approval) return 'pending';
+    if (approval.status === 'approved') return 'completed';
+    if (approval.status === 'rejected') return 'failed';
+    return runStatus === 'waiting_approval' ? 'waiting' : 'waiting';
+}
+
+function stepStatusLabel(status: StepStatus): string {
+    switch (status) {
+        case 'completed':
+            return t('completed');
+        case 'running':
+            return t('running');
+        case 'waiting':
+            return t('waiting_approval');
+        case 'failed':
+            return t('failed');
+        case 'blocked':
+            return t('blocked');
+        case 'cancelled':
+            return t('cancelled');
+        case 'ready':
+            return t('ready');
+        default:
+            return t('pending');
+    }
+}
+
+function stepCardClass(status: StepStatus): string {
+    switch (status) {
+        case 'completed':
+            return 'border-emerald-200';
+        case 'running':
+            return 'border-indigo-300';
+        case 'waiting':
+            return 'border-amber-300';
+        case 'failed':
+            return 'border-red-300';
+        case 'blocked':
+            return 'border-orange-300';
+        default:
+            return 'border-zinc-200';
+    }
+}
+
+function stepBadgeClass(status: StepStatus): string {
+    switch (status) {
+        case 'completed':
+            return 'border-emerald-500 bg-emerald-50 text-emerald-700';
+        case 'running':
+            return 'border-indigo-500 bg-indigo-50 text-indigo-700';
+        case 'waiting':
+            return 'border-amber-500 bg-amber-50 text-amber-800';
+        case 'failed':
+            return 'border-red-500 bg-red-50 text-red-700';
+        case 'blocked':
+            return 'border-orange-400 bg-orange-50 text-orange-700';
+        case 'cancelled':
+            return 'border-zinc-300 bg-zinc-100 text-zinc-500';
+        case 'ready':
+            return 'border-sky-400 bg-sky-50 text-sky-700';
+        default:
+            return 'border-zinc-300 bg-white text-zinc-500';
+    }
+}
+
+function stepStatusPillClass(status: StepStatus): string {
+    switch (status) {
+        case 'completed':
+            return 'bg-emerald-50 text-emerald-700';
+        case 'running':
+            return 'bg-indigo-50 text-indigo-700';
+        case 'waiting':
+            return 'bg-amber-50 text-amber-800';
+        case 'failed':
+            return 'bg-red-50 text-red-700';
+        case 'blocked':
+            return 'bg-orange-50 text-orange-700';
+        case 'cancelled':
+            return 'bg-zinc-100 text-zinc-500';
+        case 'ready':
+            return 'bg-sky-50 text-sky-700';
+        default:
+            return 'bg-zinc-100 text-zinc-500';
+    }
+}
+
+function stepDotClass(status: StepStatus): string {
+    switch (status) {
+        case 'completed':
+            return 'bg-emerald-500';
+        case 'running':
+            return 'bg-indigo-500';
+        case 'waiting':
+            return 'bg-amber-500';
+        case 'failed':
+            return 'bg-red-500';
+        case 'blocked':
+            return 'bg-orange-400';
+        case 'ready':
+            return 'bg-sky-400';
+        default:
+            return 'bg-zinc-300';
+    }
+}
+
+function stepTextClass(status: StepStatus): string {
+    switch (status) {
+        case 'completed':
+            return 'text-emerald-700';
+        case 'running':
+            return 'text-indigo-700';
+        case 'waiting':
+            return 'text-amber-800';
+        case 'failed':
+            return 'text-red-700';
+        case 'blocked':
+            return 'text-orange-700';
+        default:
+            return 'text-zinc-500';
+    }
+}
+
+function buildTeamStep(
+    key: string,
+    label: string,
+    root: RunDetail['work_items'][number] | undefined,
+    items: RunDetail['work_items'],
+): StepView {
+    const children = root ? items.filter((wi) => wi.parent_node_key === root.node_key) : [];
+    const subSteps: SubStepView[] = root
+        ? [
+              {
+                  key: root.id,
+                  label: t('lead_dispatch_step'),
+                  status: workItemStepStatus(root.status),
+                  agent: root.agent_id,
+              },
+              ...children.map((child) => ({
+                  key: child.id,
+                  label:
+                      child.stage_name === 'synthesis'
+                          ? t('lead_synthesis')
+                          : child.title || child.stage_name || child.node_key || '',
+                  status: workItemStepStatus(child.status),
+                  agent: child.agent_id,
+              })),
+          ]
+        : [];
+    let status = workItemStepStatus(root?.status);
+    if (root && status !== 'failed' && status !== 'cancelled') {
+        const childStatuses = children.map((child) => workItemStepStatus(child.status));
+        if (childStatuses.some((s) => s === 'failed')) status = 'failed';
+        else if (childStatuses.some((s) => s === 'blocked')) status = 'blocked';
+        else if (childStatuses.some((s) => s === 'running')) status = 'running';
+        else if (children.length > 0 && childStatuses.every((s) => s === 'completed')) status = 'completed';
+        else if (childStatuses.some((s) => s === 'ready' || s === 'pending')) status = 'running';
+    }
+    return { key, label, status, kind: 'team', meta: t('agent_team_node'), subSteps };
+}
+
+const progressSteps = computed<StepView[]>(() => {
+    const run = activeRun.value;
+    if (!run) return [];
+    const items = run.work_items || [];
+    const roots = items.filter((wi) => !wi.parent_node_key);
+    const stages = workflowStages.value;
+    if (stages.length) {
+        return stages.map((stage) => {
+            const lower = (stage.name || '').trim().toLowerCase();
+            const isApproval = !!stage.requires_approval || lower === 'human_approval';
+            if (isApproval) {
+                const approval = (run.approvals || []).find(
+                    (apr) => (apr.stage_name || '').trim().toLowerCase() === lower,
+                );
+                return {
+                    key: `stage:${stage.name}`,
+                    label: stage.name,
+                    status: approvalStepStatus(approval, run.mission_run.status),
+                    kind: 'approval',
+                    meta: t('human_approval'),
+                };
+            }
+            const root =
+                roots.find((wi) => (wi.stage_name || '').trim().toLowerCase() === lower) ||
+                roots.find((wi) => (wi.node_key || '').trim().toLowerCase().endsWith(lower));
+            const isTeam = stage.executor_kind === 'team' || !!root?.team_version_id;
+            if (isTeam) {
+                return buildTeamStep(`stage:${stage.name}`, stage.name, root, items);
+            }
+            const agentID = root?.agent_id || stage.agent_id;
+            return {
+                key: `stage:${stage.name}`,
+                label: stage.name,
+                status: workItemStepStatus(root?.status),
+                kind: 'agent',
+                meta: agentID ? agentLabel(agentID) : t('single_agent_node'),
+            };
+        });
+    }
+    const fallback: StepView[] = roots.map((root) => {
+        if (root.team_version_id) {
+            return buildTeamStep(`root:${root.id}`, root.stage_name || root.title, root, items);
+        }
+        return {
+            key: `root:${root.id}`,
+            label: root.stage_name || root.title,
+            status: workItemStepStatus(root.status),
+            kind: 'agent',
+            meta: root.agent_id ? agentLabel(root.agent_id) : t('single_agent_node'),
+        };
+    });
+    for (const approval of run.approvals || []) {
+        if (!fallback.some((step) => step.label.toLowerCase() === (approval.stage_name || '').toLowerCase())) {
+            fallback.push({
+                key: `approval:${approval.id}`,
+                label: approval.stage_name,
+                status: approvalStepStatus(approval, run.mission_run.status),
+                kind: 'approval',
+                meta: t('human_approval'),
+            });
+        }
+    }
+    return fallback;
+});
+
+const progressSummary = computed(() => {
+    const steps = progressSteps.value;
+    const completed = steps.filter((step) => step.status === 'completed').length;
+    return { total: steps.length, completed };
+});
+
 // Snapshot agent ids arrive as a JSON array string; render them as a readable list (audit U-7).
 const groupedWork = computed(() => {
     const items = activeRun.value?.work_items || [];
@@ -146,6 +452,7 @@ async function loadFullRun(runID: string) {
     if (json.code === 0 && json.data) {
         activeRun.value = json.data;
         if (Object.keys(agentNames.value).length === 0) void loadAgentNames();
+        void loadWorkflowStages();
         emit('status', json.data.mission_run.status);
     }
 }
@@ -286,6 +593,13 @@ watch(
     { immediate: true },
 );
 
+watch(
+    () => props.workflowTemplateId,
+    () => {
+        if (activeRun.value) void loadWorkflowStages();
+    },
+);
+
 defineExpose({ pollRun, loadFullRun });
 </script>
 
@@ -345,6 +659,48 @@ defineExpose({ pollRun, loadFullRun });
         >
             {{ activeRun.mission_run.error_message }}
         </p>
+
+        <div v-if="progressSteps.length" class="mt-4 rounded-lg border border-zinc-200 bg-zinc-50/70 p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="text-xs font-medium text-zinc-700">{{ t('workflow_progress') }}</p>
+                <span class="text-[11px] text-zinc-500">
+                    {{ t('step_progress_summary', { completed: progressSummary.completed, total: progressSummary.total }) }}
+                </span>
+            </div>
+            <div class="mt-3 flex gap-2 overflow-x-auto pb-1">
+                <div
+                    v-for="(step, idx) in progressSteps"
+                    :key="step.key"
+                    class="min-w-[10rem] flex-1 rounded-lg border bg-white p-2"
+                    :class="stepCardClass(step.status)"
+                >
+                    <div class="flex items-center gap-2">
+                        <span
+                            class="flex size-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold"
+                            :class="stepBadgeClass(step.status)"
+                        >
+                            <template v-if="step.status === 'completed'">✓</template>
+                            <template v-else-if="step.status === 'failed'">✕</template>
+                            <template v-else>{{ idx + 1 }}</template>
+                        </span>
+                        <span class="truncate text-xs font-medium text-zinc-800">{{ step.label }}</span>
+                    </div>
+                    <p class="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-zinc-500">
+                        <span class="truncate">{{ step.meta }}</span>
+                        <span class="rounded px-1 py-0.5" :class="stepStatusPillClass(step.status)">{{ stepStatusLabel(step.status) }}</span>
+                    </p>
+                    <div v-if="step.subSteps?.length" class="mt-2 space-y-1 border-t border-zinc-100 pt-1.5">
+                        <p class="text-[10px] font-medium text-zinc-400">{{ t('team_substeps') }}</p>
+                        <div v-for="sub in step.subSteps" :key="sub.key" class="flex items-center gap-1.5 text-[10px] text-zinc-600">
+                            <span class="size-1.5 shrink-0 rounded-full" :class="stepDotClass(sub.status)"></span>
+                            <span class="min-w-0 truncate">{{ sub.label }}</span>
+                            <span v-if="sub.agent" class="truncate text-zinc-400">{{ agentLabel(sub.agent) }}</span>
+                            <span class="ml-auto shrink-0" :class="stepTextClass(sub.status)">{{ stepStatusLabel(sub.status) }}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
 
         <div v-if="activeRun.work_items?.length" class="mt-4">
             <p class="text-xs font-medium text-zinc-600">{{ t('execution_steps') }}{{ activeRun.work_items.length }} {{ t('text') }}</p>

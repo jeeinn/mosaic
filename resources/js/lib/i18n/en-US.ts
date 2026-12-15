@@ -476,6 +476,10 @@ export const enUS = {
     "lead_plan_declined": "Lead declined dispatch",
     "lead_synthesis": "Lead synthesis",
     "view_raw_lead_plan": "View raw lead plan",
+    "workflow_progress": "Workflow progress",
+    "step_progress_summary": "{completed} / {total} stages completed",
+    "team_substeps": "Agent team substeps",
+    "lead_dispatch_step": "Lead planning",
 } as const;
 
 export type MessageKey = keyof typeof enUS;

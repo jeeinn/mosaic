@@ -269,7 +269,12 @@ async function moveProject() {
         />
 
         <p v-if="notFoundMsg" class="text-xs text-red-600">{{ notFoundMsg }}</p>
-        <MissionRunDetail v-if="runId" :run-id="runId" @status="liveStatus = $event" />
+        <MissionRunDetail
+            v-if="runId"
+            :run-id="runId"
+            :workflow-template-id="mission?.workflow_template_id || ''"
+            @status="liveStatus = $event"
+        />
         <p v-else-if="mission && !mission.can_execute" class="text-xs text-zinc-400">{{ t('no_execution_records') }}</p>
     </AppShell>
 </template>

@@ -478,4 +478,8 @@ export const zhCN: Partial<Record<MessageKey, string>> = {
     "lead_plan_declined": "\u56e2\u957f\u62d2\u7edd\u6d3e\u53d1",
     "lead_synthesis": "\u56e2\u957f\u6536\u5c3e",
     "view_raw_lead_plan": "\u67e5\u770b\u56e2\u957f\u8ba1\u5212\u539f\u6587",
+    "workflow_progress": "\u5de5\u4f5c\u6d41\u8fdb\u5ea6",
+    "step_progress_summary": "\u5df2\u5b8c\u6210 {completed} / {total} \u4e2a\u9636\u6bb5",
+    "team_substeps": "\u667a\u80fd\u4f53\u56e2\u961f\u5b50\u6b65\u9aa4",
+    "lead_dispatch_step": "\u56e2\u957f\u89c4\u5212",
 };
