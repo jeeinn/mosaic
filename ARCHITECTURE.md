@@ -448,7 +448,7 @@ Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。�
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | `POST` | `/api/v1/team-missions` | 增加可选 `context_refs[]`（`source_type` + `source_id`）与 `derived_from_mission_id` |
-| `GET` | `/api/v1/missions/{mission}/context` | 草稿引用与来源任务标题 |
+| `GET` | `/api/v1/missions/{mission}/context` | 草稿引用、来源任务标题与 `has_derived_children`（改挂入口双向联动用） |
 | `POST` | `/api/v1/missions/{mission}/context-refs` | 尚无 Run 时添加一条引用 |
 | `DELETE` | `/api/v1/missions/{mission}/context-refs/{ref}` | 尚无 Run 时删除 |
 | `DELETE` | `/api/v1/missions/{mission}/derived-from` | 尚无 Run 时删除 `derived_from` |
