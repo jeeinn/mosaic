@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { Link, router } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import MissionRunDetail from '@/components/MissionRunDetail.vue';
+import NewMissionWizard from '@/components/NewMissionWizard.vue';
 import { apiFetch } from '@/lib/api';
 import type { AppPageProps, MissionListItem } from '@/lib/types';
 
@@ -13,6 +14,8 @@ const mission = ref<MissionListItem | null>(null);
 const errorMsg = ref('');
 const executing = ref(false);
 const liveStatus = ref('');
+const continueOpen = ref(false);
+const sourceTitle = ref('');
 
 const title = computed(() => mission.value?.title || '任务详情');
 const headerStatus = computed(() => liveStatus.value || mission.value?.latest_run_status || mission.value?.status || '');
@@ -39,8 +42,9 @@ async function resolveRun() {
         mission.value = hit;
         if (hit.latest_run_id) {
             runId.value = hit.latest_run_id;
-            return;
         }
+        const ctx = await apiFetch<{ derived_from?: { source_title?: string } }>(`/api/v1/missions/${hit.id}/context`);
+        sourceTitle.value = ctx.data?.derived_from?.source_title || '';
         return;
     }
     const asRun = await apiFetch(`/api/v1/mission-runs/${props.mission_id}`);
@@ -89,6 +93,7 @@ async function executeMission() {
                 <span class="text-zinc-500">项目：</span>{{ mission.project_name }}
                 <span v-if="mission.project_kind" class="text-zinc-400">（{{ mission.project_kind }}）</span>
             </p>
+            <p v-if="sourceTitle" class="mt-1"><span class="text-zinc-500">来源任务：</span>{{ sourceTitle }}</p>
             <p v-if="mission.workflow_name" class="mt-1">
                 <span class="text-zinc-500">工作流：</span>{{ mission.workflow_name }}
             </p>
@@ -105,7 +110,22 @@ async function executeMission() {
             >
                 {{ executing ? '启动中…' : '执行' }}
             </button>
+            <button
+                v-if="mission.project_id"
+                type="button"
+                class="mt-3 ml-2 rounded border border-zinc-300 px-3 py-1.5 text-xs"
+                @click="continueOpen = true"
+            >
+                基于此任务继续
+            </button>
         </div>
+        <NewMissionWizard
+            :open="continueOpen"
+            :project-id="mission?.project_id"
+            :derived-from-mission-id="mission?.id"
+            @close="continueOpen = false"
+            @submitted="continueOpen = false"
+        />
 
         <p v-if="errorMsg" class="text-xs text-red-600">{{ errorMsg }}</p>
         <MissionRunDetail v-if="runId" :run-id="runId" @status="liveStatus = $event" />

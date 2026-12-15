@@ -4,7 +4,7 @@ package governance
 // config_snapshot_hash (DOMAIN-MODEL.md §6.1). schema_version 1 always includes
 // context.manifest_hash; V1.6-B fills that hash without changing the shape.
 // Runs written before this version omit the field and stay version 0.
-func ConfigSnapshotV1(workflowVersionID, workflowHash, teamVersionID, teamHash string, agentVersionIDs []string, plan any) map[string]any {
+func ConfigSnapshotV1(workflowVersionID, workflowHash, teamVersionID, teamHash string, agentVersionIDs []string, plan any, manifestHash string) map[string]any {
 	return map[string]any{
 		"schema_version":      1,
 		"workflow_version_id": workflowVersionID,
@@ -14,7 +14,7 @@ func ConfigSnapshotV1(workflowVersionID, workflowHash, teamVersionID, teamHash s
 		"agent_version_ids":   agentVersionIDs,
 		"plan_snapshot":       plan,
 		"context": map[string]any{
-			"manifest_hash": "",
+			"manifest_hash": manifestHash,
 		},
 	}
 }

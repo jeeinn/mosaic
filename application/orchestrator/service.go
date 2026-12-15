@@ -49,15 +49,17 @@ type UpdateWorkflowInput struct {
 }
 
 type SubmitTeamMissionInput struct {
-	ProjectID          string
-	TeamID             string
-	WorkflowTemplateID string
-	Goal               string
-	ModelProviderID    string
-	EntrySource        string             // wizard | preset (default wizard)
-	SceneType          string             // research|content|development|custom
-	ExecuteNow         bool               // false → ready mission only; true → create run + start workflow
-	CandidatePlan      *domwf.MissionPlan // optional explicit/test plan still strictly validated by Orchestrator!
+	ProjectID            string
+	TeamID               string
+	WorkflowTemplateID   string
+	Goal                 string
+	ModelProviderID      string
+	EntrySource          string             // wizard | preset (default wizard)
+	SceneType            string             // research|content|development|custom
+	ExecuteNow           bool               // false → ready mission only; true → create run + start workflow
+	CandidatePlan        *domwf.MissionPlan // optional explicit/test plan still strictly validated by Orchestrator!
+	ContextRefs          []dommsn.ContextRef
+	DerivedFromMissionID string
 }
 
 type SubmitTeamMissionResult struct {
@@ -118,6 +120,7 @@ type Service struct {
 	usage       domagt.UsageRepository
 	missions    dommsn.MissionRepository
 	artifacts   dommsn.ArtifactRepository
+	context     dommsn.ContextStore
 	evidence    domgov.EvidenceRepository
 	approvals   dommsn.ApprovalRepository
 	leases      dommsn.LeaseRepository
@@ -670,6 +673,9 @@ func (s *Service) SubmitTeamMission(ctx context.Context, tc tenancy.TenantContex
 		if err != nil {
 			return SubmitTeamMissionResult{}, err
 		}
+		if err := s.attachContext(ctx, tc, msn, in); err != nil {
+			return SubmitTeamMissionResult{}, err
+		}
 		return SubmitTeamMissionResult{Mission: msn}, nil
 	}
 
@@ -706,6 +712,9 @@ func (s *Service) SubmitTeamMission(ctx context.Context, tc tenancy.TenantContex
 	})
 	if err != nil {
 		return SubmitTeamMissionResult{}, err
+	}
+	if err := s.attachContext(ctx, tc, msn, in); err != nil {
+		return SubmitTeamMissionResult{}, s.failQueuedRun(ctx, tc, run.ID, err)
 	}
 
 	wfID, err := s.workflows.Start(ctx, s.wfFactory.NewTeamMissionWorkflow(tc, run.ID))
@@ -1004,9 +1013,16 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 		})
 	}
 
+	manifestHash, err := s.freezeManifest(ctx, tc, msn, run.ID, now)
+	if err != nil {
+		_ = s.missions.TransitionRunStatus(ctx, tc, run.ID, dommsn.RunPlanning, dommsn.RunFailed, err.Error(), s.clock.NowUTC())
+		_ = s.missions.TransitionMissionStatus(ctx, tc, msn.ID, dommsn.MissionRunning, dommsn.MissionFailed, s.clock.NowUTC())
+		return PlanFreezeResult{}, err
+	}
+
 	_, agentIDsJSON, _ := shared.PayloadHash(agentVerIDs)
 	_, planJSON, _ := shared.PayloadHash(orderedNodes)
-	configSnapPayload := domgov.ConfigSnapshotV1(wfVer.ID, wfVer.PayloadHash, teamVerID, teamHash, agentVerIDs, orderedNodes)
+	configSnapPayload := domgov.ConfigSnapshotV1(wfVer.ID, wfVer.PayloadHash, teamVerID, teamHash, agentVerIDs, orderedNodes, manifestHash)
 	configHash, configCanonical, err := shared.PayloadHash(configSnapPayload)
 	if err != nil {
 		return PlanFreezeResult{}, err
@@ -1182,6 +1198,11 @@ func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantCont
 			"\n\n### Read-only clones\n" + listing +
 			"\n\n### Sandbox workdir (primary)\n" + primaryDir +
 			"\nUse tool sandbox.test.run with command=go and args=[\"test\",\"./...\"] (or npm test / pytest). Do not push."
+	}
+	if block, blockErr := s.contextPrompt(ctx, tc, run.ID); blockErr != nil {
+		return failRunningWI(blockErr)
+	} else if block != "" {
+		promptText += "\n\n" + block
 	}
 	_, inputRaw, _ := shared.PayloadHash(map[string]any{"work_item_id": wi.ID, "stage": wi.StageName, "prompt": promptText})
 

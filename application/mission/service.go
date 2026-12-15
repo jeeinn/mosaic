@@ -48,6 +48,18 @@ type RunDetail struct {
 	Executions []dommsn.Execution         `json:"executions"`
 	Artifacts  []dommsn.Artifact          `json:"artifacts"`
 	Approvals  []dommsn.Approval          `json:"approvals,omitempty"`
+	Context    *RunContextView            `json:"context,omitempty"`
+}
+
+type RunContextView struct {
+	ManifestHash string             `json:"manifest_hash"`
+	Sources      []RunContextSource `json:"sources"`
+}
+
+type RunContextSource struct {
+	SourceType string `json:"source_type"`
+	SourceID   string `json:"source_id"`
+	Label      string `json:"label"`
 }
 
 // RunStreamSnapshot is a lightweight incremental polling payload (V1.2-T2).
@@ -83,7 +95,12 @@ type Service struct {
 	artifacts dommsn.ArtifactRepository
 	evidence  domgov.EvidenceRepository
 	approvals dommsn.ApprovalRepository
+	context   dommsn.ContextStore
 	gov       *appgov.Service
+}
+
+func (s *Service) WithContextStore(store dommsn.ContextStore) {
+	s.context = store
 }
 
 func (s *Service) WithApprovals(approvals dommsn.ApprovalRepository) {
@@ -298,7 +315,7 @@ func (s *Service) SubmitQuickAsk(ctx context.Context, tc tenancy.TenantContext, 
 		"agent_version_hash": agentVer.PayloadHash,
 	}
 	_, planJSON, _ := shared.PayloadHash(planPayload)
-	configSnapPayload := domgov.ConfigSnapshotV1("", "", "", "", agentIDs, planPayload)
+	configSnapPayload := domgov.ConfigSnapshotV1("", "", "", "", agentIDs, planPayload, "")
 	configSnapHash, configSnapCanonical, err := shared.PayloadHash(configSnapPayload)
 	if err != nil {
 		return QuickAskResult{}, err
@@ -641,7 +658,7 @@ func (s *Service) GetRunDetail(ctx context.Context, tc tenancy.TenantContext, ru
 	if s.approvals != nil {
 		aprs, _ = s.approvals.ListByRun(ctx, tc, runID)
 	}
-	return RunDetail{
+	detail := RunDetail{
 		Mission:    msn,
 		MissionRun: run,
 		Snapshot:   snapPtr,
@@ -650,7 +667,36 @@ func (s *Service) GetRunDetail(ctx context.Context, tc tenancy.TenantContext, ru
 		Executions: exes,
 		Artifacts:  arts,
 		Approvals:  aprs,
-	}, nil
+	}
+	if view, viewErr := s.runContextView(ctx, tc, runID); viewErr == nil && view != nil {
+		detail.Context = view
+	}
+	return detail, nil
+}
+
+func (s *Service) runContextView(ctx context.Context, tc tenancy.TenantContext, runID string) (*RunContextView, error) {
+	if s.context == nil {
+		return nil, nil
+	}
+	row, ok, err := s.context.FindManifest(ctx, tc, runID)
+	if err != nil || !ok {
+		return nil, err
+	}
+	var body struct {
+		Documents []dommsn.ManifestDocument `json:"documents"`
+		Artifacts []dommsn.ManifestArtifact `json:"artifacts"`
+	}
+	if err := json.Unmarshal([]byte(row.ManifestJSON), &body); err != nil {
+		return nil, err
+	}
+	view := &RunContextView{ManifestHash: row.ManifestHash, Sources: []RunContextSource{}}
+	for _, doc := range body.Documents {
+		view.Sources = append(view.Sources, RunContextSource{SourceType: dommsn.ContextSourceDocument, SourceID: doc.ID, Label: doc.Title})
+	}
+	for _, art := range body.Artifacts {
+		view.Sources = append(view.Sources, RunContextSource{SourceType: dommsn.ContextSourceArtifact, SourceID: art.ID, Label: art.Name})
+	}
+	return view, nil
 }
 
 func (s *Service) GetRunStream(ctx context.Context, tc tenancy.TenantContext, runID, since string) (RunStreamSnapshot, error) {

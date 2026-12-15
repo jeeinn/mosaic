@@ -245,6 +245,9 @@ func New(env *config.Env, app *laravel.App) Services {
 		evidenceRepo,
 		govSvc,
 	)
+	contextRepo := orm.ContextRepository{}
+	msnSvc.WithContextStore(contextRepo)
+	orchSvc.WithContextStore(contextRepo)
 	orchSvc.WithReliabilityRepos(approvalRepo, leaseRepo, tenancyRepo)
 	orchSvc.WithSideEffects(sideEffectRepo)
 	orchSvc.WithArtifactStorage(localStore)

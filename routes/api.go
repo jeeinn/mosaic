@@ -243,6 +243,18 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Post("/team-missions", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).SubmitTeamMission(r)
 			})
+			scoped.Get("/missions/{mission}/context", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).GetMissionContext(r)
+			})
+			scoped.Post("/missions/{mission}/context-refs", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).AddContextRef(r)
+			})
+			scoped.Delete("/missions/{mission}/context-refs/{ref}", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).DeleteContextRef(r)
+			})
+			scoped.Delete("/missions/{mission}/derived-from", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).DeleteDerivedFrom(r)
+			})
 
 			// M4: Human Gate Approvals, Cancellation, Lease Recovery, Quotas & Integrity Inspection
 			scoped.Get("/approvals", func(r *web.Request) *web.Response {

@@ -4,7 +4,7 @@ import { router } from '@inertiajs/vue3';
 import { apiFetch } from '@/lib/api';
 import type { ProjectRepoRow, ProjectSummary, WorkflowRow } from '@/lib/types';
 
-const props = defineProps<{ open: boolean; projectID?: string }>();
+const props = defineProps<{ open: boolean; projectID?: string; derivedFromMissionID?: string }>();
 const emit = defineEmits<{ close: []; submitted: [missionId: string] }>();
 
 const goal = ref('');
@@ -16,6 +16,10 @@ const projectRepoCount = ref(0);
 const executeNow = ref(false);
 const submitting = ref(false);
 const errorMsg = ref('');
+const showContext = ref(false);
+const docChoices = ref<{ id: string; title: string }[]>([]);
+const artChoices = ref<{ id: string; name: string }[]>([]);
+const picked = ref<string[]>([]);
 
 const selectedProject = computed(() => projects.value.find((p) => p.id === selectedProjectID.value));
 const selectedWorkflow = computed(() => workflows.value.find((w) => w.id === selectedWorkflowID.value));
@@ -51,6 +55,27 @@ async function loadOptions() {
         selectedWorkflowID.value = workflows.value[0].id;
     }
     await refreshRepoCount();
+    await loadContextChoices();
+}
+
+async function loadContextChoices() {
+    docChoices.value = [];
+    artChoices.value = [];
+    if (!selectedProjectID.value) return;
+    const [docs, arts] = await Promise.all([
+        apiFetch<{ items: { id: string; title: string }[] }>(
+            `/api/v1/documents?project_id=${encodeURIComponent(selectedProjectID.value)}`,
+        ),
+        apiFetch<{ items: { id: string; name: string }[] }>(
+            `/api/v1/artifacts?project_id=${encodeURIComponent(selectedProjectID.value)}`,
+        ),
+    ]);
+    if (docs.code === 0 && docs.data) docChoices.value = docs.data.items;
+    if (arts.code === 0 && arts.data) artChoices.value = arts.data.items;
+}
+
+function togglePick(key: string) {
+    picked.value = picked.value.includes(key) ? picked.value.filter((k) => k !== key) : [...picked.value, key];
 }
 
 async function refreshRepoCount() {
@@ -85,6 +110,11 @@ async function submit() {
                     entry_source: 'wizard',
                     scene_type: 'custom',
                     execute_now: executeNow.value,
+                    derived_from_mission_id: props.derivedFromMissionID || undefined,
+                    context_refs: picked.value.map((key) => {
+                        const [source_type, source_id] = key.split(':');
+                        return { source_type, source_id };
+                    }),
                 }),
             },
         );
@@ -110,6 +140,8 @@ watch(
         if (v) {
             errorMsg.value = '';
             executeNow.value = false;
+            picked.value = [];
+            showContext.value = !!props.derivedFromMissionID;
             selectedProjectID.value = props.projectID || '';
             void loadOptions();
         }
@@ -118,6 +150,7 @@ watch(
 
 watch(selectedProjectID, () => {
     void refreshRepoCount();
+    void loadContextChoices();
 });
 
 onMounted(() => {
@@ -188,6 +221,24 @@ onMounted(() => {
                             class="underline"
                         >去编排 · 仓库登记</a>
                     </p>
+                </div>
+
+                <div>
+                    <button type="button" class="text-xs text-zinc-600 underline" @click="showContext = !showContext">
+                        {{ showContext ? '收起已有资料' : '使用已有资料（可选）' }}
+                    </button>
+                    <p v-if="props.derivedFromMissionID" class="mt-1 text-[11px] text-zinc-500">将记为延续自当前任务，可改选资料。</p>
+                    <div v-if="showContext" class="mt-2 space-y-1 text-xs text-zinc-700">
+                        <label v-for="doc in docChoices" :key="doc.id" class="flex items-center gap-2">
+                            <input type="checkbox" :checked="picked.includes('document:' + doc.id)" @change="togglePick('document:' + doc.id)" />
+                            {{ doc.title }}
+                        </label>
+                        <label v-for="art in artChoices" :key="art.id" class="flex items-center gap-2">
+                            <input type="checkbox" :checked="picked.includes('artifact:' + art.id)" @change="togglePick('artifact:' + art.id)" />
+                            {{ art.name }}
+                        </label>
+                        <p v-if="docChoices.length + artChoices.length === 0" class="text-zinc-400">这个项目还没有资料或交付物。</p>
+                    </div>
                 </div>
 
                 <label class="flex items-center gap-2 text-xs text-zinc-700">

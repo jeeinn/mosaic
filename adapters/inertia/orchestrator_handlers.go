@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/web"
 
 	"mosaic/application/orchestrator"
+	dommsn "mosaic/domain/mission"
 	domtm "mosaic/domain/team"
 	"mosaic/domain/tenancy"
 	domwf "mosaic/domain/workflow"
@@ -200,15 +201,17 @@ func (h *OrchestratorHandlers) ArchiveWorkflowTemplate(r *web.Request) *web.Resp
 }
 
 type submitTeamMissionReq struct {
-	ProjectID          string             `json:"project_id"`
-	TeamID             string             `json:"team_id"`
-	WorkflowTemplateID string             `json:"workflow_template_id"`
-	Goal               string             `json:"goal"`
-	ModelProviderID    string             `json:"model_provider_id"`
-	EntrySource        string             `json:"entry_source"`
-	SceneType          string             `json:"scene_type"`
-	ExecuteNow         *bool              `json:"execute_now"`
-	CandidatePlan      *domwf.MissionPlan `json:"candidate_plan,omitempty"`
+	ProjectID            string              `json:"project_id"`
+	TeamID               string              `json:"team_id"`
+	WorkflowTemplateID   string              `json:"workflow_template_id"`
+	Goal                 string              `json:"goal"`
+	ModelProviderID      string              `json:"model_provider_id"`
+	EntrySource          string              `json:"entry_source"`
+	SceneType            string              `json:"scene_type"`
+	ExecuteNow           *bool               `json:"execute_now"`
+	CandidatePlan        *domwf.MissionPlan  `json:"candidate_plan,omitempty"`
+	ContextRefs          []dommsn.ContextRef `json:"context_refs,omitempty"`
+	DerivedFromMissionID string              `json:"derived_from_mission_id,omitempty"`
 }
 
 func (h *OrchestratorHandlers) SubmitTeamMission(r *web.Request) *web.Response {
@@ -225,15 +228,17 @@ func (h *OrchestratorHandlers) SubmitTeamMission(r *web.Request) *web.Response {
 		executeNow = *req.ExecuteNow
 	}
 	res, err := h.svc.SubmitTeamMission(r, tc, orchestrator.SubmitTeamMissionInput{
-		ProjectID:          req.ProjectID,
-		TeamID:             req.TeamID,
-		WorkflowTemplateID: req.WorkflowTemplateID,
-		Goal:               req.Goal,
-		ModelProviderID:    req.ModelProviderID,
-		EntrySource:        req.EntrySource,
-		SceneType:          req.SceneType,
-		ExecuteNow:         executeNow,
-		CandidatePlan:      req.CandidatePlan,
+		ProjectID:            req.ProjectID,
+		TeamID:               req.TeamID,
+		WorkflowTemplateID:   req.WorkflowTemplateID,
+		Goal:                 req.Goal,
+		ModelProviderID:      req.ModelProviderID,
+		EntrySource:          req.EntrySource,
+		SceneType:            req.SceneType,
+		ExecuteNow:           executeNow,
+		CandidatePlan:        req.CandidatePlan,
+		ContextRefs:          req.ContextRefs,
+		DerivedFromMissionID: req.DerivedFromMissionID,
 	})
 	if err != nil {
 		if domwf.IsDAGError(err) {
@@ -502,4 +507,54 @@ func (h *OrchestratorHandlers) StartCloneGC(r *web.Request) *web.Response {
 		"retention_hours":  out.RetentionHours,
 		"keep_per_project": out.KeepPerProject,
 	})
+}
+
+func (h *OrchestratorHandlers) GetMissionContext(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	view, err := h.svc.GetMissionContext(r, tc, r.PathValue("mission"))
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, view)
+}
+
+func (h *OrchestratorHandlers) AddContextRef(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[dommsn.ContextRef]()
+	if err != nil {
+		return Fail(r, http.StatusBadRequest, CodeInvalidParam, "invalid JSON payload", nil)
+	}
+	ref, err := h.svc.AddContextRef(r, tc, r.PathValue("mission"), req.SourceType, req.SourceID)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, ref)
+}
+
+func (h *OrchestratorHandlers) DeleteContextRef(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	if err := h.svc.DeleteContextRef(r, tc, r.PathValue("mission"), r.PathValue("ref")); err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"deleted": true})
+}
+
+func (h *OrchestratorHandlers) DeleteDerivedFrom(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	if err := h.svc.DeleteDerivedFrom(r, tc, r.PathValue("mission")); err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"deleted": true})
 }
