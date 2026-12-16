@@ -15,7 +15,9 @@ import (
 
 type TeamOrchestratorRunner interface {
 	PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, runID string) (orchestrator.PlanFreezeResult, error)
-	ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantContext, runID, workItemID string) error
+	ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantContext, runID, workItemID string) (bool, error)
+	MarkRunPaused(ctx context.Context, tc tenancy.TenantContext, runID, workItemID, token string) error
+	ContinueRun(ctx context.Context, tc tenancy.TenantContext, runID string) error
 	RequestApproval(ctx context.Context, tc tenancy.TenantContext, runID, stageName, wfToken string, isFinalGate bool) (dommsn.Approval, error)
 	FinalizeRun(ctx context.Context, tc tenancy.TenantContext, runID string, failedErr string) error
 	ListSchedulableWork(ctx context.Context, tc tenancy.TenantContext, runID string) ([]orchestrator.PlannedWorkItem, error)
@@ -100,7 +102,7 @@ func (w MultiAgentMissionWorkflow) Handle(run *workflow.Run) error {
 		progressed := false
 		for _, node := range ready {
 			wi := byKey[node.Key]
-			err := run.Do("work-item-"+wi.WorkItemID, func(ctx context.Context) error {
+			paused, err := run.Step("work-outcome-"+wi.WorkItemID, func(ctx context.Context) (bool, error) {
 				orch := resolveOrchestrator(ctx)
 				ctx = tenancy.WithRequestID(tenancy.WithTenant(ctx, tc), w.RequestID)
 				return orch.ExecuteWorkItemStep(ctx, tc, w.MissionRunID, wi.WorkItemID)
@@ -113,6 +115,30 @@ func (w MultiAgentMissionWorkflow) Handle(run *workflow.Run) error {
 				continue
 			}
 			succeeded[wi.NodeKey] = true
+			if paused {
+				token := workflow.Token[string]("pause:" + w.MissionRunID + ":" + wi.WorkItemID)
+				if err := run.Do("mark-paused-"+wi.WorkItemID, func(ctx context.Context) error {
+					orch := resolveOrchestrator(ctx)
+					ctx = tenancy.WithRequestID(tenancy.WithTenant(ctx, tc), w.RequestID)
+					return orch.MarkRunPaused(ctx, tc, w.MissionRunID, wi.WorkItemID, string(token))
+				}, workflow.Tries(1)); err != nil {
+					return err
+				}
+				decision, waitErr := run.WaitFor(token)
+				if waitErr != nil {
+					return waitErr
+				}
+				if decision == "cancelled" {
+					return nil
+				}
+				if err := run.Do("continue-"+wi.WorkItemID, func(ctx context.Context) error {
+					orch := resolveOrchestrator(ctx)
+					ctx = tenancy.WithRequestID(tenancy.WithTenant(ctx, tc), w.RequestID)
+					return orch.ContinueRun(ctx, tc, w.MissionRunID)
+				}, workflow.Tries(1)); err != nil {
+					return err
+				}
+			}
 			open, listErr := run.Step("schedule-after-"+wi.WorkItemID, func(ctx context.Context) ([]orchestrator.PlannedWorkItem, error) {
 				orch := resolveOrchestrator(ctx)
 				ctx = tenancy.WithRequestID(tenancy.WithTenant(ctx, tc), w.RequestID)

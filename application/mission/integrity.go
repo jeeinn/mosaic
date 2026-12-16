@@ -72,7 +72,7 @@ func (s *Service) VerifyRunIntegrity(ctx context.Context, tc tenancy.TenantConte
 	if err != nil {
 		return domgov.RunIntegrityReport{}, err
 	}
-	sealDeferred := run.Status == dommsn.RunRunning || run.Status == dommsn.RunWaitingApproval
+	sealDeferred := run.Status == dommsn.RunRunning || run.Status == dommsn.RunWaitingApproval || run.Status == dommsn.RunPaused
 
 	report := domgov.RunIntegrityReport{
 		MissionRunID: runID,

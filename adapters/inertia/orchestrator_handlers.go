@@ -353,6 +353,42 @@ func (h *OrchestratorHandlers) CancelMissionRun(r *web.Request) *web.Response {
 	return OK(r, run)
 }
 
+func (h *OrchestratorHandlers) ContinueMissionRun(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	if err := h.svc.ResumePausedRun(r, tc, r.PathValue("run"), "continue"); err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]string{"status": "continued"})
+}
+
+type reviseRunReq struct {
+	Action           string `json:"action"`
+	Note             string `json:"note"`
+	TargetWorkItemID string `json:"target_work_item_id"`
+}
+
+func (h *OrchestratorHandlers) ReviseMissionRun(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	req, err := r.JSON[reviseRunReq]()
+	if err != nil {
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
+	}
+	runID := r.PathValue("run")
+	if err := h.svc.RevisePausedRun(r, tc, runID, req.Action, req.TargetWorkItemID, req.Note); err != nil {
+		return MapDomainError(r, err)
+	}
+	if err := h.svc.ResumePausedRun(r, tc, runID, "continue"); err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]string{"status": "revised"})
+}
+
 func (h *OrchestratorHandlers) PushMissionBranch(r *web.Request) *web.Response {
 	tc, err := tenancy.FromContext(r)
 	if err != nil {

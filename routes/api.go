@@ -296,6 +296,12 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Post("/mission-runs/{run}/cancel", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).CancelMissionRun(r)
 			})
+			scoped.Post("/mission-runs/{run}/continue", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).ContinueMissionRun(r)
+			})
+			scoped.Post("/mission-runs/{run}/revise", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).ReviseMissionRun(r)
+			})
 			scoped.Post("/mission-runs/{run}/vcs-push", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewOrchestratorHandlers(services.From(r).Orchestrator).PushMissionBranch(r)
 			})

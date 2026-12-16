@@ -139,6 +139,8 @@ Organization (org_)
 - **`stage_role`（V1.5 / P2-2，显式语义，禁止再靠阶段名猜）**：取值 `planning｜research｜report｜writing｜develop｜test｜review｜other`，落 `workflow_versions.stages_json` 与 `work_items.stage_role`。执行器按 **role** 决定特殊行为（`report/writing` 的提示前缀、`develop/test` 的仓库克隆与 `sandbox.test.run` 工作目录）；`stage_name` 仅作展示，用户可任意重命名而不改变行为。
 - **兼容与回退**：`stage_role` 为空时按旧规则从 `stage_name`（`report`/`writing`/`develop`/`test`）推断，仅用于历史版本；新建/改版工作流必须显式写入 role。`human_approval` 阶段以 `requires_approval=true` 为准，名称判断仅为兼容。
 - **智能体团队节点**：`Team` 不是注册账号用户团队。团队版本记录 `lead_agent_id`。团队节点先跑团长；通过校验的子工单带 `parent_node_key`，收尾工单依赖全部出口。内部计划以 `team_plan` 证据冻结，不回写 Append-Only 的 `run_snapshots`。成员之间不通信。
+- **阶段暂停与修订（2026-12-16）**：`StageSpec.pause_after` 缺省 false（自动继续）。停点用 `running → paused`，继续用 `paused → running`，不复用审批表。`work_items.round` 从 1 起，`supersedes_work_item_id` 指向被取代的工单；`succeeded` 不回退。`run_controls` 保存 `durable_workflow_id`、`pause_work_item_id`、`pause_token`。`run_revisions` Append-Only，记录 `followup` / `redo` 说明；同一 Run 的 `redo` 最多 3 条。终止走已有 `cancelled`，并结束挂起的工作流。
+
 - **JSON 列消费**：`tool_calls_json` / `payload_json` / 快照类列在跨库（SQLite TEXT vs PG JSONB）回读时空白可能不同；**禁止**把 DB 原文当字符串参与哈希/幂等/测试断言，须先 `json.Unmarshal`（或 Canonical JSON）再比较。框架表 `sessions` / `jobs` / `cache` / `workflow_*` 由 Laravel Go 管理：`sessions.user_id` 必须为 TEXT（与 `usr_` ULID 对齐）；其余框架表类型豁免业务十条禁令但不得被业务代码依赖其方言特性。
 
 ### 4.2 `Event` 与 `AuditLog` 严格边界

@@ -482,4 +482,13 @@ export const zhCN: Partial<Record<MessageKey, string>> = {
     "step_progress_summary": "\u5df2\u5b8c\u6210 {completed} / {total} \u4e2a\u9636\u6bb5",
     "team_substeps": "\u667a\u80fd\u4f53\u56e2\u961f\u5b50\u6b65\u9aa4",
     "lead_dispatch_step": "\u56e2\u957f\u89c4\u5212",
+    "pause_after_stage": "\u8fd9\u4e00\u9636\u6bb5\u505a\u5b8c\u540e\u6682\u505c",
+    "continue_run": "\u7ee7\u7eed",
+    "continue_failed": "\u7ee7\u7eed\u5931\u8d25",
+    "paused_for_review": "\u8fd9\u4e00\u9636\u6bb5\u5df2\u6682\u505c\u3002\u53ef\u4ee5\u7ee7\u7eed\u3001\u8865\u5145\u8bf4\u660e\uff0c\u6216\u7ec8\u6b62\u6574\u6b21\u8fd0\u884c\u3002",
+    "revision_note": "\u8981\u6539\u4ec0\u4e48",
+    "revision_note_required": "\u8bf7\u5199\u660e\u8981\u6539\u7684\u5185\u5bb9",
+    "follow_up": "\u8ffd\u52a0\u4e00\u53e5",
+    "redo_from_here": "\u4ece\u8fd9\u91cc\u91cd\u505a",
+    "revise_failed": "\u4fee\u8ba2\u5931\u8d25",
 };

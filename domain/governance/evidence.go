@@ -25,6 +25,7 @@ type EvidenceRecordType string
 const (
 	EvidenceConfigSnapshot  EvidenceRecordType = "config_snapshot"
 	EvidenceTeamPlan        EvidenceRecordType = "team_plan"
+	EvidenceRunRevision     EvidenceRecordType = "run_revision"
 	EvidenceExecutionSealed EvidenceRecordType = "execution_sealed"
 	EvidenceApprovalDecided EvidenceRecordType = "approval_decided"
 	EvidenceArtifactCreated EvidenceRecordType = "artifact_created"

@@ -16,6 +16,7 @@ const decidingApproval = ref(false);
 const retryingWorkItemID = ref('');
 const pushingBranch = ref(false);
 const confirmCancelOpen = ref(false);
+const revisionNote = ref('');
 const toast = useToast();
 const previewArtifact = ref<{ artifact: { id: string; name: string }; content: string } | null>(null);
 const savedDocs = ref<Record<string, boolean>>({});
@@ -472,6 +473,7 @@ async function pollRun(runID: string) {
             work_items?: RunDetail['work_items'];
             executions?: RunDetail['executions'];
             approvals?: RunDetail['approvals'];
+            pause_work_item_id?: string;
         }>(`/api/v1/mission-runs/${runID}/stream${qs}`);
         if (json.code === 0 && json.data) {
             cursor = json.data.cursor;
@@ -482,6 +484,7 @@ async function pollRun(runID: string) {
                     work_items: json.data.work_items ?? activeRun.value.work_items,
                     executions: json.data.executions ?? activeRun.value.executions,
                     approvals: json.data.approvals ?? activeRun.value.approvals,
+                    pause_work_item_id: json.data.pause_work_item_id ?? activeRun.value.pause_work_item_id,
                 };
                 emit('status', json.data.mission_run.status);
             }
@@ -492,6 +495,40 @@ async function pollRun(runID: string) {
         }
         await new Promise((resolve) => setTimeout(resolve, 450));
     }
+}
+
+async function continuePausedRun() {
+    if (!activeRun.value) return;
+    const runID = activeRun.value.mission_run.id;
+    const json = await apiFetch(`/api/v1/mission-runs/${runID}/continue`, { method: 'POST' });
+    if (json.code !== 0) {
+        toast.error(json.message || t('continue_failed'));
+        return;
+    }
+    revisionNote.value = '';
+    await pollRun(runID);
+}
+
+async function revisePausedRun(action: 'followup' | 'redo') {
+    if (!activeRun.value || !revisionNote.value.trim()) {
+        toast.error(t('revision_note_required'));
+        return;
+    }
+    const runID = activeRun.value.mission_run.id;
+    const json = await apiFetch(`/api/v1/mission-runs/${runID}/revise`, {
+        method: 'POST',
+        body: JSON.stringify({
+            action,
+            note: revisionNote.value.trim(),
+            target_work_item_id: activeRun.value.pause_work_item_id || '',
+        }),
+    });
+    if (json.code !== 0) {
+        toast.error(json.message || t('revise_failed'));
+        return;
+    }
+    revisionNote.value = '';
+    await pollRun(runID);
 }
 
 async function cancelActiveRun() {
@@ -634,13 +671,18 @@ defineExpose({ pollRun, loadFullRun });
                     {{ statusLabel[activeRun.mission_run.status] || activeRun.mission_run.status }}
                 </span>
                 <button
-                    v-if="['queued', 'running', 'waiting_approval'].includes(activeRun.mission_run.status)"
+                    v-if="['queued', 'running', 'waiting_approval', 'paused'].includes(activeRun.mission_run.status)"
                     type="button"
                     class="text-xs text-zinc-500 underline decoration-dotted hover:text-red-700"
                     @click="confirmCancelOpen = true"
                 >
                     {{ t('cancel_run') }}
                 </button>
+                <template v-if="activeRun.mission_run.status === 'paused'">
+                    <button type="button" class="rounded bg-zinc-900 px-2 py-0.5 text-xs text-white" @click="continuePausedRun">
+                        {{ t('continue_run') }}
+                    </button>
+                </template>
                 <button
                     v-if="activeRun.mission_run.status === 'completed' && (activeRun.artifacts || []).some((a) => a.artifact_type === 'code_patch')"
                     type="button"
@@ -659,6 +701,18 @@ defineExpose({ pollRun, loadFullRun });
         >
             {{ activeRun.mission_run.error_message }}
         </p>
+        <div v-if="activeRun.mission_run.status === 'paused'" class="mt-3 space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
+            <p class="text-xs text-amber-900">{{ t('paused_for_review') }}</p>
+            <textarea v-model="revisionNote" rows="2" class="w-full rounded border border-amber-200 px-2 py-1 text-xs" :placeholder="t('revision_note')" />
+            <div class="flex flex-wrap gap-2">
+                <button type="button" class="rounded border border-zinc-300 bg-white px-2 py-1 text-xs" @click="revisePausedRun('followup')">
+                    {{ t('follow_up') }}
+                </button>
+                <button type="button" class="rounded border border-zinc-300 bg-white px-2 py-1 text-xs" @click="revisePausedRun('redo')">
+                    {{ t('redo_from_here') }}
+                </button>
+            </div>
+        </div>
 
         <div v-if="progressSteps.length" class="mt-4 rounded-lg border border-zinc-200 bg-zinc-50/70 p-3">
             <div class="flex flex-wrap items-center justify-between gap-2">

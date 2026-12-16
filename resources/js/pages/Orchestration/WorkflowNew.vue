@@ -51,6 +51,7 @@ type StageDraft = {
     name: string;
     required: boolean;
     requires_approval: boolean;
+    pause_after: boolean;
     executor_kind: 'agent' | 'team';
     agent_id: string;
     team_id: string;
@@ -66,6 +67,7 @@ function toDraft(partial: Partial<StageDraft> & { name?: string }): StageDraft {
         name,
         required: partial.required !== false,
         requires_approval: !!partial.requires_approval,
+        pause_after: partial.pause_after === true,
         executor_kind: partial.executor_kind || 'agent',
         agent_id: partial.agent_id || '',
         team_id: partial.team_id || '',
@@ -81,8 +83,8 @@ const form = ref({
     name: '',
     description: '',
     stages: [
-        toDraft({ name: 'planning' }),
-        toDraft({ name: 'execution' }),
+        toDraft({ name: 'planning', pause_after: true }),
+        toDraft({ name: 'execution', pause_after: true }),
         toDraft({ name: 'human_approval', requires_approval: true }),
     ] as StageDraft[],
 });
@@ -97,7 +99,7 @@ async function load() {
 }
 
 function addStage() {
-    form.value.stages.push(toDraft({}));
+    form.value.stages.push(toDraft({ pause_after: true }));
 }
 
 function removeStage(idx: number) {
@@ -190,6 +192,7 @@ async function submit() {
             name,
             required: s.required !== false,
             requires_approval: !!s.requires_approval,
+        pause_after: s.requires_approval ? false : !!s.pause_after,
             executor_kind: s.requires_approval ? undefined : s.executor_kind,
             agent_id: s.requires_approval || s.executor_kind !== 'agent' ? undefined : s.agent_id,
             team_id: s.requires_approval || s.executor_kind !== 'team' ? undefined : s.team_id,
@@ -277,6 +280,10 @@ async function submit() {
                         <label class="flex items-center gap-1">
                             <input v-model="st.requires_approval" type="checkbox" @change="onApprovalToggle(st)" />
                             {{ t('human_approval') }}
+                        </label>
+                        <label v-if="!st.requires_approval" class="flex items-center gap-1">
+                            <input v-model="st.pause_after" type="checkbox" />
+                            {{ t('pause_after_stage') }}
                         </label>
                         <button type="button" class="rounded border border-zinc-300 px-1.5 py-0.5 disabled:opacity-30" :disabled="idx === 0" @click="moveStage(idx, -1)">
                             ↑

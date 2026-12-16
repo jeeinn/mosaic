@@ -53,6 +53,7 @@ type StageDraft = {
     name: string;
     required: boolean;
     requires_approval: boolean;
+    pause_after: boolean;
     executor_kind: 'agent' | 'team';
     agent_id: string;
     team_id: string;
@@ -68,6 +69,7 @@ function toDraft(partial: Partial<StageDraft> & { name?: string }): StageDraft {
         name,
         required: partial.required !== false,
         requires_approval: !!partial.requires_approval,
+        pause_after: partial.pause_after === true,
         executor_kind: partial.team_id ? 'team' : partial.executor_kind || 'agent',
         agent_id: partial.agent_id || '',
         team_id: partial.team_id || '',
@@ -102,7 +104,7 @@ function stageSummary(stagesJSON: string): string {
 }
 
 function emptyStage(): StageDraft {
-    return toDraft({});
+    return toDraft({ pause_after: true });
 }
 
 function addStage() {
@@ -181,6 +183,7 @@ function normalizeStages(stages: StageDraft[]) {
                 name: s.name.trim(),
                 required: s.required !== false,
                 requires_approval: !!s.requires_approval,
+                pause_after: s.requires_approval ? false : !!s.pause_after,
                 executor_kind: s.requires_approval ? undefined : s.executor_kind,
                 agent_id: s.requires_approval || s.executor_kind !== 'agent' ? undefined : s.agent_id || undefined,
                 team_id: s.requires_approval || s.executor_kind !== 'team' ? undefined : s.team_id || undefined,
@@ -212,6 +215,7 @@ async function load() {
                       name: s.name || '',
                       required: s.required !== false,
                       requires_approval: !!s.requires_approval,
+                      pause_after: !!s.pause_after,
                       executor_kind: s.team_id ? 'team' : 'agent',
                       agent_id: s.agent_id || '',
                       team_id: s.team_id || '',
@@ -319,6 +323,10 @@ async function publish() {
                         <label class="flex items-center gap-1">
                             <input v-model="st.requires_approval" type="checkbox" @change="onApprovalToggle(st)" />
                             {{ t('human_approval') }}
+                        </label>
+                        <label v-if="!st.requires_approval" class="flex items-center gap-1">
+                            <input v-model="st.pause_after" type="checkbox" />
+                            {{ t('pause_after_stage') }}
                         </label>
                         <button type="button" class="rounded border border-zinc-300 px-1.5 py-0.5 disabled:opacity-30" :disabled="idx === 0" @click="moveStage(idx, -1)">
                             ↑

@@ -111,6 +111,7 @@ export interface RunDetail {
     executions: ExecutionDetail[];
     artifacts: ArtifactSummary[];
     approvals?: ApprovalDetail[];
+    pause_work_item_id?: string;
 }
 
 export interface MissionListItem {
