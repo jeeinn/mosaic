@@ -65,6 +65,8 @@ export interface WorkItemDetail {
     agent_version_id: string;
     parent_node_key?: string;
     team_version_id?: string;
+    round?: number;
+    supersedes_work_item_id?: string;
 }
 
 export interface ApprovalDetail {

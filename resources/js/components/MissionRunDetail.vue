@@ -278,6 +278,36 @@ function stepDotClass(status: StepStatus): string {
     }
 }
 
+function supersededIds(items: RunDetail['work_items']): Set<string> {
+    const ids = new Set<string>();
+    for (const wi of items) {
+        if (wi.supersedes_work_item_id) ids.add(wi.supersedes_work_item_id);
+    }
+    return ids;
+}
+
+function isPreviousRound(wi: RunDetail['work_items'][number], items: RunDetail['work_items']): boolean {
+    return supersededIds(items).has(wi.id);
+}
+
+function withRound(label: string, round?: number): string {
+    if (!round || round <= 1) return label;
+    return `${label} ${t('round_n', { n: round })}`;
+}
+
+function workItemDisplayName(wi: RunDetail['work_items'][number]): string {
+    return withRound(wi.stage_name || wi.title || wi.node_key || '', wi.round);
+}
+
+function latestMatch(
+    items: RunDetail['work_items'],
+    matches: RunDetail['work_items'],
+): RunDetail['work_items'][number] | undefined {
+    const live = matches.filter((wi) => !isPreviousRound(wi, items));
+    const pool = live.length ? live : matches;
+    return [...pool].sort((a, b) => (b.round || 1) - (a.round || 1))[0];
+}
+
 function stepTextClass(status: StepStatus): string {
     switch (status) {
         case 'completed':
@@ -306,16 +336,18 @@ function buildTeamStep(
         ? [
               {
                   key: root.id,
-                  label: t('lead_dispatch_step'),
+                  label: withRound(t('lead_dispatch_step'), root.round),
                   status: workItemStepStatus(root.status),
                   agent: root.agent_id,
               },
               ...children.map((child) => ({
                   key: child.id,
-                  label:
+                  label: withRound(
                       child.stage_name === 'synthesis'
                           ? t('lead_synthesis')
                           : child.title || child.stage_name || child.node_key || '',
+                      child.round,
+                  ),
                   status: workItemStepStatus(child.status),
                   agent: child.agent_id,
               })),
@@ -355,17 +387,20 @@ const progressSteps = computed<StepView[]>(() => {
                     meta: t('human_approval'),
                 };
             }
-            const root =
-                roots.find((wi) => (wi.stage_name || '').trim().toLowerCase() === lower) ||
-                roots.find((wi) => (wi.node_key || '').trim().toLowerCase().endsWith(lower));
+            const matches = roots.filter(
+                (wi) =>
+                    (wi.stage_name || '').trim().toLowerCase() === lower ||
+                    (wi.node_key || '').trim().toLowerCase().endsWith(lower),
+            );
+            const root = latestMatch(items, matches);
             const isTeam = stage.executor_kind === 'team' || !!root?.team_version_id;
             if (isTeam) {
-                return buildTeamStep(`stage:${stage.name}`, stage.name, root, items);
+                return buildTeamStep(`stage:${stage.name}`, withRound(stage.name, root?.round), root, items);
             }
             const agentID = root?.agent_id || stage.agent_id;
             return {
                 key: `stage:${stage.name}`,
-                label: stage.name,
+                label: withRound(stage.name, root?.round),
                 status: workItemStepStatus(root?.status),
                 kind: 'agent',
                 meta: agentID ? agentLabel(agentID) : t('single_agent_node'),
@@ -374,11 +409,11 @@ const progressSteps = computed<StepView[]>(() => {
     }
     const fallback: StepView[] = roots.map((root) => {
         if (root.team_version_id) {
-            return buildTeamStep(`root:${root.id}`, root.stage_name || root.title, root, items);
+            return buildTeamStep(`root:${root.id}`, workItemDisplayName(root), root, items);
         }
         return {
             key: `root:${root.id}`,
-            label: root.stage_name || root.title,
+            label: workItemDisplayName(root),
             status: workItemStepStatus(root.status),
             kind: 'agent',
             meta: root.agent_id ? agentLabel(root.agent_id) : t('single_agent_node'),
@@ -433,6 +468,7 @@ const groupedWork = computed(() => {
             children: groupChildren,
             planRaw,
             planDoc,
+            previous: isPreviousRound(item, items),
         };
     });
 });
@@ -759,10 +795,16 @@ defineExpose({ pollRun, loadFullRun });
         <div v-if="activeRun.work_items?.length" class="mt-4">
             <p class="text-xs font-medium text-zinc-600">{{ t('execution_steps') }}{{ activeRun.work_items.length }} {{ t('text') }}</p>
             <div class="mt-2 space-y-2">
-                <div v-for="group in groupedWork" :key="group.item.id" class="rounded border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-[11px]">
+                <div
+                    v-for="group in groupedWork"
+                    :key="group.item.id"
+                    class="rounded border px-2.5 py-1.5 text-[11px]"
+                    :class="group.previous ? 'border-zinc-100 bg-zinc-50 text-zinc-400' : 'border-zinc-200 bg-zinc-50'"
+                >
                     <div class="flex flex-wrap items-center gap-1.5">
+                        <span v-if="group.previous" class="rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] text-zinc-500">{{ t('previous_round') }}</span>
                         <span v-if="group.item.team_version_id" class="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] text-indigo-700">{{ t('agent_team_node') }}</span>
-                        <span class="font-medium">{{ group.item.stage_name || group.item.title }}</span>
+                        <span class="font-medium" :class="group.previous ? 'text-zinc-400 line-through' : ''">{{ workItemDisplayName(group.item) }}</span>
                         <span v-if="group.item.agent_id" class="font-mono text-[10px] text-zinc-400">{{ agentLabel(group.item.agent_id) }}</span>
                         <span :class="group.item.status === 'failed' ? 'text-red-700' : 'text-emerald-700'">{{ workItemLabel[group.item.status] || group.item.status }}</span>
                         <button
@@ -799,7 +841,8 @@ defineExpose({ pollRun, loadFullRun });
                     </details>
                     <div v-if="group.children.length" class="mt-1.5 space-y-1 border-l-2 border-indigo-100 pl-2">
                         <div v-for="entry in group.children" :key="entry.child.id" class="flex flex-wrap items-center gap-1.5">
-                            <span class="font-medium">{{ entry.planNode?.title || entry.child.title || entry.child.stage_name }}</span>
+                            <span class="font-medium" :class="isPreviousRound(entry.child, activeRun.work_items) ? 'text-zinc-400 line-through' : ''">{{ withRound(entry.planNode?.title || entry.child.title || entry.child.stage_name || '', entry.child.round) }}</span>
+                            <span v-if="isPreviousRound(entry.child, activeRun.work_items)" class="rounded bg-zinc-200 px-1 text-[10px] text-zinc-500">{{ t('previous_round') }}</span>
                             <span v-if="entry.child.stage_name === 'synthesis'" class="rounded bg-zinc-100 px-1 text-[10px] text-zinc-500">{{ t('lead_synthesis') }}</span>
                             <span v-if="entry.child.agent_id || entry.planNode?.agent_id" class="font-mono text-[10px] text-zinc-400">{{ agentLabel(entry.child.agent_id || entry.planNode?.agent_id) }}</span>
                             <span :class="entry.child.status === 'failed' ? 'text-red-700' : 'text-emerald-700'">{{ workItemLabel[entry.child.status] || entry.child.status }}</span>
