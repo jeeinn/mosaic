@@ -209,6 +209,15 @@ ExecutionLoop (护栏检查：循环次数/Token/超时/取消)
 - Durable Workflow 仍是单个 worker：按依赖领取就绪 WorkItem。一个分支失败只阻塞它的下游，不取消无关兄弟；汇聚节点等全部依赖 `succeeded`。不在 SQLite 写池 = 1 上改成多 worker 真并行。
 - `workflows.Start` 发生在建 Run 的事务提交之后。`Start` 返回错误时，该 Run 从 `queued` CAS 到 `failed`。`Start` 已成功则不改状态。
 
+### 4.3c 阶段暂停、修订与终止（2026-12-16 决策）
+
+- `StageSpec.pause_after` 缺省为 false，表示做完自动继续。编辑器里新加的阶段默认勾选（提交 `true`）。已发布版本和预设不写该字段，行为与今天相同。人工审批阶段不使用它。通过 / 驳回仍走 Human Gate；驳回继续把整次运行判失败。
+- 停点是「这一外层阶段的工作做完」，不是外层工单刚变成 `succeeded`。单智能体阶段看该工单；团队阶段看收尾 `synthesis` 成功。团队内部工单不逐步暂停。单 worker 上暂停会停整次运行。
+- 命中停点时不把下游从 `pending` 解锁为 `ready`（没有退回边）。运行进入已有的 `paused`。继续后再解锁依赖已满足的下游。令牌是显式字符串 `pause:<run_id>:<work_item_id>`，写在 `run_controls` 之后才 `WaitFor`。恢复后用新的步骤名从数据库重读当前轮工单，不复用 journal 里冻住的待办列表。
+- 追问和重做都新建工单，不复用 `succeeded` 终态。新工单带 `round` 与 `supersedes_work_item_id`，`node_key` 加轮次后缀。旧工单状态不变。修订说明写入 Append-Only 的 `run_revisions`，不改 `Mission.Goal`，不回写 `run_snapshots`。证据类型 `run_revision`。同一次运行的 `redo` 最多 3 条。补丁只取当前轮、且没有被取代的那一份。
+- 终止作用在整次运行，按钮可以出现在每个节点上。`queued` / `running` / `waiting_approval` / `paused` 都可取消。已完成工单和证据保留。暂停中的终止必须 `Resume` 令牌并取消 Durable Workflow，避免 `WaitFor` 永久挂起。完整性校验把 `paused` 与 `running`、`waiting_approval` 一样视为产物尚未封存。
+
+
 ### 4.4 MVP 内置工具集
 
 所有内置工具必须显式声明：`name`、`description`、`input_schema`、`required_permission`、`timeout`、`has_side_effect`、`requires_approval`。

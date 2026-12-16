@@ -40,15 +40,16 @@ type QuickAskResult struct {
 }
 
 type RunDetail struct {
-	Mission    dommsn.Mission             `json:"mission"`
-	MissionRun dommsn.MissionRun          `json:"mission_run"`
-	Snapshot   *domgov.RunSnapshot        `json:"snapshot,omitempty"`
-	Integrity  *domgov.RunIntegrityReport `json:"integrity,omitempty"`
-	WorkItems  []dommsn.WorkItem          `json:"work_items"`
-	Executions []dommsn.Execution         `json:"executions"`
-	Artifacts  []dommsn.Artifact          `json:"artifacts"`
-	Approvals  []dommsn.Approval          `json:"approvals,omitempty"`
-	Context    *RunContextView            `json:"context,omitempty"`
+	Mission         dommsn.Mission             `json:"mission"`
+	MissionRun      dommsn.MissionRun          `json:"mission_run"`
+	Snapshot        *domgov.RunSnapshot        `json:"snapshot,omitempty"`
+	Integrity       *domgov.RunIntegrityReport `json:"integrity,omitempty"`
+	WorkItems       []dommsn.WorkItem          `json:"work_items"`
+	Executions      []dommsn.Execution         `json:"executions"`
+	Artifacts       []dommsn.Artifact          `json:"artifacts"`
+	Approvals       []dommsn.Approval          `json:"approvals,omitempty"`
+	Context         *RunContextView            `json:"context,omitempty"`
+	PauseWorkItemID string                     `json:"pause_work_item_id,omitempty"`
 }
 
 type RunContextView struct {
@@ -65,13 +66,14 @@ type RunContextSource struct {
 // RunStreamSnapshot is a lightweight incremental polling payload (V1.2-T2).
 // It intentionally skips full integrity hash recomputation to avoid blocking SQLite writes.
 type RunStreamSnapshot struct {
-	Cursor     string             `json:"cursor"`
-	Changed    bool               `json:"changed"`
-	IsTerminal bool               `json:"is_terminal"`
-	MissionRun *dommsn.MissionRun `json:"mission_run,omitempty"`
-	WorkItems  []dommsn.WorkItem  `json:"work_items,omitempty"`
-	Executions []dommsn.Execution `json:"executions,omitempty"`
-	Approvals  []dommsn.Approval  `json:"approvals,omitempty"`
+	Cursor          string             `json:"cursor"`
+	Changed         bool               `json:"changed"`
+	IsTerminal      bool               `json:"is_terminal"`
+	MissionRun      *dommsn.MissionRun `json:"mission_run,omitempty"`
+	WorkItems       []dommsn.WorkItem  `json:"work_items,omitempty"`
+	Executions      []dommsn.Execution `json:"executions,omitempty"`
+	Approvals       []dommsn.Approval  `json:"approvals,omitempty"`
+	PauseWorkItemID string             `json:"pause_work_item_id,omitempty"`
 }
 
 type Service struct {
@@ -672,6 +674,9 @@ func (s *Service) GetRunDetail(ctx context.Context, tc tenancy.TenantContext, ru
 		Artifacts:  arts,
 		Approvals:  aprs,
 	}
+	if ctrl, ok, ctrlErr := s.missions.FindRunControl(ctx, tc, runID); ctrlErr == nil && ok {
+		detail.PauseWorkItemID = ctrl.PauseWorkItemID
+	}
 	if view, viewErr := s.runContextView(ctx, tc, runID); viewErr == nil && view != nil {
 		detail.Context = view
 	}
@@ -737,7 +742,7 @@ func (s *Service) GetRunStream(ctx context.Context, tc tenancy.TenantContext, ru
 			IsTerminal: isTerminal,
 		}, nil
 	}
-	return RunStreamSnapshot{
+	snap := RunStreamSnapshot{
 		Cursor:     cursor,
 		Changed:    true,
 		IsTerminal: isTerminal,
@@ -745,7 +750,11 @@ func (s *Service) GetRunStream(ctx context.Context, tc tenancy.TenantContext, ru
 		WorkItems:  wis,
 		Executions: exes,
 		Approvals:  aprs,
-	}, nil
+	}
+	if ctrl, ok, ctrlErr := s.missions.FindRunControl(ctx, tc, runID); ctrlErr == nil && ok {
+		snap.PauseWorkItemID = ctrl.PauseWorkItemID
+	}
+	return snap, nil
 }
 
 func (s *Service) ListMissions(ctx context.Context, tc tenancy.TenantContext, limit int) ([]dommsn.Mission, error) {

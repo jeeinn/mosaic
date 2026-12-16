@@ -254,13 +254,23 @@ func (s *Service) CancelMissionRun(ctx context.Context, tc tenancy.TenantContext
 		if err := s.missions.TransitionRunStatus(txCtx, tc, run.ID, run.Status, dommsn.RunCancelled, "cancelled by user", now); err != nil {
 			return err
 		}
-		if err := s.missions.TransitionMissionStatus(txCtx, tc, msn.ID, msn.Status, dommsn.MissionCancelled, now); err != nil {
-			return err
+		if dommsn.CanTransitionMission(msn.Status, dommsn.MissionCancelled) {
+			if err := s.missions.TransitionMissionStatus(txCtx, tc, msn.ID, msn.Status, dommsn.MissionCancelled, now); err != nil {
+				return err
+			}
 		}
 		return s.gov.AppendAuditLog(txCtx, tc.OrganizationID, tc.UserID, "mission_run.cancelled", "mission_run", run.ID, "cancelled", tc.RequestID, nil)
 	})
 	if err != nil {
 		return dommsn.MissionRun{}, err
+	}
+	if ctrl, ok, ctrlErr := s.missions.FindRunControl(ctx, tc, runID); ctrlErr == nil && ok {
+		if ctrl.PauseToken != "" && s.workflows != nil {
+			_, _ = s.workflows.ResumeApproval(ctx, ctrl.PauseToken, "cancelled")
+		}
+		if ctrl.DurableWorkflowID != "" && s.workflows != nil {
+			_, _ = s.workflows.Cancel(ctx, ctrl.DurableWorkflowID, "cancelled by user")
+		}
 	}
 	s.dispatchWebhooks(ctx, tc, "mission_run.cancelled", runID, nil)
 	return s.missions.FindRun(ctx, tc, runID)
@@ -420,7 +430,7 @@ func (s *Service) RetryFailedWorkItem(ctx context.Context, tc tenancy.TenantCont
 				break
 			}
 		}
-		if err := s.ExecuteWorkItemStep(ctx, tc, run.ID, cur.ID); err != nil {
+		if _, err := s.ExecuteWorkItemStep(ctx, tc, run.ID, cur.ID); err != nil {
 			stepErr = err.Error()
 			break
 		}

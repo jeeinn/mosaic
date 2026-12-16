@@ -429,6 +429,7 @@ func normalizeStages(stages []domwf.StageSpec) ([]domwf.StageSpec, error) {
 			TeamID:           teamID,
 			StageRole:        role,
 			DependsOn:        deps,
+			PauseAfter:       st.PauseAfter && !requiresApproval,
 		})
 	}
 	return out, nil
@@ -801,6 +802,7 @@ func (s *Service) SubmitTeamMission(ctx context.Context, tc tenancy.TenantContex
 	if err != nil {
 		return SubmitTeamMissionResult{}, s.failQueuedRun(ctx, tc, run.ID, fmt.Errorf("start durable team workflow: %w", err))
 	}
+	_ = s.RememberDurableWorkflow(ctx, tc, run.ID, wfID)
 
 	return SubmitTeamMissionResult{
 		Mission:    msn,
@@ -881,6 +883,7 @@ func (s *Service) ExecuteMission(ctx context.Context, tc tenancy.TenantContext, 
 	if err != nil {
 		return SubmitTeamMissionResult{}, s.failQueuedRun(ctx, tc, run.ID, fmt.Errorf("start durable team workflow: %w", err))
 	}
+	_ = s.RememberDurableWorkflow(ctx, tc, run.ID, started)
 	return SubmitTeamMissionResult{Mission: msn, MissionRun: &run, WorkflowID: started}, nil
 }
 
@@ -1146,6 +1149,8 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 			AgentVersionID: memberVerMap[node.AgentID],
 			DependsOnJSON:  string(depJSON),
 			TeamVersionID:  node.TeamVersionID,
+			PauseAfter:     node.PauseAfter,
+			Round:          1,
 			Status:         st,
 			Version:        1,
 			Priority:       node.Priority,
@@ -1226,7 +1231,13 @@ func (s *Service) PlanAndFreeze(ctx context.Context, tc tenancy.TenantContext, r
 
 // ExecuteWorkItemStep runs a single DAG WorkItem after verifying all upstream dependencies succeeded,
 // passes upstream outputs as context, seals Execution, appends evidence_ledger, and unlocks downstream WorkItems.
-func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantContext, runID, workItemID string) error {
+func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantContext, runID, workItemID string) (bool, error) {
+	var pause bool
+	err := s.runWorkItem(ctx, tc, runID, workItemID, &pause)
+	return pause, err
+}
+
+func (s *Service) runWorkItem(ctx context.Context, tc tenancy.TenantContext, runID, workItemID string, pauseOut *bool) error {
 	run, err := s.missions.FindRun(ctx, tc, runID)
 	if err != nil {
 		return err
@@ -1466,33 +1477,16 @@ func (s *Service) ExecuteWorkItemStep(ctx context.Context, tc tenancy.TenantCont
 			return err
 		}
 		if wiStatus == dommsn.WorkItemSucceeded {
-			// Unlock downstream WorkItems whose dependencies have all succeeded
 			updatedItems, err := s.missions.ListWorkItemsByRun(txCtx, tc, run.ID)
 			if err != nil {
 				return err
 			}
-			succeededKeys := make(map[string]bool)
-			for _, item := range updatedItems {
-				if item.Status == dommsn.WorkItemSucceeded {
-					succeededKeys[item.NodeKey] = true
+			if shouldPauseAfter(wi, updatedItems) {
+				if pauseOut != nil {
+					*pauseOut = true
 				}
-			}
-			for _, item := range updatedItems {
-				if item.Status != dommsn.WorkItemPending {
-					continue
-				}
-				var itemDeps []string
-				_ = json.Unmarshal([]byte(item.DependsOnJSON), &itemDeps)
-				allReady := true
-				for _, d := range itemDeps {
-					if !succeededKeys[d] {
-						allReady = false
-						break
-					}
-				}
-				if allReady {
-					_ = s.missions.TransitionWorkItemStatus(txCtx, tc, item.ID, dommsn.WorkItemPending, dommsn.WorkItemReady, finishedAt)
-				}
+			} else if err := unlockReadyWorkItems(s, txCtx, tc, updatedItems, finishedAt); err != nil {
+				return err
 			}
 		}
 		return execErr
@@ -1857,6 +1851,9 @@ func (s *Service) ListSchedulableWork(ctx context.Context, tc tenancy.TenantCont
 		if wi.Status != dommsn.WorkItemPending && wi.Status != dommsn.WorkItemReady {
 			continue
 		}
+		if superseded(wi.ID, items) {
+			continue
+		}
 		var deps []string
 		_ = json.Unmarshal([]byte(wi.DependsOnJSON), &deps)
 		out = append(out, PlannedWorkItem{
@@ -2003,18 +2000,28 @@ func (s *Service) loadChangePatch(ctx context.Context, tc tenancy.TenantContext,
 	if err != nil {
 		return "", err
 	}
-	var art *dommsn.Artifact
+	var chosen *dommsn.Artifact
+	items, itemErr := s.missions.ListWorkItemsByRun(ctx, tc, runID)
+	if itemErr != nil {
+		return "", itemErr
+	}
 	for i := range arts {
 		a := &arts[i]
-		if a.Name == "change.patch" || a.ArtifactType == "code_patch" {
-			art = a
-			break
+		if a.Name != "change.patch" && a.ArtifactType != "code_patch" {
+			continue
 		}
+		if a.ExecutionID != "" {
+			exe, err := s.missions.FindExecution(ctx, tc, a.ExecutionID)
+			if err == nil && superseded(exe.WorkItemID, items) {
+				continue
+			}
+		}
+		chosen = a
 	}
-	if art == nil {
+	if chosen == nil {
 		return "", fmt.Errorf("%w: change.patch artifact required before push", shared.ErrInvalidArgument)
 	}
-	rc, err := s.storage.Get(ctx, art.StoragePath)
+	rc, err := s.storage.Get(ctx, chosen.StoragePath)
 	if err != nil {
 		return "", err
 	}
@@ -2246,6 +2253,7 @@ func buildDefaultDAGPlan(goal string, stages []domwf.StageSpec) (domwf.MissionPl
 			Role:        domwf.ResolveStageRole(st.spec.StageRole, st.spec.Name),
 			AgentID:     agentID,
 			TeamID:      teamID,
+			PauseAfter:  st.spec.PauseAfter,
 			DependsOn:   deps,
 			Priority:    len(stages) - st.idx,
 		})

@@ -335,6 +335,11 @@ func memberPrompt(brief, upstream string) string {
 }
 
 func (s *Service) workItemPrompt(ctx context.Context, tc tenancy.TenantContext, msn dommsn.Mission, run dommsn.MissionRun, wi dommsn.WorkItem, upstream string, items []dommsn.WorkItem, outputByID map[string]string) (string, error) {
+	if wi.SupersedesWorkItemID != "" {
+		if prev := strings.TrimSpace(outputByID[wi.SupersedesWorkItemID]); prev != "" {
+			upstream = "\n\n### Previous output\n" + prev + upstream
+		}
+	}
 	if wi.StageName == synthesisStageName && wi.ParentNodeKey != "" {
 		if err := missingMemberOutputs(items, outputByID, wi.ParentNodeKey); err != nil {
 			return "", err

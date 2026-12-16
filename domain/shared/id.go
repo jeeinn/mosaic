@@ -32,6 +32,7 @@ const (
 	PrefixMissionRelation  = "msr"
 	PrefixContextManifest  = "rcm"
 	PrefixWorkItem         = "wi"
+	PrefixRunRevision      = "rvr"
 	PrefixExecution        = "exe"
 	PrefixApproval         = "apr"
 	PrefixSecret           = "sec"

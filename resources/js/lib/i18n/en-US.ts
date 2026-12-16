@@ -480,6 +480,15 @@ export const enUS = {
     "step_progress_summary": "{completed} / {total} stages completed",
     "team_substeps": "Agent team substeps",
     "lead_dispatch_step": "Lead planning",
+    "pause_after_stage": "Pause after this stage",
+    "continue_run": "Continue",
+    "continue_failed": "Could not continue",
+    "paused_for_review": "This stage is paused. Continue, add a note, or stop the run.",
+    "revision_note": "What should change",
+    "revision_note_required": "Write what should change",
+    "follow_up": "Send a follow-up",
+    "redo_from_here": "Redo from here",
+    "revise_failed": "Could not revise",
 } as const;
 
 export type MessageKey = keyof typeof enUS;

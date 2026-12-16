@@ -21,6 +21,8 @@ type StageSpec struct {
 	ExecutorKind string `json:"executor_kind,omitempty"`
 	AgentID      string `json:"agent_id,omitempty"`
 	TeamID       string `json:"team_id,omitempty"`
+	// PauseAfter stops the run after this outer stage finishes. Omitted means auto-advance.
+	PauseAfter bool `json:"pause_after,omitempty"`
 	// StageRole drives execution semantics; Name is display-only (ARCHITECTURE.md §4.3a, P2-2).
 	StageRole string `json:"stage_role,omitempty"`
 	// DependsOn names other stages in the same version (ARCHITECTURE.md §4.3b, P2-1).
@@ -124,6 +126,7 @@ type PlanNode struct {
 	AgentID       string   `json:"agent_id"`
 	TeamID        string   `json:"team_id,omitempty"`
 	TeamVersionID string   `json:"team_version_id,omitempty"`
+	PauseAfter    bool     `json:"pause_after,omitempty"`
 	DependsOn     []string `json:"depends_on"`
 	Priority      int      `json:"priority"`
 }

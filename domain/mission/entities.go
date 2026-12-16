@@ -57,12 +57,40 @@ type WorkItem struct {
 	// ParentNodeKey groups a team lead's child work items under the outer team node.
 	ParentNodeKey string `json:"parent_node_key,omitempty"`
 	// TeamVersionID is set only on the lead dispatch work item.
-	TeamVersionID string         `json:"team_version_id,omitempty"`
-	Status        WorkItemStatus `json:"status"`
-	Version       int            `json:"version"`
-	Priority      int            `json:"priority"`
-	CreatedAt     time.Time      `json:"created_at"`
-	UpdatedAt     time.Time      `json:"updated_at"`
+	TeamVersionID string `json:"team_version_id,omitempty"`
+	// PauseAfter is copied from the outer stage. Team-internal items leave it false.
+	PauseAfter bool `json:"pause_after,omitempty"`
+	// Round starts at 1. A follow-up or redo inserts a new row.
+	Round int `json:"round,omitempty"`
+	// SupersedesWorkItemID points at the item this round replaces. The old row stays succeeded.
+	SupersedesWorkItemID string         `json:"supersedes_work_item_id,omitempty"`
+	Status               WorkItemStatus `json:"status"`
+	Version              int            `json:"version"`
+	Priority             int            `json:"priority"`
+	CreatedAt            time.Time      `json:"created_at"`
+	UpdatedAt            time.Time      `json:"updated_at"`
+}
+
+// RunControl holds the durable workflow id and the explicit pause token for one run.
+type RunControl struct {
+	MissionRunID      string
+	OrganizationID    string
+	DurableWorkflowID string
+	PauseWorkItemID   string
+	PauseToken        string
+	UpdatedAt         time.Time
+}
+
+// RunRevision is an Append-Only note for a follow-up or redo. It does not change Mission.Goal.
+type RunRevision struct {
+	ID               string
+	OrganizationID   string
+	MissionRunID     string
+	Round            int
+	Kind             string
+	TargetWorkItemID string
+	Note             string
+	CreatedAt        time.Time
 }
 
 type Execution struct {
@@ -150,6 +178,10 @@ type MissionRepository interface {
 	ListWorkItemsByRun(ctx context.Context, tc tenancy.TenantContext, runID string) ([]WorkItem, error)
 	TransitionWorkItemStatus(ctx context.Context, tc tenancy.TenantContext, workItemID string, from, to WorkItemStatus, updatedAt time.Time) error
 	UpdateWorkItemDepends(ctx context.Context, tc tenancy.TenantContext, workItemID, dependsJSON string, updatedAt time.Time) error
+	UpsertRunControl(ctx context.Context, tc tenancy.TenantContext, ctrl RunControl) error
+	FindRunControl(ctx context.Context, tc tenancy.TenantContext, runID string) (RunControl, bool, error)
+	InsertRunRevision(ctx context.Context, tc tenancy.TenantContext, rev RunRevision) error
+	CountRunRevisions(ctx context.Context, tc tenancy.TenantContext, runID, kind string) (int, error)
 
 	FindExecution(ctx context.Context, tc tenancy.TenantContext, executionID string) (Execution, error)
 	ListExecutionsByRun(ctx context.Context, tc tenancy.TenantContext, runID string) ([]Execution, error)
