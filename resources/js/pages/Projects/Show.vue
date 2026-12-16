@@ -4,11 +4,12 @@ import { Link } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import NewMissionWizard from '@/components/NewMissionWizard.vue';
 import DocumentHistoryModal from '@/components/DocumentHistoryModal.vue';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import { apiFetch } from '@/lib/api';
 import { kindLabel } from '@/lib/labels';
 import { useToast } from '@/composables/useToast';
 import type { AppPageProps, ArtifactSummary, MissionListItem, ProjectDocument, ProjectSummary } from '@/lib/types';
-import { t } from '@/lib/i18n';
+import { formatDateTime, t } from '@/lib/i18n';
 
 const props = defineProps<AppPageProps & { project_id: string }>();
 const toast = useToast();
@@ -35,6 +36,9 @@ const missionsLoading = ref(false);
 
 const artifacts = ref<ArtifactSummary[]>([]);
 const documents = ref<ProjectDocument[]>([]);
+const showArchivedDocs = ref(false);
+const archiveTarget = ref<ProjectDocument | null>(null);
+const archiveBusy = ref(false);
 const savedArtifactDocs = ref<Record<string, boolean>>({});
 const savingArtifactID = ref('');
 const loaded = ref(false);
@@ -92,7 +96,10 @@ function statusClass(m: MissionListItem): string {
     return 'bg-zinc-100 text-zinc-600';
 }
 function formatTime(v?: string): string {
-    return v ? String(v).replace('T', ' ').slice(0, 16) : '—';
+    if (!v) return '—';
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime())) return String(v).slice(0, 19);
+    return formatDateTime(d);
 }
 
 async function loadProject() {
@@ -137,9 +144,9 @@ async function loadArtifacts() {
 }
 
 async function loadDocuments() {
-    const json = await apiFetch<{ items: ProjectDocument[] }>(
-        `/api/v1/documents?project_id=${encodeURIComponent(props.project_id)}&q=`,
-    );
+    let url = `/api/v1/documents?project_id=${encodeURIComponent(props.project_id)}&q=`;
+    if (showArchivedDocs.value) url += '&include_archived=1';
+    const json = await apiFetch<{ items: ProjectDocument[] }>(url);
     if (json.code === 0 && json.data) documents.value = json.data.items || [];
 }
 
@@ -225,19 +232,28 @@ async function updateDoc() {
     }
 }
 
-async function removeDoc(doc: ProjectDocument) {
+function askArchiveDoc(doc: ProjectDocument) {
     if (docBusy.value) return;
+    archiveTarget.value = doc;
+}
+
+async function archiveDoc() {
+    const doc = archiveTarget.value;
+    if (!doc || archiveBusy.value) return;
+    archiveBusy.value = true;
     docBusy.value = true;
     try {
         const json = await apiFetch(`/api/v1/documents/${doc.id}`, { method: 'DELETE' });
         if (json.code !== 0) {
-            toast.error(json.message || t('delete_failed'));
+            toast.error(json.message || t('archive_failed'));
             return;
         }
         if (editingDocID.value === doc.id) editingDocID.value = '';
-        toast.success(t('deleted'));
+        archiveTarget.value = null;
+        toast.success(t('document_archived'));
         await loadDocuments();
     } finally {
+        archiveBusy.value = false;
         docBusy.value = false;
     }
 }
@@ -434,14 +450,23 @@ async function init() {
                 <section v-else class="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs">
                     <h2 class="text-sm font-medium">{{ t('project_documents') }}</h2>
                     <p class="mt-1 text-[11px] text-zinc-400">{{ t('documents_snapshot_hint') }}</p>
+                    <label class="mt-2 flex items-center gap-2 text-[11px] text-zinc-500">
+                        <input v-model="showArchivedDocs" type="checkbox" class="rounded border-zinc-300" @change="loadDocuments" />
+                        {{ t('show_archived') }}
+                    </label>
                     <ul v-if="documents.length" class="mt-3 space-y-2">
-                        <li v-for="doc in documents" :key="doc.id" class="rounded-lg bg-zinc-50 px-3 py-2 text-xs">
+                        <li v-for="doc in documents" :key="doc.id" class="rounded-lg bg-zinc-50 px-3 py-2 text-xs" :class="{ 'opacity-70': doc.archived_at }">
                             <div class="flex items-start justify-between gap-2">
-                                <p class="font-medium text-zinc-900">{{ doc.title }}</p>
+                                <p class="font-medium text-zinc-900">
+                                    {{ doc.title }}
+                                    <span v-if="doc.archived_at" class="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-normal text-amber-800">{{ t('archived') }}</span>
+                                </p>
                                 <span class="flex shrink-0 gap-2 text-[11px]">
                                     <button type="button" class="text-zinc-500 underline decoration-dotted hover:text-zinc-800" @click="historyDoc = doc">{{ t('view_history') }}</button>
-                                    <button type="button" class="text-zinc-500 underline decoration-dotted hover:text-zinc-800" @click="startEditDoc(doc)">{{ t('edit') }}</button>
-                                    <button type="button" class="text-zinc-400 underline decoration-dotted hover:text-red-600" :disabled="docBusy" @click="removeDoc(doc)">{{ t('delete') }}</button>
+                                    <template v-if="!doc.archived_at">
+                                        <button type="button" class="text-zinc-500 underline decoration-dotted hover:text-zinc-800" @click="startEditDoc(doc)">{{ t('edit') }}</button>
+                                        <button type="button" class="text-zinc-400 underline decoration-dotted hover:text-amber-700" :disabled="docBusy" @click="askArchiveDoc(doc)">{{ t('archive') }}</button>
+                                    </template>
                                 </span>
                             </div>
                             <p v-if="editingDocID !== doc.id" class="mt-1 line-clamp-3 whitespace-pre-wrap text-zinc-600">{{ doc.content }}</p>
@@ -477,6 +502,17 @@ async function init() {
             :document-id="historyDoc?.id || ''"
             :document-title="historyDoc?.title || ''"
             @close="historyDoc = null"
+        />
+
+        <ConfirmDialog
+            :open="!!archiveTarget"
+            :title="t('archive_document_title', { title: archiveTarget?.title || '' })"
+            :message="t('archive_document_hint')"
+            :confirm-label="t('archive')"
+            :danger="true"
+            :loading="archiveBusy"
+            @confirm="archiveDoc"
+            @cancel="archiveTarget = null"
         />
     </AppShell>
 </template>

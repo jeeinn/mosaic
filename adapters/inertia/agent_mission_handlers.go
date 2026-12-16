@@ -418,7 +418,8 @@ func (h *MissionHandlers) SearchDocuments(r *web.Request) *web.Response {
 	}
 	projID := r.URL.Query().Get("project_id")
 	q := r.URL.Query().Get("q")
-	docs, err := h.svc.SearchDocuments(r, tc, projID, q)
+	includeArchived := r.URL.Query().Get("include_archived") == "1"
+	docs, err := h.svc.SearchDocuments(r, tc, projID, q, includeArchived)
 	if err != nil {
 		return MapDomainError(r, err)
 	}

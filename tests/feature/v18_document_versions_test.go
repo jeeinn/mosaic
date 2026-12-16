@@ -91,6 +91,12 @@ func TestV18DocumentVersionsAppendReadAndArchive(t *testing.T) {
 	scoped.PatchJSON("/api/v1/documents/"+doc.ID, map[string]string{"title": "x", "content": "y"}).AssertStatus(http.StatusNotFound)
 	scoped.DeleteJSON("/api/v1/documents/" + doc.ID).AssertStatus(http.StatusNotFound)
 
+	// Archived document is hidden by default but visible with explicit include_archived=1 (for UI history access).
+	withArchived := scoped.GetJSON("/api/v1/documents?project_id=" + projectID + "&q=版本正文&include_archived=1").AssertOK()
+	if !strings.Contains(withArchived.Body, doc.ID) || !strings.Contains(withArchived.Body, "archived_at") {
+		t.Fatalf("include_archived=1 must list archived document with archived_at: %s", withArchived.Body)
+	}
+
 	afterArchive := scoped.GetJSON("/api/v1/documents/" + doc.ID + "/versions").AssertOK()
 	if !strings.Contains(afterArchive.Body, "版本正文 v1") || !strings.Contains(afterArchive.Body, "版本正文 v2") {
 		t.Fatalf("archived document versions must remain readable: %s", afterArchive.Body)
@@ -241,5 +247,47 @@ func TestV18SaveArtifactAsDocumentStartsAtVersionOne(t *testing.T) {
 	}
 	if len(payload.Items) != 1 || payload.Items[0].VersionNumber != 1 || payload.Items[0].Content == "" {
 		t.Fatalf("saved artifact document must start at version 1: %s", versions.Body)
+	}
+}
+
+func TestV18ArchivedDocumentListScopedByTenant(t *testing.T) {
+	client := tests.New(t)
+	owner := registerUser(t, client, "ArchivedListOwner", "archived-list-owner@mosaic.dev", "password123")
+	scoped := client.WithHeader("X-Organization-ID", owner.Bootstrap.DefaultOrganizationID)
+	projectID := owner.Bootstrap.DefaultProjectID
+
+	created := scoped.PostJSON("/api/v1/documents", map[string]string{
+		"project_id": projectID,
+		"title":      "归档列表资料",
+		"content":    "归档列表正文",
+	}).AssertStatus(http.StatusCreated)
+	var doc struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(decodeEnv(t, created.Body).Data, &doc); err != nil {
+		t.Fatalf("decode doc: %v", err)
+	}
+	scoped.DeleteJSON("/api/v1/documents/" + doc.ID).AssertOK()
+
+	hidden := scoped.GetJSON("/api/v1/documents?project_id=" + projectID + "&q=归档列表").AssertOK()
+	if strings.Contains(hidden.Body, doc.ID) {
+		t.Fatalf("archived document must stay hidden by default: %s", hidden.Body)
+	}
+	listed := scoped.GetJSON("/api/v1/documents?project_id=" + projectID + "&q=归档列表&include_archived=1").AssertOK()
+	if !strings.Contains(listed.Body, doc.ID) || !strings.Contains(listed.Body, "archived_at") {
+		t.Fatalf("include_archived=1 must include archived document and archived_at: %s", listed.Body)
+	}
+	// A different query still filters out unrelated archived documents.
+	filtered := scoped.GetJSON("/api/v1/documents?project_id=" + projectID + "&q=完全无关&include_archived=1").AssertOK()
+	if strings.Contains(filtered.Body, doc.ID) {
+		t.Fatalf("include_archived=1 must still apply q filter: %s", filtered.Body)
+	}
+
+	client.PostJSON("/api/v1/auth/logout", nil).AssertOK()
+	stranger := registerUser(t, client, "ArchivedListStranger", "archived-list-stranger@mosaic.dev", "password123")
+	str := client.WithHeader("X-Organization-ID", stranger.Bootstrap.DefaultOrganizationID)
+	leaked := str.GetJSON("/api/v1/documents?project_id=" + projectID + "&q=归档列表&include_archived=1").AssertOK()
+	if strings.Contains(leaked.Body, doc.ID) {
+		t.Fatalf("include_archived=1 must not cross tenant boundary: %s", leaked.Body)
 	}
 }

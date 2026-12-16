@@ -29,7 +29,7 @@
 - **项目生命周期（`projects.status`）**：`active` / `archived`。归档保留全部历史与证据（可读可下载）但拒绝新建任务（`shared.ErrStateConflict`）；删除仅当项目无任何 `missions`/`documents`/`artifacts`/`project_repos` 引用（D1），且 bootstrap 默认项目只可归档、不可删除。工作区仅 `name` 可改。
 - **用户级 locale（`users.locale`，V1.7）**：`TEXT NOT NULL DEFAULT 'zh-CN'`；仅允许精确的 `zh-CN` / `en-US`（trim 后空串回退 `zh-CN`，不做大小写折叠）。归属用户账号，不进入组织/租户设置；`GET/PATCH /api/v1/auth/me/preferences` 仅操作会话用户。
 - **用户级时区（`users.timezone`，V1.8）**：`TEXT NOT NULL DEFAULT 'UTC'`；IANA 时区名（由 Go `time.LoadLocation` 校验，二进制内嵌 `time/tzdata`；trim 后空串回退 `UTC`）。归属用户账号，经同一 preferences 接口只读写会话用户；服务端存储/哈希/审计时间仍为 UTC，仅前端展示按该时区转换。
-- **文档版本与归档（`documents.archived_at` / `document_versions`，V1.8）**：`documents` 保存当前最新内容与 `archived_at`（NULL=active；`DELETE /api/v1/documents/{document}` 改为归档）；每次新建或内容修改在同一事务向 `document_versions`（Append-Only）追加不可变快照（`version_number` 从 1 递增，含 `title`/`content`/`content_sha256`/`created_by_user_id`）。归档后列表/检索默认隐藏且不可用于新上下文引用，但版本历史仍可读；已冻结 Run Manifest 不受影响。
+- **文档版本与归档（`documents.archived_at` / `document_versions`，V1.8）**：`documents` 保存当前最新内容与 `archived_at`（NULL=active；`DELETE /api/v1/documents/{document}` 改为归档）；每次新建或内容修改在同一事务向 `document_versions`（Append-Only）追加不可变快照（`version_number` 从 1 递增，含 `title`/`content`/`content_sha256`/`created_by_user_id`）。归档后列表/检索默认隐藏（`include_archived=1` 可显式查看归档资料及历史版本）且不可用于新上下文引用，但版本历史仍可读；已冻结 Run Manifest 不受影响。
 - **系统种子键（`seed_key`，V1.7）**：`agents`、`teams`、`workflow_templates` 各增可空 `seed_key TEXT` 与部分唯一索引 `(organization_id, seed_key) WHERE seed_key IS NOT NULL`（组织内共享，用户自建资源为 `NULL`）。系统置备先按 `seed_key` 复用（含已归档行），未命中则在 `seed_key IS NULL` 行中按系统已知名（英文原名 / zh-CN / en-US）打键复用（active 优先、同状态最小 id，不改名），均未命中才插入当前 locale 新行；`instructions` 与 `stages_json` 不翻译、不参与 `seed_key`。
 
 ### 2.2 核心实体术语与 ID 前缀表
@@ -286,7 +286,7 @@ Organization (org_)
 
 ### 6.1b 文档版本与资料归档（V1.8）
 
-- **当前头与归档**：`documents` 保存最新 `title`/`content` 与 `archived_at`（可空）；`DELETE /api/v1/documents/{document}` 语义为归档（设置 `archived_at`），不再物理删除当前资料行。归档后资料列表/检索默认隐藏、不可新增为草稿上下文引用；`GET/PATCH` 当前资料返回 404。
+- **当前头与归档**：`documents` 保存最新 `title`/`content` 与 `archived_at`（可空）；`DELETE /api/v1/documents/{document}` 语义为归档（设置 `archived_at`），不再物理删除当前资料行。归档后资料列表/检索默认隐藏（`GET /api/v1/documents` 仅在显式 `include_archived=1` 时包含归档资料并返回 `archived_at`，供 UI 查看历史版本；上下文选择器不传该参数，仍排除归档）、不可新增为草稿上下文引用；`GET/PATCH` 当前资料返回 404。
 - **不可变版本**：`document_versions` 记录 `id`（`dvr_`）、`organization_id`、`document_id`、`project_id`、`version_number`、`title`、`content`、`content_sha256`、`created_by_user_id`、`created_at`；`UNIQUE (organization_id, id)` 与 `UNIQUE (organization_id, document_id, version_number)`，复合外键指向 `documents (organization_id, id)`；挂 SQLite/PG Append-Only 触发器（§6.3）。
 - **写入规则**：新建资料（含「交付物存成资料」）写 `version_number=1`；`PATCH` 更新在同一事务追加 `version_number+1`；版本列表/详情仍按租户隔离读取，归档资料可读历史版本。
 - **迁移回填**：存量 `documents` 按当时 `title`/`content` 回填 version 1，`content_sha256 = SHA256(content)`；历史行无创建者记录，`created_by_user_id` 回填空字符串。历史 Run 的 `run_context_manifests` 保持不变。

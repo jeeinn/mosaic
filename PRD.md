@@ -195,7 +195,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 ### 6.3 Artifact 与轻量 Knowledge
 
 - MVP 支持 Artifact 类型：`Markdown`、`Text`、`JSON`、`Code Patch`、图片与常见附件。所有 Artifact 必须记录来源（`organization_id` / `project_id` / `mission_run_id` / `execution_id`）及内容 SHA-256。文件名统一为 `report-{YYYYmmdd_HHiiss}-<主题段名>.md`（Code Patch 为 `patch-…-<段名>.patch`），界面展示任务/项目来源标识；Markdown 预览渲染而非源码直出。
-- Project 支持上传与维护背景资料、参考文档与历史 Artifact；MVP 仅提供基础文档管理与基础全文搜索，不引入向量数据库或复杂长期记忆引擎。V1.8 起资料保留不可变版本历史（`document_versions`），删除资料为归档（列表隐藏、版本历史仍可读），已冻结的 Run 上下文清单不受影响。
+- Project 支持上传与维护背景资料、参考文档与历史 Artifact；MVP 仅提供基础文档管理与基础全文搜索，不引入向量数据库或复杂长期记忆引擎。V1.8 起资料保留不可变版本历史（`document_versions`），删除资料为归档（默认列表隐藏、版本历史仍可读；资料页/工作区可勾选「显示已归档」查看归档资料及其历史），已冻结的 Run 上下文清单不受影响。
 
 ### 6.4 差异化能力：可验证双快照与完整性校验
 
@@ -277,7 +277,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 | **AC-20** | 工作区可改名；项目可归档/取消归档（历史保留、拒新建任务）与删除（仅空项目与非默认项目，否则 409 提示归档）；归档项目默认隐藏并显示只读横幅 | V1.6 | P2 | ✅ 已完成 | `projects.status`（active/archived）；删除 D1 语义；负面测试含非空/默认/跨租户 |
 | **AC-21** | 支持简体中文（zh-CN，默认）/ 英文（en-US）双语：语言偏好归属用户账号（`users.locale`，注册时可指定、设置页可切换、重新登录/跨设备保持）；UI 文案、后端响应 `message`、系统置备的默认与 preset 实体名称/说明按语言生成；语言切换不重命名已置备实体；用户自建内容、`instructions`、`stages_json` 与既有哈希不变 | V1.7 | P1 | ✅ 已完成 | 见 `ROADMAP.md §3.10`；执行方案 `docs/decisions/2026-12-15-i18n-zh-en-execution-plan.md`；负面测试含非法 locale、未登录/越权偏好修改；跨语言重复 preset 不新建（复用原实体）；SQLite + PG 双库绿 |
 | **AC-22** | 工作流阶段执行者是单智能体或智能体团队：单智能体阶段钉 `agent_id`，团队阶段钉 `team_id`；团长按本次上游派活或拒绝，编排器校验后冻结子工单；成员不看团长全文，收尾缺成员产出则失败 | V1.7 修订 | P1 | ✅ 已完成 | 见 `ROADMAP.md §3.12`；负面测试：缺执行者、拒绝派发、非成员、成环、超过 8 节点、团长自派、收尾缺产出 |
-| **AC-23** | 文档支持不可变版本历史（`document_versions`）：修改资料经 `PATCH` 追加新版本（新建/交付物转资料写 version 1），历史版本可读可回放；删除资料为归档（列表隐藏、版本历史仍可读）；冻结的 Run 上下文 Manifest 不受后续文档修改/归档影响 | V1.8 | P1 | ✅ 已完成 | 见 `ROADMAP.md §3.14` T1；`GET /documents/{document}/versions` 与 `.../versions/{version}`；负面测试含跨租户拒绝、Append-Only 触发器拒改 |
+| **AC-23** | 文档支持不可变版本历史（`document_versions`）：修改资料经 `PATCH` 追加新版本（新建/交付物转资料写 version 1），历史版本可读可回放；删除资料为归档（默认列表隐藏、版本历史仍可读；勾选「显示已归档」可在界面查看归档资料历史）；冻结的 Run 上下文 Manifest 不受后续文档修改/归档影响 | V1.8 | P1 | ✅ 已完成 | 见 `ROADMAP.md §3.14` T1；`GET /documents/{document}/versions` 与 `.../versions/{version}`；`GET /documents?include_archived=1`；负面测试含跨租户拒绝、Append-Only 触发器拒改 |
 | **AC-24** | 上下文选择器支持搜索、最近使用、按任务分组与 Token/配额提示，复用现有文档/交付物列表 API，候选严格限定当前项目与当前租户，不改变既有 `context_refs` 提交协议 | V1.8 | P1 | ✅ 已完成 | 见 `ROADMAP.md §3.14` T2；最近使用为前端本地记录，Token 为前端估算并标注；负面测试含跨项目/跨租户候选不泄露 |
 | **AC-25** | 用户级 `timezone` 偏好（`users.timezone`，IANA 合法值校验、默认 `UTC`、跨设备保持）通过现有偏好接口读写，`PATCH` 可只改 `locale` 或只改 `timezone`；界面按用户时区展示，不影响服务端 UTC 存储与既有哈希/事件时间语义 | V1.8 | P1 | ✅ 已完成 | 见 `ROADMAP.md §3.14` T3；负面测试含非法时区、未登录/跨用户隔离 |
 

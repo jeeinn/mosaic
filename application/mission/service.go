@@ -842,11 +842,11 @@ func (s *Service) CreateDocument(ctx context.Context, tc tenancy.TenantContext, 
 	return doc, nil
 }
 
-func (s *Service) SearchDocuments(ctx context.Context, tc tenancy.TenantContext, projectID, query string) ([]dommsn.Document, error) {
+func (s *Service) SearchDocuments(ctx context.Context, tc tenancy.TenantContext, projectID, query string, includeArchived bool) ([]dommsn.Document, error) {
 	if !tc.Role.CanRead() {
 		return nil, shared.ErrForbidden
 	}
-	return s.docs.Search(ctx, tc, projectID, query, 20)
+	return s.docs.Search(ctx, tc, projectID, query, includeArchived, 20)
 }
 
 // UpdateDocument edits title/content of a project document (current head, not evidence) and

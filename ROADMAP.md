@@ -430,7 +430,7 @@ Manifest 正文落 `run_context_manifests`（Append-Only），不写入 `evidenc
 
 **已确认并落地的契约决策（T1.0 / T2.0 / T3.0，2026-12-16）**
 
-- **T1.0 删除语义（已定稿 A）**：`documents` 采用归档/软删语义（新增可空 `archived_at`；`DELETE /api/v1/documents/{id}` 设置归档时间）：列表/检索默认隐藏、不可新增为上下文引用，版本历史与已冻结 Run Manifest 仍可读；已同步 `DOMAIN-MODEL.md` / `ARCHITECTURE.md` / `PRD.md AC-23`。
+- **T1.0 删除语义（已定稿 A）**：`documents` 采用归档/软删语义（新增可空 `archived_at`；`DELETE /api/v1/documents/{id}` 设置归档时间）：列表/检索默认隐藏（`include_archived=1` 可显式查看归档资料及历史）、不可新增为上下文引用，版本历史与已冻结 Run Manifest 仍可读；已同步 `DOMAIN-MODEL.md` / `ARCHITECTURE.md` / `PRD.md AC-23`。
 - **T1.0 版本模型口径**：新建资料与「交付物存成资料」写 `version_number=1`；每次更新在同一事务追加 `version_number+1`（`title`/`content`/`content_sha256`/`created_by_user_id`）；迁移为存量 `documents` 回填 version 1；实体 ID 前缀 `dvr_`（已同步 `DOMAIN-MODEL.md §2.2`）；表挂 SQLite/PG Append-Only 触发器。
 - **T2.0 选择器数据口径**：复用现有 `GET /api/v1/documents?project_id=&q=` 与 `GET /api/v1/artifacts?project_id=&limit=&q=`，不新增聚合端点；「最近使用」为前端 localStorage 按项目记录的选择历史；「按任务分组」使用交付物读模型已有的 `mission_title` 标签；Token/配额提示由前端按正文字符数或 `size_bytes` 除以 4 估算并明确标注“估算”；已写入 `ARCHITECTURE.md §8.9` / `PRD.md AC-24`，`context_refs` 提交协议不变。
 - **T3.0 偏好存储口径**：在 `users` 增 `timezone TEXT NOT NULL DEFAULT 'UTC'`（与 `users.locale` 同构，复用 `GET/PATCH /api/v1/auth/me/preferences`），不建独立偏好表；PATCH 支持只传 `locale` 或只传 `timezone`（至少一字段，未传字段保持原值，空串回退默认值）；IANA 校验使用 Go `time.LoadLocation` 并在二进制内嵌 `time/tzdata`；服务端存储/哈希/审计时间保持 UTC，仅前端按用户时区展示；已写入 `DOMAIN-MODEL.md §2.1` / `ARCHITECTURE.md §8.8` / `PRD.md AC-25`。

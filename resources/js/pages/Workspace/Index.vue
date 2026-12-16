@@ -35,6 +35,7 @@ const deleteBusy = ref(false);
 
 const documentProjectID = ref('');
 const documents = ref<ProjectDocument[]>([]);
+const showArchivedDocs = ref(false);
 const docTitle = ref('');
 const docContent = ref('');
 const docSaving = ref(false);
@@ -168,9 +169,9 @@ async function deleteProject() {
 
 async function loadDocuments() {
     if (!documentProjectID.value) return;
-    const json = await apiFetch<{ items: ProjectDocument[] }>(
-        `/api/v1/documents?project_id=${encodeURIComponent(documentProjectID.value)}&q=`,
-    );
+    let url = `/api/v1/documents?project_id=${encodeURIComponent(documentProjectID.value)}&q=`;
+    if (showArchivedDocs.value) url += '&include_archived=1';
+    const json = await apiFetch<{ items: ProjectDocument[] }>(url);
     if (json.code === 0 && json.data) documents.value = json.data.items;
 }
 
@@ -290,10 +291,17 @@ async function saveDocument() {
                     {{ proj.name }}（{{ kindText(proj.kind) }}）
                 </option>
             </select>
+            <label class="mt-2 flex items-center gap-2 text-[11px] text-zinc-500">
+                <input v-model="showArchivedDocs" type="checkbox" class="rounded border-zinc-300" @change="loadDocuments" />
+                {{ t('show_archived') }}
+            </label>
             <ul v-if="documents.length" class="mt-3 space-y-2">
-                <li v-for="doc in documents" :key="doc.id" class="rounded-lg bg-zinc-50 px-3 py-2 text-xs">
+                <li v-for="doc in documents" :key="doc.id" class="rounded-lg bg-zinc-50 px-3 py-2 text-xs" :class="{ 'opacity-70': doc.archived_at }">
                     <div class="flex items-start justify-between gap-2">
-                        <p class="font-medium">{{ doc.title }}</p>
+                        <p class="font-medium">
+                            {{ doc.title }}
+                            <span v-if="doc.archived_at" class="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-normal text-amber-800">{{ t('archived') }}</span>
+                        </p>
                         <button
                             type="button"
                             class="shrink-0 text-[11px] text-zinc-500 underline decoration-dotted hover:text-zinc-800"

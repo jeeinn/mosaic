@@ -207,7 +207,7 @@ type MissionRepository interface {
 type DocumentRepository interface {
 	Create(ctx context.Context, tc tenancy.TenantContext, doc Document) error
 	FindByID(ctx context.Context, tc tenancy.TenantContext, docID string) (Document, error)
-	Search(ctx context.Context, tc tenancy.TenantContext, projectID, query string, limit int) ([]Document, error)
+	Search(ctx context.Context, tc tenancy.TenantContext, projectID, query string, includeArchived bool, limit int) ([]Document, error)
 	Update(ctx context.Context, tc tenancy.TenantContext, docID, title, content string, updatedAt time.Time) error
 	Archive(ctx context.Context, tc tenancy.TenantContext, docID string, archivedAt time.Time) error
 	NextVersionNumber(ctx context.Context, tc tenancy.TenantContext, docID string) (int, error)

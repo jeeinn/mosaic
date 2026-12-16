@@ -78,7 +78,7 @@ func (t ProjectDocumentsSearchTool) Spec() domrt.ToolSpec {
 
 func (t ProjectDocumentsSearchTool) Execute(ctx context.Context, tc tenancy.TenantContext, args map[string]any) (string, error) {
 	query, _ := args["query"].(string)
-	docs, err := t.Docs.Search(ctx, tc, t.ProjectID, query, 10)
+	docs, err := t.Docs.Search(ctx, tc, t.ProjectID, query, false, 10)
 	if err != nil {
 		return "", err
 	}

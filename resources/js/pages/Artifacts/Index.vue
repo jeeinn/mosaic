@@ -3,7 +3,7 @@ import { ref } from 'vue';
 import AppShell from '@/layouts/AppShell.vue';
 import MarkdownView from '@/components/MarkdownView.vue';
 import { apiFetch } from '@/lib/api';
-import { t } from '@/lib/i18n';
+import { formatDateTime, t } from '@/lib/i18n';
 import type { AppPageProps, ArtifactSummary } from '@/lib/types';
 
 const props = defineProps<AppPageProps>();
@@ -26,7 +26,10 @@ function isMarkdown(art: ArtifactSummary): boolean {
 }
 
 function formatTime(v?: string): string {
-    return v ? String(v).replace('T', ' ').slice(0, 16) : '';
+    if (!v) return '';
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime())) return String(v).slice(0, 19);
+    return formatDateTime(d);
 }
 </script>
 

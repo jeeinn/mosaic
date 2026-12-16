@@ -439,7 +439,7 @@ Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。�
 | `GET` | `/api/v1/missions?project_id=` | 任务列表新增可选过滤（与现有 `status`/`q`/分页参数叠加） |
 | `GET` | `/api/v1/artifacts?project_id=` | 交付物列表新增可选过滤（与现有 `limit` 叠加） |
 
-`GET /api/v1/documents?project_id=` 已存在，资料 Tab 直接复用。三条增量均零新表、零迁移。
+`GET /api/v1/documents?project_id=&q=&include_archived=` 已存在：默认排除归档资料；显式传 `include_archived=1` 时包含归档资料并返回 `archived_at`，供资料页/工作区「显示已归档」查看版本历史（仍受租户/项目隔离与 `q` 过滤）。上下文选择器不传该参数。V1.6 列表增量均零新表、零迁移。
 
 ### 8.8 用户级偏好与本地化约定（V1.7 增量，V1.8 扩展时区）
 

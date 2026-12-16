@@ -709,15 +709,19 @@ func docRowToDomain(row docRow) mission.Document {
 	}
 }
 
-func (DocumentRepository) Search(ctx context.Context, tc tenancy.TenantContext, projectID, query string, limit int) ([]mission.Document, error) {
+func (DocumentRepository) Search(ctx context.Context, tc tenancy.TenantContext, projectID, query string, includeArchived bool, limit int) ([]mission.Document, error) {
 	if limit <= 0 || limit > 50 {
 		limit = 20
 	}
 	pattern := "%" + strings.TrimSpace(query) + "%"
+	archivedCond := "archived_at IS NULL"
+	if includeArchived {
+		archivedCond = "1 = 1"
+	}
 	rows, err := db.Select[docRow](ctx,
 		`SELECT id, organization_id, project_id, title, content, archived_at, created_at, updated_at
 		 FROM documents
-		 WHERE organization_id = ? AND project_id = ? AND archived_at IS NULL AND (title LIKE ? OR content LIKE ?)
+		 WHERE organization_id = ? AND project_id = ? AND `+archivedCond+` AND (title LIKE ? OR content LIKE ?)
 		 ORDER BY id DESC LIMIT ?`, tc.OrganizationID, projectID, pattern, pattern, limit)
 	if err != nil {
 		return nil, err
