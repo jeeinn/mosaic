@@ -48,37 +48,24 @@ Mosaic Monolith
 ```text
 mosaic/
 ├── domain/                 # 【零框架依赖】纯领域实体、状态机、错误、Port 接口
-│   ├── identity/
-│   ├── tenancy/
-│   ├── project/
-│   ├── agent/
-│   ├── team/
-│   ├── workflow/
-│   ├── mission/
-│   ├── execution/
-│   ├── artifact/
-│   └── governance/
+│   ├── agent/ tenancy/ team/ workflow/ mission/ runtime/ vcs/ governance/ shared/
+│   （逻辑模块划分见 §2；物理包按当前实现收敛，不单独建空壳包）
 │
 ├── application/            # 【零框架依赖】UseCase / Application Service / DTO / 事务编排 Port
-│   ├── identity/
-│   ├── project/
-│   ├── agent/
-│   ├── mission/
-│   ├── execution/
-│   └── governance/
+│   ├── identity/ tenancy/ agent/ orchestrator/ mission/ governance/ localization/ system/ ports/
 │
 ├── runtime/                # 内置 Agent Loop（不直接依赖 Web 框架）
-│   ├── loop/
-│   ├── context/
-│   ├── tools/
-│   ├── policy/
-│   └── recorder/
+│   ├── loop/               # NativeRuntime Agent Loop
+│   ├── policy/             # PolicyEngine
+│   └── tools/              # 内置工具（文档/沙箱/HTTP/Artifact）
 │
-├── providers/              # 四类正交外部 Provider 实现
-│   ├── llm/                # ModelProvider
-│   ├── harness/            # ExecutionHarness (V1.0 仅保留接口边界)
-│   ├── storage/            # ArtifactStorage (Local / 未来 S3)
-│   └── vcs/                # VCSProvider (V1.1 只读克隆)
+├── providers/              # 外部 Provider 实现（四类正交边界按接口隔离）
+│   ├── llm/                # ModelProvider + ModelCatalog
+│   ├── mcp/                # ToolProvider（HTTP JSON-RPC）
+│   ├── storage/            # ArtifactStorage（Local / 未来 S3）
+│   ├── vcs/                # RepoProvider / CloneReclaimer
+│   └── webhook/            # WebhookSender
+│   （ExecutionHarness 仅保留 domain 接口边界，不新增进程式实现）
 │
 ├── adapters/               # 【框架隔离层】Laravel Go 的四个 Port Adapter
 │   ├── orm/                # Repository 实现 + CAS 更新 + 跨库方言封装
@@ -140,7 +127,7 @@ Laravel Go 当前处于 Beta（v0.3.x），minor 版本存在 Breaking Changes�
 |---|---|---|
 | `domain/vcs.RepoProvider` | `IsSSHURL` / `NormalizeSSHURL` / `NormalizeHTTPSURL` / `HostPort` / `GenerateDeployKey` / `Probe` / `CloneSSH` / `CloneHTTPS` / `IsCloned` / `Push` / `RunDir` / `RepoDir` / `MarkPrimary` | `providers/vcs` |
 | `domain/agent.ModelCatalog` | `ListModels(ctx, cfg, apiKey)` | `providers/llm` |
-| `domain/governance.WebhookSender` | `ValidatePublicURL(url, allowPrivate)` / `Dispatch(ctx, endpoint, payload, event, idempotencyKey, signature)` | `providers/webhook` |
+| `domain/governance.WebhookSender` | `ValidatePublicURL(rawURL, allowPrivate)` / `Dispatch(ctx, endpointURL, secretPlain, event, idempotencyKey string, body []byte, allowPrivate bool) error` | `providers/webhook` |
 
 约束细则：
 
@@ -340,7 +327,7 @@ V1.0 自部署默认使用 SQLite，必须配置：
   - 状态机：`queued → running → completed | tampered | failed | aborted`；`aborted` 表示触及 `max_duration_ms` 上限（默认 300000ms，硬上限 1800000ms），已扫描量照常落库；
   - 批次限流：每批 ≤ 50 条 `MissionRun`，批间 `sleep_ms` 默认 200ms；
   - 进度按批幂等 upsert 到 `integrity_check_runs`（`ON CONFLICT(id) DO UPDATE`），结束时写汇总结果；发现篡改立即写入高优先级 `AuditLog` 与告警事件（`integrity.tampering_detected`）；
-  - 使用独立只读连接（SQLite `mode=ro` 或读连接池）。
+  - 只读扫描使用独立具名连接 `integrity_read`（`adapters/orm.IntegrityReadContext`）：SQLite 使用独立只读连接池（`_query_only=1` + `PRAGMA query_only = ON`，连接级拒绝写入；框架 SQLite 驱动的 plain filename DSN 会忽略 URI `mode=ro`，故以驱动级只读 PRAGMA 兜底），PostgreSQL 使用独立连接池并在每条连接执行 `SET default_transaction_read_only = on`。巡检进度与结果写入 `integrity_check_runs` 仍走默认连接；`APP_ENV=testing` 或 `sqlite::memory:` 下为共享 `RefreshDatabase` 测试事务回退默认连接。
 
 ### 7.3 只读克隆目录回收 Job（V1.5-S4）
 
@@ -401,9 +388,10 @@ V1.0 自部署默认使用 SQLite，必须配置：
 
 ### 8.4 分页与过滤约定
 
-列表接口统一采用**游标分页**（适配 ULID 单调主键与高写入场景，避免深分页偏移漂移），同时支持简单总数返回：
-- 请求参数：`cursor`（上一页末项 ID，可选）、`limit`（默认 `20`，最大 `100`）、`sort`（默认 `created_at_desc`）。
-- 响应 `data` 结构：`{ "items": [...], "next_cursor": "...", "has_more": true }`。
+分页按接口类型区分，不强行统一为单一形态：
+- **游标分页**（标准结构 `{ "items": [...], "next_cursor": "...", "has_more": true }`）：审计日志等只追加长列表使用 `cursor`（上一页末项 ID，可选）、`limit`（默认 `20`，最大 `100`）；`sort` 仅在支持排序的接口生效。
+- **页码分页**：任务列表 `GET /api/v1/missions` 使用 `page` / `page_size`（兼容别名 `limit`），并支持 `status` / `q` / `project_id` 过滤（见 §8.6、§8.7）。
+- **简单截断列表**：`GET /api/v1/artifacts`、`GET /api/v1/documents` 等既有列表使用 `limit` 限制返回数量，响应沿用各接口既有形状，不强制游标。
 
 ### 8.5 幂等键与请求追踪约定
 
@@ -436,6 +424,8 @@ Inertia 页面：`/orchestration` → `/orchestration/agents`；另有 `/orchest
 | `GET` | `/api/v1/missions` | 任务分页列表：`page`/`page_size`/`q`（标题·目标）/`status`；含 project/workflow、`can_execute` |
 | `POST` | `/api/v1/missions/{id}/execute` | 对 `ready`/`draft` 且尚无 Run 的任务启动首个 MissionRun |
 | `POST` | `/api/v1/team-missions` | 主发起路径：`project_id` + `workflow_template_id` + `goal`；`execute_now` 默认 true |
+| `POST` | `/api/v1/mission-runs/{run}/continue` | 继续 `paused` 的运行（`paused→running`），解锁依赖已满足的下游 |
+| `POST` | `/api/v1/mission-runs/{run}/revise` | 暂停中追加 `followup` / `redo` 轮次工单；写入 Append-Only `run_revisions`；`redo` 每 Run 最多 3 次，超限 409 |
 | `POST` | `/api/v1/development/team-missions` | Development：`project_id` + `topic`；仓由项目带出；拒绝裸 `repo_url` |
 | `PATCH` | `/api/v1/missions/{mission}` | 补挂/改挂项目：body `{project_id}`，仅此一字段；需 `CanWriteResources`；任务无上下文引用且无 `derived_from`（任一方向）才允许；有 Run 时产物 `project_id` 同事务随迁 |
 
@@ -475,7 +465,7 @@ Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。�
 - **新增一套配色（护眼、高对比等）要改四处，缺一不可**：① `app.css` 复制 `.dark` 变量块并换选择器（如 `.sepia`，相应补透明度覆盖）；② `useTheme.ts` 的 `ThemeMode` 联合类型与 `applyTheme` 的 class 切换（改成集合/映射，别写成 if-else 堆叠）；③ `app.html` 脚本的判定分支；④ Settings 外观 tab 的 `themeOptions` 加一项并补 i18n key。漏 ④ 用户点不到，漏 ③ 首屏会闪。
 - 若要把主题跟账号绑定：按 8.8 扩展 `users` 偏好字段与 `GET/PATCH /api/v1/auth/me/preferences`，并由 Inertia 共享 prop 下发，即可让 `app.html` 直接按服务端值渲染 `<html class>`，内联脚本可退化为兜底。
 
-### 8.8 上下文继承 API（V1.6-B 增量）
+### 8.9 上下文继承 API（V1.6-B 增量）
 
 执行器在拼提示词时附上该 Run 已冻结的清单节选（有长度上限）。计划生成器不读取上下文。向导里这一步可选，默认收起；界面只显示资料标题和交付物名称。
 
@@ -489,7 +479,7 @@ Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。�
 
 `GET /api/v1/mission-runs/{run}` 增加 `context.manifest_hash` 与来源标题。无引用时没有这份清单，哈希仍为空字符串。
 
-### 8.9 成果回到下一轮（AC-19）
+### 8.10 成果回到下一轮（AC-19）
 
 不新增表，不改 `schema_version`。系统不自动勾选历史资料。
 
@@ -499,11 +489,11 @@ Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。�
 
 「基于此任务继续」仍走现有向导：预填项目与 `derived_from`，并默认勾选这次 Run 的交付物，用户可取消。项目概览在没有任务且没有资料时，提示先写项目说明，或等报告完成后存成资料再继续。
 
-### 8.10 产物命名与来源标识
+### 8.11 产物命名与来源标识
 
 交付物文件名由 `artifact.markdown.create` 工具层派生：`report-{YYYYmmdd_HHiiss}-<主题段名>.md`（patch 场景 `patch-…-<段名>.patch`），完整规则见 `DOMAIN-MODEL.md §2.1`。`GET /api/v1/artifacts` 附带 `mission_title` / `project_name` 读模型标签供界面溯源；成果库预览对 Markdown 渲染（非文本保留 `<pre>` 原文）。
 
-### 8.11 工作区改名与项目归档/删除（AC-20）
+### 8.12 工作区改名与项目归档/删除（AC-20）
 
 | 方法 | 路径 | 说明 |
 |---|---|---|

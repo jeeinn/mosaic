@@ -56,9 +56,13 @@
 | Mission & Execution | `MissionRelationship` | `mission_relationships` | `msr_` | 任务关系；首版只写 `derived_from` |
 | Mission & Execution | `RunContextManifest` | `run_context_manifests` | `rcm_` | 一次 Run 冻结的上下文正文与哈希（Append-Only） |
 | Mission & Execution | `MissionRun` | `mission_runs` | `run_` | Mission 的一次实际运行实例（绑定四版本快照） |
+| Mission & Execution | `RunSnapshot` | `run_snapshots` | `snp_` | 配置快照根节点与 `config_snapshot_hash`（Append-Only） |
+| Mission & Execution | `EvidenceEntry` | `evidence_ledger` | `evd_` | 按 `mission_run_id` 分片的 SHA-256 证据链节点（Append-Only） |
 | Mission & Execution | `WorkItem` | `work_items` | `wi_` | MissionRun DAG 中的具体工作任务节点 |
 | Mission & Execution | `Execution` | `executions` | `exe_` | Agent 对 WorkItem 的一次实际执行尝试 |
 | Mission & Execution | `Approval` | `approvals` | `apr_` | Human Gate 人工审批记录 |
+| Mission & Execution | `RunControl` | `run_controls` | 无独立前缀（主键 `mission_run_id`） | 每次 Run 的 durable workflow id、停点工单与暂停令牌（可变控制态） |
+| Mission & Execution | `RunRevision` | `run_revisions` | `rvr_` | Append-Only 修订说明（`followup` / `redo`），不改 Goal 与快照 |
 | Platform & Governance | `Secret` | `secrets` | `sec_` | 加密存储的凭据（API Key 等） |
 | Platform & Governance | `UsageRecord` | `usage_records` | `usg_` | 模型调用 Token 与费用记录 |
 | Platform & Governance | `Quota` | `quotas` | `qta_` | 组织/项目级资源与成本配额 |
@@ -135,7 +139,7 @@ Organization (org_)
 - **任务补挂项目（V1.6 收官）**：`missions.project_id` 可经 `PATCH /api/v1/missions/{mission}` 显式改挂到正确项目（Quick Ask 未指定项目时落默认项目，创建路径总会带项目；「未归属」仅为防御态）。前置：目标 Project 同租户存在；任务**没有**上下文引用、**没有** `derived_from` 关系（任一方向）。有 Run 时同事务把其 `artifacts.project_id` 随迁（产物证据哈希不含 `project_id`，历史证据链不受影响）；冻结清单不改。不支持"取消挂接"（`project_id` 不允许清空）。
 - **结构化发起**：`POST /api/v1/team-missions` 以 `project_id` + `workflow_template_id` + `goal` 为主；可选 `execute_now`（默认 `true`）。`false` 时仅建 `ready` Mission（持久化 `workflow_template_id`），不建 Run；`POST /api/v1/missions/{id}/execute` 再建 Run 并启动。`team_id` 可空：它只表示任务关联的智能体团队，不要求覆盖每个单智能体阶段。阶段执行者写在 `StageSpec` 上。preset 任务仍绑定智能体团队，外层流程是一个团队节点加人工确认。Development preset 入参为 `project_id`（+ topic），拒绝裸 `repo_url` 成功路径；`<1` 仓则明确错误。旧 preset 工作流若还是钉死 Agent 的阶段链，预设置备会追加新版本，不回写。
 - **StageSpec**：`name` / **`executor_kind`**（`agent`｜`team`）/ **`agent_id`** / **`team_id`** / **`stage_role`** / **`depends_on`** / `requires_approval`。非人工审批阶段二选一：`agent` 必须指向同租户 active Agent，`team` 必须指向同租户 active Team 且其当前版本有团长。人工审批阶段不绑定执行者。不再按职责或阶段名匹配，也不再 `idx % len`。`depends_on` 是同一版本内的阶段名；整份版本都没写 `depends_on` 时，每个节点依赖上一个非审批阶段；任一阶段写了 `depends_on` 后，空列表为无上游根节点，非空列表只连点名阶段。成环与悬空依赖由既有 DAG 校验拒绝。
-- **配置快照 `schema_version`（P2-1 起为 1）**：新 Run 的配置根载荷必须带 `schema_version=1`、既有四段配置引用、`plan_snapshot`，以及 `context.manifest_hash`（尚无上下文时为空字符串）。缺 `schema_version` 的历史快照视为版本 0，完整性校验不重算其哈希。V1.6-B 只填写 `manifest_hash`，不改变载荷形状。Manifest 正文将来落独立 Append-Only 表，不写入 `evidence_ledger`。
+- **配置快照 `schema_version`（P2-1 起为 1）**：新 Run 的配置根载荷必须带 `schema_version=1`、既有四段配置引用、`plan_snapshot`，以及 `context.manifest_hash`（尚无上下文时为空字符串）。缺 `schema_version` 的历史快照视为版本 0，完整性校验不重算其哈希。V1.6-B 只填写 `manifest_hash`，不改变载荷形状。Manifest 正文落独立 Append-Only 表 `run_context_manifests`（见 §6.1a），不写入 `evidence_ledger`。
 - **`stage_role`（V1.5 / P2-2，显式语义，禁止再靠阶段名猜）**：取值 `planning｜research｜report｜writing｜develop｜test｜review｜other`，落 `workflow_versions.stages_json` 与 `work_items.stage_role`。执行器按 **role** 决定特殊行为（`report/writing` 的提示前缀、`develop/test` 的仓库克隆与 `sandbox.test.run` 工作目录）；`stage_name` 仅作展示，用户可任意重命名而不改变行为。
 - **兼容与回退**：`stage_role` 为空时按旧规则从 `stage_name`（`report`/`writing`/`develop`/`test`）推断，仅用于历史版本；新建/改版工作流必须显式写入 role。`human_approval` 阶段以 `requires_approval=true` 为准，名称判断仅为兼容。
 - **智能体团队节点**：`Team` 不是注册账号用户团队。团队版本记录 `lead_agent_id`。团队节点先跑团长；通过校验的子工单带 `parent_node_key`，收尾工单依赖全部出口。内部计划以 `team_plan` 证据冻结，不回写 Append-Only 的 `run_snapshots`。成员之间不通信。
@@ -302,7 +306,7 @@ Organization (org_)
 
 以下表受 **强 Append-Only** 约束，数据库迁移必须同步创建保护触发器：
 - `agent_versions`、`team_versions`、`workflow_versions`
-- `run_snapshots`、`evidence_ledger`、`run_context_manifests`
+- `run_snapshots`、`evidence_ledger`、`run_context_manifests`、`run_revisions`
 - `audit_logs`
 
 **SQLite 触发器模板**：

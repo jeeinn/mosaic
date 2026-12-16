@@ -27,7 +27,7 @@ func NewService(clock ports.Clock) *Service {
 func (s *Service) Info(ctx context.Context) InfoDTO {
 	return InfoDTO{
 		Name:      "Mosaic",
-		Version:   "0.3.0",
+		Version:   "0.4.0",
 		Milestone: "M0",
 		RequestID: tenancy.RequestIDFromContext(ctx),
 		Timestamp: s.clock.NowUTC().Format("2006-01-02T15:04:05.000Z"),

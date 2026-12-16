@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/web"
 
 	inertiaadapter "mosaic/adapters/inertia"
+	ormadapter "mosaic/adapters/orm"
 	"mosaic/commands"
 	"mosaic/database/migrations"
 	"mosaic/database/schema"
@@ -64,6 +65,8 @@ func Options() laravel.Options {
 		Listeners: listeners.All,
 		Jobs:      jobs.All,
 		Workflows: workflows.All,
+
+		Configure: ormadapter.ConfigureIntegrityReadConnection,
 
 		Services: laravel.BuildServices(services.New),
 	}

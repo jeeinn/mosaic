@@ -104,7 +104,7 @@ Mosaic 将全部配置按使用频率与作用域划分为 **四层（L0–L3）
 | **Quick Ask（快速提问）** | V1.0（首页默认输入态） | P0 | 复用单 Agent Runtime，零配置即问即答 |
 | **Research（研究与调研）** | **V1.0** | **P0** | 经向导选 Workflow / 或兼容 `POST /api/v1/research/*`；M2.5 单 Agent 切片 + M5 多 Agent Team |
 | **Content（内容生产）** | **V1.1 已开放** | P1 | 经向导或兼容 `POST /api/v1/content/team-missions`；5-Agent 产物为文章 Markdown |
-| **Development（软件研发）** | **V1.1 已开放** | P2 | 经向导或兼容 `POST /api/v1/development/team-missions`；`kind=development` + `>=1` 仓 → 只读克隆 → `change.patch`。不做远端 PR / 写入类 deploy key / rebase |
+| **Development（软件研发）** | **V1.1 已开放；V1.4-B 扩展写回** | P2 | 经向导或兼容 `POST /api/v1/development/team-missions`；`kind=development` + `>=1` 仓 → 只读克隆 → `change.patch` → Human Approval。V1.4-B 允许 SSH Deploy Key 与 `ai/task-*` 受控 push（禁 force）；仍不做远端 PR / 自动 rebase / 任意分支写入 |
 
 > **一致性声明**：上述版本边界与第 8 节 Demo 验收、第 9 节 AC-12 拆分对齐。配置一律在编排页完成；**首页仅 Quick Ask + 向导**（不做多场景入口铺开）。
 
@@ -133,7 +133,7 @@ Mosaic
 8. **编排中心**：Agent / 智能体团队（Team）/ Workflow 创建与发版。团队编辑指定团长，不编辑内部流程。工作流阶段选择单智能体或智能体团队；人工审批阶段不绑定执行者。仓库按 Project 登记；内建配置「删除」= 归档（`status=archived`）。列表页只展示存量；「添加」与列表分离（Agent / 智能体团队 / 仓库用弹层，Workflow 用 `/orchestration/workflows/new` 独立页）。
 9. Organization 设置（Model Providers、Secrets 掩码管理、成员 RBAC、配额与只读审计日志）。
 
-> **UI 进度（2026-12-14）**：主导航含顶层「编排」二级导航；工作区仅 Workspace / Project / 资料。新建任务向导收成 目标→项目→工作流→开始。编排四页统一「列表 + 添加」：轻量表单弹层、Workflow 独立新建页。Agents 页 Tools 只读目录 + `allowed_tools` 勾选；Workflow 阶段名预设 + 上下箭头排序。**仍不做可视化 Workflow 拖拽编辑器**。**私仓只读 Token**（`project_repos.secret_id`）已允许；**远端 push / PR** 仍为下一专项（须再改 §10.1 / 红线）。
+> **UI 进度（2026-12-14，V1.4-B 后补注）**：主导航含顶层「编排」二级导航；工作区仅 Workspace / Project / 资料。新建任务向导收成 目标→项目→工作流→开始。编排四页统一「列表 + 添加」：轻量表单弹层、Workflow 独立新建页。Agents 页 Tools 只读目录 + `allowed_tools` 勾选；Workflow 阶段名预设 + 上下箭头排序。**仍不做可视化 Workflow 拖拽编辑器**。**V1.4-B 已落地**：SSH Deploy Key（私钥密存 `secrets`）+ 全链路 clone/探测 + `ai/task-*` 受控 push（审批通过且含 `change.patch`，禁 force / 任意分支）；**仍不做自动 PR**；历史 HTTPS 只读 `project_repos.secret_id` 保留兼容。
 ### 4.4 Mission 执行详情页核心展示
 
 MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状态时间线 + 阶段/任务列表**呈现：
@@ -153,7 +153,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 - **典型用户目标**：“调研目前主流的开源 AI Agent 记忆系统，比较架构、特点和适用场景，最终生成一份技术选型报告。”
 - **两阶段演进**：
   - **M2.5 垂直切片**：单 Research Agent + 基础工具，0 前置配置、≤3 步产出可下载 Markdown 报告并落库配置/执行双快照。
-  - **M5 完整版**：多 Agent Team（Planner / Researcher / Analyst / Writer / Reviewer）按固定模板 + 动态 DAG 协作：`Planning → Research → Analysis → Report → Review → Human Approval`。
+  - **M5 完整版**：多 Agent Team（Planner / Researcher / Analyst / Writer / Reviewer）由团长按成员名单动态派活（内部子 DAG）；预设外层流程已按 V1.7 收敛为一个团队节点 + Human Approval（不再固定 6 个外层阶段）。
 - **交付产物**：Markdown 报告 Artifact、参考资料与引用来源、结构化研究结论、不可篡改的执行与审批证据链。
 
 ### 5.2 Content：内容生产（V1.1 P1）
@@ -161,18 +161,18 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 - **典型用户目标**：“围绕 AI 编程工具的发展，生成一篇适合技术公众号发布的文章。”
 - **Agent Team**：Planner、Researcher、Writer、Editor、Reviewer。
 - **交付产物**：文章 Markdown、标题备选、素材与引用记录。
-- **交付路径**：新建任务向导（项目 + Content 类 Workflow）或兼容 `POST /api/v1/content/team-missions` → Writer 落盘 `article.md` → Human Approval → 下载与 SHA-256 校验。
+- **交付路径**：新建任务向导（项目 + Content 类 Workflow）或兼容 `POST /api/v1/content/team-missions` → 团队节点（团长派活，Writer 落盘 `article.md`）→ Human Approval → 下载与 SHA-256 校验。
 
 ### 5.3 Development：软件研发（V1.1 P2，严格收敛）
 
 - **典型用户目标**：“分析指定仓库模块，为当前项目生成增加某功能的补丁与测试代码。”
 - **严格范围边界**：
-  1. 仅支持**只读克隆**目标 Git 仓库（HTTPS 公开库，或经编排 · 仓库绑定的组织级只读 `Secret`；不托管写入凭证 / SSH 私钥）；
-  2. Planner 拆解 → Developer / Tester / Reviewer 在隔离本地工作区生成代码变更与测试结果；
+  1. 只读克隆目标 Git 仓库并在隔离工作区执行（V1.4-B 主路径为 SSH URL + Deploy Key 私钥密存 `secrets`；历史 HTTPS 只读 `secret_id` 暂存兼容）；任务执行阶段不写远端；
+  2. 团队节点由团长派活（Planner / Developer / Tester / Reviewer 等），在隔离本地工作区生成代码变更与测试结果；外层流程为团队节点 + Human Approval；
   3. 输出标准 **Code Patch（`.diff` / `.patch`）Artifact** 与变更说明；
-  4. 进入 **Human Approval** 人工审查，审批通过后由**用户自行下载 Patch 并本地应用/推送**。
-- **明确排除**：不提供远端 Git 推送、不自动创建 PR、不管理任务级写入 deploy key、不做分支 base 漂移自动 rebase 与 PR head 复用。
-- **交付路径**：项目登记仓库（可选 `secret_id`）→ `POST /api/v1/development/team-missions`（`project_id` + topic）→ Worker 只读克隆（运行时解密 Token，**不**写入任务快照/Event）→ Developer 落盘 `change.patch` → Human Approval → 用户下载后本地应用。
+  4. 进入 **Human Approval** 人工审查，审批通过后可下载 Patch 本地应用，或经受控接口 `POST /api/v1/mission-runs/{run}/vcs-push` 推送到约定分支前缀 `ai/task-*`（仅 `completed` 且含真实 `change.patch`，禁 force / 任意分支覆盖）。
+- **明确排除**：不自动创建或更新 PR、不做自动 rebase 与 PR head 复用、不提供 force push 或任意分支写入、不生成任务级独立写入凭据（写回复用组织 DeployCredential）。
+- **交付路径**：项目登记仓库（SSH URL + 可选 `deploy_credential_id`；历史 `secret_id` 兼容）→ `POST /api/v1/development/team-missions`（`project_id` + topic）→ Worker 只读克隆（运行时解密凭据，**不**写入任务快照/Event）→ 团队节点产出 `change.patch` → Human Approval → 下载本地应用或受控 push `ai/task-*`。
 
 ---
 
@@ -277,6 +277,9 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 | **AC-20** | 工作区可改名；项目可归档/取消归档（历史保留、拒新建任务）与删除（仅空项目与非默认项目，否则 409 提示归档）；归档项目默认隐藏并显示只读横幅 | V1.6 | P2 | ✅ 已完成 | `projects.status`（active/archived）；删除 D1 语义；负面测试含非空/默认/跨租户 |
 | **AC-21** | 支持简体中文（zh-CN，默认）/ 英文（en-US）双语：语言偏好归属用户账号（`users.locale`，注册时可指定、设置页可切换、重新登录/跨设备保持）；UI 文案、后端响应 `message`、系统置备的默认与 preset 实体名称/说明按语言生成；语言切换不重命名已置备实体；用户自建内容、`instructions`、`stages_json` 与既有哈希不变 | V1.7 | P1 | ✅ 已完成 | 见 `ROADMAP.md §3.10`；执行方案 `docs/decisions/2026-12-15-i18n-zh-en-execution-plan.md`；负面测试含非法 locale、未登录/越权偏好修改；跨语言重复 preset 不新建（复用原实体）；SQLite + PG 双库绿 |
 | **AC-22** | 工作流阶段执行者是单智能体或智能体团队：单智能体阶段钉 `agent_id`，团队阶段钉 `team_id`；团长按本次上游派活或拒绝，编排器校验后冻结子工单；成员不看团长全文，收尾缺成员产出则失败 | V1.7 修订 | P1 | ✅ 已完成 | 见 `ROADMAP.md §3.12`；负面测试：缺执行者、拒绝派发、非成员、成环、超过 8 节点、团长自派、收尾缺产出 |
+| **AC-23** | 文档支持不可变版本历史（`document_versions`）：修改资料追加新版本，历史版本可读可回放，冻结的 Run 上下文 Manifest 不受后续文档修改/删除影响 | V1.8 | P1 | ⬜ 未开始 | 见 `ROADMAP.md §3.14` T1；负面测试含跨租户拒绝与 Append-Only 触发器 |
+| **AC-24** | 上下文选择器支持搜索、最近使用、按任务分组与 Token/配额提示，候选严格限定当前项目与当前租户，不改变既有 `context_refs` 提交协议 | V1.8 | P1 | ⬜ 未开始 | 见 `ROADMAP.md §3.14` T2；负面测试含跨项目/跨租户候选不泄露 |
+| **AC-25** | 用户级 `timezone` 偏好（IANA 合法值校验、默认值、跨设备保持）通过现有偏好接口读写；界面按用户时区展示，不影响服务端 UTC 存储与既有哈希/事件时间语义 | V1.8 | P1 | ⬜ 未开始 | 见 `ROADMAP.md §3.14` T3；开工前先在 DOMAIN-MODEL / ARCHITECTURE 定稿加列或独立表 |
 
 ---
 
@@ -291,5 +294,5 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 5. **不做多种数据库隔离模式**：仅采用 Shared Database + Shared Schema + `organization_id`（PG RLS 留作云端 SaaS 阶段纵深防御）。
 6. **不做云端商业化与企业级合规运营**：不做自动支付/账单/计费网关、不做云托管多区域运营后台、不做 SSO/SAML 或复杂多级企业审批流。
 7. **不做生态市场与独立移动端应用**：不做 Agent 市场、第三方插件分发平台、原生移动 App。**V1.7 起**允许 **简体中文（zh-CN，默认）/ 英文（en-US）** 双语界面与用户级语言偏好（见 AC-21、`ROADMAP.md §3.10`）；仍不做其他语言、机器翻译、语言路由前缀（`/zh/`、`/en/`）与浏览器自动语言探测。允许响应式 Web（侧栏在小屏变为抽屉）查看与发起任务。
-8. **不做外部 Harness 全面接入与自研模型网关**：仅内置 `NativeRuntime` 与轻量 HTTP `ModelProvider`。`ExecutionHarness` 仍不启动外部进程。`VCSProvider` 仅只读克隆。**V1.3 起**允许经 `ToolProvider` 接入 **HTTP JSON-RPC MCP**（PolicyEngine + SSRF 护栏）；仍不嵌入进程式 MCP SDK、不做自研模型网关。
+8. **不做外部 Harness 全面接入与自研模型网关**：仅内置 `NativeRuntime` 与轻量 HTTP `ModelProvider`。`ExecutionHarness` 仍不启动外部进程。`VCSProvider` 支持只读克隆与 V1.4-B 受控 push（仅约定 `ai/task-*` 分支，禁 force），并经 `domain/vcs.RepoProvider` Port 注入。**V1.3 起**允许经 `ToolProvider` 接入 **HTTP JSON-RPC MCP**（PolicyEngine + SSRF 护栏）；仍不嵌入进程式 MCP SDK、不做自研模型网关。
 9. **不做完整长期记忆引擎**：仅做 Project 基础文档管理与基础检索。

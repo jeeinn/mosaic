@@ -26,11 +26,16 @@
 [x] 编排 UX      │ Tools 只读目录 + Agent `allowed_tools` 勾选；Workflow 阶段名预设 + 上下箭头排序（无拖拽画布）
 [x] V1.4-C       │ 阶段 C 产品打磨（多仓语义 / 模型目录 / 发版 UX / Workspace 表单）已落地
 [x] V1.4-B       │ 阶段 B：SSH Deploy Key + 全链路 clone/探测 + `ai/task-*` 受控 push 已落地（审计 §5.6）；仍不做自动 PR
+[x] V1.5         │ 结构收敛（Port 化、巡检/克隆回收 Job 化、`stage_role`、真 DAG、孤儿 run 修复）
+[x] V1.6         │ Project 工作台（AC-15）与上下文继承（AC-16 ~ AC-20）
+[x] V1.7         │ 中 / 英双语（AC-21）、执行者收敛与智能体团队团长派活（AC-22）
+[x] 阶段暂停/修订 │ 阶段暂停、追问、重做与终止（§3.13，2026-12-16）
+[ ] V1.8         │ 下一里程碑：`document_versions`、上下文选择器规模化、用户级 `timezone` 偏好（§3.14）
 ```
 
 > **核心策略**：第 5 周（M2.5）即交付可用产品闭环，避免走到第 10 周仍无端到端产物；双库 CI 后移至 M3 准入门禁，不拖慢 M0–M2 单人起盘节奏。
 
-> **进度注（2026-12-14）**：私仓只读、埋点叙事与 **V1.4 阶段 C** 已落地。**阶段 B（B1–B3）已落地**（审计 §5.6：审批后 `ai/task-*` 写回，远端文件与补丁一致，二次 push 409）。审计止损：`sessions.user_id` TEXT（PG）、push 须 `completed`+`change.patch`、HTTPS clone 去凭据、双库 JSON 断言修复。仍不做自动 PR / Workflow 拖拽编辑器。V1.5-P2-1 真 DAG 与 P2-3 孤儿 run 修复已落地（§3.8）；下一步是 V1.6（见 §3.9）。
+> **进度注（2026-12-16）**：V1.4-C/B、V1.5（§3.8）、V1.6（§3.9）、V1.7（§3.10）与阶段暂停/修订/终止（§3.13）均已落地；官方 Agent Skills（含 `upgrading-laravel-go`）已补回，完整性巡检改用独立只读连接（`ARCHITECTURE.md §7.2`）。下一里程碑 **V1.8** 已登记于 §3.14（未开工）。仍不做自动 PR / 可视化 Workflow 拖拽编辑器。
 
 ---
 
@@ -316,7 +321,7 @@
 
 > **P2-2 落地记录（2026-12-14）**：契约先行（提交 `600979d`：`DOMAIN-MODEL §4.1a`、`ARCHITECTURE §4.3a`、ROADMAP P2 表）；实现 `691925a`。`StageSpec.stage_role`（8 类）贯通 `stages_json → PlanNode.role → work_items.stage_role`，执行器按 role 分派而非匹配阶段名；Human Gate 改认 `requires_approval`，改名阶段不改变行为。迁移 `000140` 增列并从 `stage_name` 回填历史行，空 role 由 `domain/workflow.ResolveStageRole` 回退。测试：`domain/workflow/stage_role_test.go`、`application/orchestrator/plan_role_test.go`、`tests/feature/v15_stage_role_test.go`；SQLite 全量 + PG16 `tests/feature -count=1` 双库绿；`archcheck` 0 违规；`vue-tsc` / `vp build` 通过。
 >
-> **P2-1 / P2-3 落地记录（2026-12-15）**：`StageSpec.depends_on` 贯通 `stages_json → PlanNode.DependsOn → WorkItem.depends_on_json`。整份版本都没写依赖时保持线性链（上一非审批阶段）；任一阶段写了依赖，空列表即根节点可并行，非空列表只连点名阶段。Agent 匹配三级回退（`agent_id` → 职责 → 阶段名），仍无匹配即计划失败，删除 `idx % len(enabled)` 轮转。调度仍单 worker：`PartitionReady` 按就绪领取，失败分支只阻塞其下游（兄弟继续、汇聚等齐），`stepFailure` 只记首个失败。P2-3：`workflows.Start` 失败时 Run 经 CAS `queued→failed`（`failQueuedRun`，两处调用点），不再留孤儿 run。快照定稿 `schema_version=1`（含空 `context.manifest_hash`，缺字段的历史快照视为版本 0 不重算）；Manifest 正文将来落独立 Append-Only 表（裁决 §8）。契约先行（`ARCHITECTURE §4.3b`、`DOMAIN-MODEL §4.1/§6.1`）同批落地。测试：`domain/workflow/schedule_test.go`、`application/orchestrator/{plan_role_test,start_failure_test}.go`、`tests/feature/v15_dag_test.go`（并行汇聚、失败不误杀兄弟）+ 改名阶段回归；SQLite 全量 + PG16 `tests/feature -count=1` 双库绿；`archcheck` 0 违规；`vue-tsc` 0 错。
+> **P2-1 / P2-3 落地记录（2026-12-15）**：`StageSpec.depends_on` 贯通 `stages_json → PlanNode.DependsOn → WorkItem.depends_on_json`。整份版本都没写依赖时保持线性链（上一非审批阶段）；任一阶段写了依赖，空列表即根节点可并行，非空列表只连点名阶段。Agent 匹配当时按 `agent_id` → 职责 → 阶段名三级回退，仍无匹配即计划失败，删除 `idx % len(enabled)` 轮转（**后续 V1.7 §3.11 已改为显式 `agent_id` / `team_id`，移除职责与阶段名回退**）。调度仍单 worker：`PartitionReady` 按就绪领取，失败分支只阻塞其下游（兄弟继续、汇聚等齐），`stepFailure` 只记首个失败。P2-3：`workflows.Start` 失败时 Run 经 CAS `queued→failed`（`failQueuedRun`，两处调用点），不再留孤儿 run。快照定稿 `schema_version=1`（含空 `context.manifest_hash`，缺字段的历史快照视为版本 0 不重算）；Manifest 正文已落独立 Append-Only 表 `run_context_manifests`（裁决 §8，V1.6-B 落地）。契约先行（`ARCHITECTURE §4.3b`、`DOMAIN-MODEL §4.1/§6.1`）同批落地。测试：`domain/workflow/schedule_test.go`、`application/orchestrator/{plan_role_test,start_failure_test}.go`、`tests/feature/v15_dag_test.go`（并行汇聚、失败不误杀兄弟）+ 改名阶段回归；SQLite 全量 + PG16 `tests/feature -count=1` 双库绿；`archcheck` 0 违规；`vue-tsc` 0 错。
 >
 > **UI 收尾落地记录（2026-12-14）**：U-10「取消执行」降级为弱化的虚线下划线文本并加二次确认（`ConfirmDialog`，取消→保留执行、确认→`POST /cancel`）；U-13 Settings 为每个模型提供商加「测试连接」，调用 `/model-providers/{id}/models` 并回显可用模型数或失败原因；U-14 单组织/单工作区时顶栏下拉折叠为纯文本。真机 CDP DOM 断言三项全通过。**P2-1 前置**：`stage_role` 已稳定，下一步可直接基于 role + 显式 `depends_on` 构造真 DAG。
 
@@ -332,7 +337,7 @@
 
 ---
 
-## 3.9 V1.6：Project 工作台与上下文继承 — 范围已裁决，未开工
+## 3.9 V1.6：Project 工作台与上下文继承 — ✅ 已完成（2026-12-15）
 
 > **排期入口**：本节只定顺序与准出归属。砍留清单以 [docs/decisions/2026-12-14-v1.6-scope-decision.md](docs/decisions/2026-12-14-v1.6-scope-decision.md) 为准，该记录不是第六份 SSOT。设计提案 [docs/V1.6ProjectWorkspace&MissionContextContinuity.md](docs/V1.6ProjectWorkspace&MissionContextContinuity.md) 只作输入归档。
 
@@ -356,7 +361,7 @@ Manifest 正文落 `run_context_manifests`（Append-Only），不写入 `evidenc
 
 ---
 
-## 3.10 V1.7：中 / 英双语（i18n）— 范围已批准，未开工
+## 3.10 V1.7：中 / 英双语（i18n）— ✅ 已完成（2026-12-15）
 
 > **排期入口**：验收见 `PRD.md §9` AC-21；产品边界见 `PRD.md §10` 第 7 条（已批准 carve out zh-CN / en-US）。执行方案 [docs/decisions/2026-12-15-i18n-zh-en-execution-plan.md](docs/decisions/2026-12-15-i18n-zh-en-execution-plan.md) 仅作设计输入，不是 SSOT；表结构/接口口径分别以 `DOMAIN-MODEL.md` / `ARCHITECTURE.md` 为准。
 
@@ -396,7 +401,7 @@ Manifest 正文落 `run_context_manifests`（Append-Only），不写入 `evidenc
 
 ---
 
-## 3.13 阶段暂停、修订与终止 — 实施中（2026-12-16）
+## 3.13 阶段暂停、修订与终止 — ✅ 已完成（2026-12-16）
 
 > **决策留档**：见 `ARCHITECTURE.md` §4.3c、`DOMAIN-MODEL.md` §4.1a。先做暂停 / 继续 / 终止，再做追问与局部重做。
 
@@ -404,6 +409,20 @@ Manifest 正文落 `run_context_manifests`（Append-Only），不写入 `evidenc
 - 团队停点在收尾工单，不在团长派活完成时。
 - 追问与重做新建工单和轮次，不复用终态工单；`redo` 最多 3 次。
 - 每个节点可终止整次运行。
+
+---
+
+## 3.14 V1.8：上下文深化与用户偏好扩展 — 下一里程碑（已确认登记，未开工）
+
+> **范围确认（2026-12-16）**：将 V1.6 裁决推迟清单与 V1.7 i18n 用户偏好扩展点中的三项正式纳入下一里程碑：`document_versions`、上下文选择器规模化、用户级 `timezone` 偏好。按 T1 → T2 → T3 推进，每项先更新 `DOMAIN-MODEL.md` / `ARCHITECTURE.md` / `PRD.md` 契约再实现（先文档后实现）；仍严守 `AGENTS.md` §3 十大红线与 `PRD.md §10` 不做清单。
+>
+> **未纳入本里程碑的 V1.6 推迟位**（继续保留待评估，不阻塞本版）：`mission_relationships` 其它关系类型（`depends_on` / `related_to`）、`source_type` 扩展（mission / mission_run）、`usage` 多值、Project 默认 Team/Workflow 字段、概览聚合端点、Home 与项目概览职责边界、首登空态引导。需要时另立任务并先改 SSOT。
+
+| 周期 | 任务编号 | 任务名称 | 核心交付内容 | 验收标准与必补测试 |
+|---|---|---|---|---|
+| **Week 1–2** | **V1.8-T1** | **Document 版本历史（`document_versions`）** | 先定契约：文档每次内容修改追加不可变版本（含正文与 SHA-256），提供历史列表/查看；上下文 Manifest 仍冻结当时正文，历史 Run 不受后续文档修改/删除影响；资料界面提供版本历史入口；版本表遵守 Append-Only（SQLite + PG 迁移均带触发器）。 | 1. 正向：修改资料生成新版本、历史版本可读可回放；AC-23；<br>2. 负面：跨租户读取版本拒绝、版本 UPDATE/DELETE 被触发器拒绝、既有冻结 Manifest 哈希不因资料再修改变化；<br>3. SQLite + PG 双库迁移与历史回归绿。 |
+| **Week 2–3** | **V1.8-T2** | **上下文选择器规模化** | 向导上下文步骤支持按关键词搜索资料/交付物、最近使用、按任务分组与已选数量提示；勾选后展示 Token/配额提示（`PRD.md §6.5`）；候选严格限定当前租户与当前项目。 | 1. 正向：搜索/最近使用/分组/Token 提示可用，不改变既有 `context_refs` 提交协议；AC-24；<br>2. 负面：跨项目/跨租户候选不泄露、无权限过滤、已有 Run 后仍不可增删引用；<br>3. 前端 `vue-tsc` / 构建绿。 |
+| **Week 3** | **V1.8-T3** | **用户级 `timezone` 偏好** | 先定契约（加列或独立偏好表二选一，记录于 `DOMAIN-MODEL.md` / `ARCHITECTURE.md`）：在现有 `GET/PATCH /api/v1/auth/me/preferences` 增加用户级 `timezone`（IANA 合法值校验与默认值），随账号跨设备保持；界面日期/时间按用户时区展示，不改写服务端 UTC 存储与既有接口时间字段。 | 1. 正向：偏好读写、跨请求/重登保持、非法时区拒绝；AC-25；<br>2. 负面：未登录 401、伪造 `user_id` 无效、`timezone` 不得改变事件/审计时间语义与哈希；<br>3. SQLite + PG 双库绿。 |
 
 ---
 
@@ -415,7 +434,7 @@ Manifest 正文落 `run_context_manifests`（Append-Only），不写入 `evidenc
 | **集成测试** | 数据库迁移、复合外键跨租户拒绝、**存储层 CAS 并发竞争测试**、**Append-Only 触发器拒改测试**、Auto-Provision 并发幂等、ModelProvider(Mock) + Tool Call、Queue/Workflow 恢复、Artifact 租户鉴权下载、限流巡检 Job | M1 起每次 PR 必跑（SQLite） |
 | **双库矩阵测试** | 在 SQLite 与 PostgreSQL 上并行跑通全量 Migration、租户约束、触发器与核心 Repository 集成测试 | **M3 起强制纳入 CI 合并门禁** |
 | **端到端测试（E2E）** | 新用户首登自动置备 → Quick Ask → Research（M2.5 单 Agent & M5 多 Agent，向导/preset）→ 人工审批 → Artifact 下载与完整性校验 → Worker 崩溃恢复 | M2.5、M4、M5 里程碑必跑 |
-| **实机 HTTP 回归（可选）** | 对本地 Web + `queue:work` 跑 `scripts/live-e2e-v13.ps1`（V1.2/V1.3：版本编辑、stream、RBAC、自定义 Team Mission、Webhook HMAC、WorkItem retry、Development sandbox） | V1.3 收口与发版前建议跑；需 `MOSAIC_ALLOW_FILE_GIT=1` / `MOSAIC_ALLOW_PRIVATE_WEBHOOK=1`（仅本地） |
+| **实机 HTTP 回归（可选）** | 对本地 Web + `queue:work` 跑 `scripts/live-e2e-v13.ps1`（V1.2/V1.3：版本编辑、stream、RBAC、自定义 Team Mission、Webhook HMAC、WorkItem retry、Development sandbox）、`scripts/live-e2e-v14-vcs-push.ps1`（V1.4-B 受控 push）与 `scripts/test-stage-pause-e2e.ps1`（阶段暂停/修订/终止） | V1.3/V1.4-B/阶段暂停收口与发版前建议跑；需 `MOSAIC_ALLOW_FILE_GIT=1` / `MOSAIC_ALLOW_PRIVATE_WEBHOOK=1`（仅本地） |
 
 ---
 

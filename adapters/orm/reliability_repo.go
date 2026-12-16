@@ -364,6 +364,7 @@ type IntegrityCheckRepository struct{}
 var _ governance.IntegrityCheckRepository = IntegrityCheckRepository{}
 
 func (IntegrityCheckRepository) ListRunIDsBatch(ctx context.Context, tc tenancy.TenantContext, afterID string, limit int) ([]string, error) {
+	ctx = IntegrityReadContext(ctx)
 	type idRow struct {
 		ID string `db:"id"`
 	}

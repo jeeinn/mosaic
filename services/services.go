@@ -68,7 +68,12 @@ type integrityInspector struct{ svc *Services }
 var _ queueadapter.IntegrityInspectorRunner = integrityInspector{}
 
 func (i integrityInspector) ExecuteIntegrityInspection(ctx context.Context, tc domten.TenantContext, checkID string) error {
-	return i.svc.Governance.ExecuteIntegrityInspection(ctx, tc, checkID, i.svc.Mission.VerifyRunIntegrity)
+	// The sweep reads through the dedicated read-only connection when configured
+	// (ARCHITECTURE.md §7.2); progress/result writes stay on the default connection.
+	verify := func(vctx context.Context, vtc domten.TenantContext, runID string) (domgov.RunIntegrityReport, error) {
+		return i.svc.Mission.VerifyRunIntegrity(orm.IntegrityReadContext(vctx), vtc, runID)
+	}
+	return i.svc.Governance.ExecuteIntegrityInspection(ctx, tc, checkID, verify)
 }
 
 // cloneGCRunner adapts the orchestrator to the queue runner so the Job only carries primitives.
