@@ -44,13 +44,21 @@ function OrgHeaders([string]$orgId, [string]$wsId = '') {
   return $h
 }
 
-function Wait-Run($Session, $OrgId, $RunId, [string[]]$Targets, [int]$TimeoutSec = 60) {
+function Wait-Run($Session, $OrgId, $RunId, [string[]]$Targets, [int]$TimeoutSec = 60, [string]$ChangedPwiFrom = '') {
   $deadline = (Get-Date).AddSeconds($TimeoutSec)
   while ((Get-Date) -lt $deadline) {
     $st = Invoke-Api GET "/mission-runs/$RunId" -Session $Session -ExtraHeaders (OrgHeaders $OrgId)
     if ($st.Json.code -eq 0) {
       $status = [string]$st.Json.data.mission_run.status
-      if ($status -in $Targets) { return [pscustomobject]@{ Status = $status; Json = $st.Json; Raw = $st.Raw } }
+      if ($status -in $Targets) {
+        if ([string]::IsNullOrEmpty($ChangedPwiFrom) -or $status -ne 'paused') {
+          return [pscustomobject]@{ Status = $status; Json = $st.Json; Raw = $st.Raw }
+        }
+        $curPwi = [string]$st.Json.data.pause_work_item_id
+        if (-not [string]::IsNullOrEmpty($curPwi) -and $curPwi -ne $ChangedPwiFrom) {
+          return [pscustomobject]@{ Status = $status; Json = $st.Json; Raw = $st.Raw }
+        }
+      }
     }
     Start-Sleep -Milliseconds 400
   }
@@ -147,9 +155,10 @@ $wf4 = New-Workflow "sp-wf-redo-$suffix" @(
 )
 $run4 = Submit-Run $wf4.Id 'redo cap test'
 $redoStatuses = @()
+$fourthStatus = $null
+$rr = Wait-Run $session $orgId $run4.Id @('paused','completed','failed') 60
+$pwi = [string]$rr.Json.data.pause_work_item_id
 for ($i = 1; $i -le 4; $i++) {
-  $rr = Wait-Run $session $orgId $run4.Id @('paused','completed','failed') 60
-  $pwi = [string]$rr.Json.data.pause_work_item_id
   if ($rr.Status -ne 'paused' -or [string]::IsNullOrEmpty($pwi)) {
     $redoStatuses += "iter$i=NOT_PAUSED($($rr.Status))"
     break
@@ -158,17 +167,18 @@ for ($i = 1; $i -le 4; $i++) {
     action = 'redo'; note = "redo pass $i"; target_work_item_id = $pwi
   }
   $redoStatuses += "iter$i=$($rv.Status)/pwi=$($pwi.Substring([Math]::Max(0,$pwi.Length-6)))"
-  # Diagnostic: dump work item rounds after each redo (wait for stable state)
-  Start-Sleep -Seconds 2
-  $diag = Invoke-Api GET "/mission-runs/$($run4.Id)" -Session $session -ExtraHeaders $h
-  $wiSummary = @($diag.Json.data.work_items | ForEach-Object { "$($_.node_key):r$($_.round):$($_.status)" }) -join ','
-  $newPwi = [string]$diag.Json.data.pause_work_item_id
-  Write-Output "       [diag iter$i] runStatus=$($diag.Json.data.mission_run.status) pauseWI=$($newPwi.Substring([Math]::Max(0,$newPwi.Length-6))) wis=[$wiSummary]"
   if ($i -eq 4) {
-    Record 'TC-05 redo cap enforced (409 on 4th)' ($rv.Status -eq 409) "4th redo status=$($rv.Status)"
+    $fourthStatus = $rv.Status
+    break
   }
+  # Wait for the next round's pause point (status paused AND pause_work_item_id changed).
+  $prevPwi = $pwi
+  $rr = Wait-Run $session $orgId $run4.Id @('paused','completed','failed') 60 $prevPwi
+  $pwi = [string]$rr.Json.data.pause_work_item_id
+  $wiSummary = @($rr.Json.data.work_items | ForEach-Object { "$($_.node_key):r$($_.round):$($_.status)" }) -join ','
+  Write-Output "       [diag iter$i] nextStatus=$($rr.Status) pauseWI=$($pwi.Substring([Math]::Max(0,$pwi.Length-6))) wis=[$wiSummary]"
 }
-Write-Output "       redo trace: $($redoStatuses -join ' | ')"
+Record 'TC-05 redo cap enforced (409 on 4th)' ($fourthStatus -eq 409) "4th redo status=$fourthStatus; trace=$($redoStatuses -join ' | ')"
 
 # ============ TC-06: revise with empty note -> 422/400 (validation) ============
 $emptyNote = Invoke-Api POST "/mission-runs/$($run4.Id)/revise" -Session $session -ExtraHeaders $h -Body @{

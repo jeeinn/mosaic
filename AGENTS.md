@@ -16,9 +16,25 @@
 | `DOMAIN-MODEL.md` | 实体与 ID 前缀、禁增 `Mission.mode`、`Event` vs `AuditLog`、状态迁移矩阵与 CAS、双快照/Append-Only/SHA-256、SQLite↔PG 跨库规范、凭据白名单 DTO | 新增/修改表结构、状态边、哈希规范或 DTO 契约时 |
 | `ARCHITECTURE.md` | 模块边界、四大 Port+Adapter、退路架构、Agent Runtime & 四类 Provider、Orchestrator、API 约定（`/api/v1`）、部署拓扑、ADR-001~011 | 变更模块依赖、接口信封/错误码、运行参数或新增 ADR 时 |
 | `ROADMAP.md` | Pre-M0 Spike 闸门、M0→M5 阶段排期、M2.5 垂直切片、双库 CI 接入节点、测试矩阵 | 里程碑验收变更、Spike 结论落地或排期调整时 |
-| `AGENTS.md`（本文件） | 开发红线、开工流程、CI 静态门禁、任务单模板与提交自检 | 新增架构红线或工程流程约束时 |
+| `AGENTS.md`（本文件） | 开发红线、开工流程、CI 静态门禁、Agent Skills 索引、任务单模板与提交自检 | 新增架构红线或工程流程约束时 |
 
 > `MOSAIC-DESIGN.md` 为 v0.1 历史初稿，仅供参考背景；当其与上述五份 v0.2 权威文档冲突时，**一律以上述五份文档为准**。
+
+---
+
+## Skills（按需加载 `.agents/skills/`）
+
+处理对应领域任务时加载 `.agents/skills/` 下的相关 Skill。项目架构红线与 SSOT 文档（本文件 §3 及第 1 节五份权威文档）始终优先于 Skill 中的通用脚手架示例；官方脚手架 Skill 恢复自 `laravel/go@v0.3.0`：
+
+- `writing-laravel-go-apps` — 定位版本匹配的框架文档、应用结构、资源 Handler、Action 函数与 Go 风格。
+- `database-and-models` — Models、查询、关系、forward-only 迁移、schema builder 与 factories。
+- `validation-and-input` — 类型化请求体（`r.Validate`）、查询结构体（`r.Query`）、`validation.For` 规则与自定义规则。
+- `auth-and-authorization` — Session/请求认证、`models.CurrentUser`、`auth.Ability` 策略与权限检查。
+- `queues-and-workflows` — 队列任务、durable workflows、事件、监听器与定时任务。
+- `testing-laravel-go-apps` — 编写 feature 测试、数据库/工厂/seeder 准备、子系统 fake 与直接测试任务及定时逻辑。
+- `inertia-frontend` — 构建 Inertia v3 + React + TypeScript 页面、表单、shared props 与 Vite Plus 资产（Mosaic 前端实际为 Vue 3，按项目现有栈实现）。
+- `upgrading-laravel-go` — 升级 `go.laravel.com` 到最新版本并按模块内 `docs/upgrade.md` 应用变更；触发退路条件时遵守 `ROADMAP.md §2` 与 `ARCHITECTURE.md §3.3` 止损条款。
+- `mosaic-ui-e2e-testing` — Mosaic 分支 E2E / UI / ADR 一致性测试流程与报告规范（见 §2.4）。
 
 ---
 
@@ -30,6 +46,7 @@
    - 先阅读生成的目录结构、官方生成的指引与项目 Skills，阅读当前版本官方文档；
    - **禁止**把 PHP Laravel 或旧版本 Go 框架的习惯直接套用到当前项目。
 3. **每次开工前读齐上下文**：读完当前任务所属里程碑（`ROADMAP.md`）、涉及实体与状态边（`DOMAIN-MODEL.md`）以及接口规范（`ARCHITECTURE.md`）后再动手。
+4. **测试任务走专用 Skill**：执行分支测试 / UI 点击 / 流程与 ADR 一致性核验 / 输出测试报告时，先加载项目 Skill `mosaic-ui-e2e-testing`（`.agents/skills/`，遵循 Laravel Go 脚手架约定），按其流程 migrate → 常驻服务 → 自动化 → E2E → UI → ADR 核对执行；报告只写入 `docs/audits/`，遵守 §6 禁膨胀。该 Skill 的操作细节不入本文件。
 
 ---
 
