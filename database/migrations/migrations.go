@@ -30,4 +30,6 @@ var All = []db.Migration{
 	{Name: "2026_12_15_000180_add_seed_keys", Run: addSeedKeys},
 	{Name: "2026_12_15_000190_add_team_lead_dispatch", Run: addTeamLeadDispatch},
 	{Name: "2026_12_16_000200_add_stage_pause_and_revisions", Run: addStagePauseAndRevisions},
+	{Name: "2026_12_16_000210_add_document_versions", Run: addDocumentVersions},
+	{Name: "2026_12_16_000220_add_user_timezone", Run: addUserTimezone},
 }

@@ -491,6 +491,21 @@ export const enUS = {
     "revise_failed": "Could not revise",
     "round_n": "· round {n}",
     "previous_round": "Previous round",
+    "version_number_short": "v{n}",
+    "current_version": "Current version",
+    "content_sha256": "Content SHA-256",
+    "view_history": "History",
+    "failed_to_load_versions": "Could not load version history",
+    "search_context_items": "Search documents or artifacts",
+    "recently_used": "Recently used",
+    "selected_count": "Selected: {n}",
+    "estimated_context_tokens": "estimated context ~{tokens} tokens",
+    "context_quota_hint": "included in this task's input and subject to quota",
+    "artifact_group_other": "Other artifacts",
+    "no_matching_context_items": "No matching documents or artifacts.",
+    "timezone": "Timezone",
+    "timezone_hint": "IANA timezone used to display dates and times; the server still stores UTC.",
+    "failed_to_save_timezone": "Could not save timezone",
 } as const;
 
 export type MessageKey = keyof typeof enUS;

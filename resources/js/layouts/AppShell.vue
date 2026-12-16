@@ -4,10 +4,16 @@ import { Link } from '@inertiajs/vue3';
 import ToastHost from '@/components/ui/ToastHost.vue';
 import { useTenant } from '@/composables/useTenant';
 import type { AppPageProps } from '@/lib/types';
-import { t } from '@/lib/i18n';
+import { t, setTimezone } from '@/lib/i18n';
 
 const props = defineProps<AppPageProps & { title?: string }>();
 const emit = defineEmits<{ contextChanged: []; ready: [] }>();
+
+watch(
+    () => props.timezone,
+    (tz) => setTimezone(tz),
+    { immediate: true },
+);
 
 const {
     orgs,

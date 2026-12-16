@@ -17,6 +17,7 @@ function initialLocale(): Locale {
 }
 
 export const locale = ref<Locale>(initialLocale());
+export const timezone = ref<string>('UTC');
 
 export function setLocale(next: Locale): void {
     const normalized = normalizeLocale(next);
@@ -24,6 +25,10 @@ export function setLocale(next: Locale): void {
     if (typeof document !== 'undefined') {
         document.documentElement.lang = normalized;
     }
+}
+
+export function setTimezone(next?: string): void {
+    timezone.value = typeof next === 'string' && next.trim() ? next.trim() : 'UTC';
 }
 
 function substitute(text: string, params?: Record<string, string | number>): string {
@@ -53,7 +58,19 @@ export function formatDateTime(
 ): string {
     const d = value instanceof Date ? value : new Date(value);
     if (Number.isNaN(d.getTime())) return typeof value === 'string' ? value : '';
-    return d.toLocaleString(locale.value, options);
+    const resolved: Intl.DateTimeFormatOptions = {
+        ...options,
+        timeZone: options?.timeZone || timezone.value || 'UTC',
+    };
+    try {
+        return d.toLocaleString(locale.value, resolved);
+    } catch {
+        try {
+            return d.toLocaleString(locale.value, options);
+        } catch {
+            return d.toISOString();
+        }
+    }
 }
 
 export function formatNumber(value: number, options?: Intl.NumberFormatOptions): string {

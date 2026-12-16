@@ -4,6 +4,7 @@ import { Link } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import ResourceCreateModal from '@/components/ResourceCreateModal.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
+import DocumentHistoryModal from '@/components/DocumentHistoryModal.vue';
 import { apiFetch } from '@/lib/api';
 import { kindText } from '@/lib/labels';
 import { useToast } from '@/composables/useToast';
@@ -37,6 +38,7 @@ const documents = ref<ProjectDocument[]>([]);
 const docTitle = ref('');
 const docContent = ref('');
 const docSaving = ref(false);
+const historyDoc = ref<ProjectDocument | null>(null);
 
 async function load() {
     const [ws, proj] = await Promise.all([
@@ -290,7 +292,16 @@ async function saveDocument() {
             </select>
             <ul v-if="documents.length" class="mt-3 space-y-2">
                 <li v-for="doc in documents" :key="doc.id" class="rounded-lg bg-zinc-50 px-3 py-2 text-xs">
-                    <p class="font-medium">{{ doc.title }}</p>
+                    <div class="flex items-start justify-between gap-2">
+                        <p class="font-medium">{{ doc.title }}</p>
+                        <button
+                            type="button"
+                            class="shrink-0 text-[11px] text-zinc-500 underline decoration-dotted hover:text-zinc-800"
+                            @click="historyDoc = doc"
+                        >
+                            {{ t('view_history') }}
+                        </button>
+                    </div>
                     <p class="mt-1 line-clamp-3 whitespace-pre-wrap text-zinc-600">{{ doc.content }}</p>
                 </li>
             </ul>
@@ -302,6 +313,13 @@ async function saveDocument() {
                 </button>
             </form>
         </section>
+
+        <DocumentHistoryModal
+            :open="!!historyDoc"
+            :document-id="historyDoc?.id || ''"
+            :document-title="historyDoc?.title || ''"
+            @close="historyDoc = null"
+        />
 
         <ResourceCreateModal :open="showCreateWorkspace" :title="t('add_workspace')" @close="showCreateWorkspace = false">
             <form class="space-y-2" @submit.prevent="createWorkspace">

@@ -441,16 +441,23 @@ Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。�
 
 `GET /api/v1/documents?project_id=` 已存在，资料 Tab 直接复用。三条增量均零新表、零迁移。
 
-### 8.8 用户级偏好与本地化约定（V1.7 增量）
+### 8.8 用户级偏好与本地化约定（V1.7 增量，V1.8 扩展时区）
 
-- `GET /api/v1/auth/me/preferences`（需登录，用户级 `RequireAuthMiddleware`，不走租户中间件）→ `data: { "locale": "zh-CN" }`；预留未来用户级字段（如 `timezone`）扩展。
-- `PATCH /api/v1/auth/me/preferences`，body `{ "locale": "en-US" }`；trim 后空串回退 `zh-CN`，仅接受精确 `zh-CN` / `en-US`（`en-us`、`fr-FR` 返回 `CodeInvalidParam`），只更新会话用户；成功响应使用更新后的 locale。
-- `POST /api/v1/auth/register` 请求体增加可选 `locale`（默认 `zh-CN`，同一校验规则）；`Register` 先确定并写入 `users.locale`，再按该 locale 置备默认实体。`GET /api/v1/auth/me` 与注册/登录返回的 `user` 包含 `locale`。
-- Inertia：`bootstrap/app.go` 的 `share` 为所有页面（含 Auth/Error 游客页）注入共享 prop `locale`（游客默认 `zh-CN`）；`LocaleViewDataMiddleware` 在 Inertia 状态建立后通过 `inertia.ViewData` 写入根模板 `locale` / `title`，`resources/views/app.html` 用其渲染 `<html lang>` 与 `<title>`。
-- 切换语言调用偏好接口后整页刷新；已置备的默认/preset 实体名称不重命名，新置备实体按当前 `TenantContext.UserLocale` 生成。
-- 前端字典（`resources/js/lib/i18n/`）：以 `en-US.ts` 为基准/默认字典与 key 源（语义化英文 key）；`zh-CN.ts` 扩展外围语言，缺失 key 回退英文；`t(key, params)` 与日期/数字 formatter 读取响应式 `locale`。
+- `GET /api/v1/auth/me/preferences`（需登录，用户级 `RequireAuthMiddleware`，不走租户中间件）→ `data: { "locale": "zh-CN", "timezone": "UTC" }`；`timezone` 为用户级 IANA 时区名，默认 `UTC`。
+- `PATCH /api/v1/auth/me/preferences`，body 可只传 `{"locale":"en-US"}`、只传 `{"timezone":"Asia/Shanghai"}` 或同时传两者（至少一个字段；未传字段保持原值，全空/缺字段返回 `CodeInvalidParam`）。`locale` trim 后空串回退 `zh-CN`，仅接受精确 `zh-CN` / `en-US`（`en-us`、`fr-FR` 返回 `CodeInvalidParam`）；`timezone` trim 后空串回退 `UTC`，需为合法 IANA 名称（非法值返回 `CodeInvalidParam`）。只更新会话用户；成功响应使用更新后的 locale。
+- `POST /api/v1/auth/register` 请求体增加可选 `locale`（默认 `zh-CN`，同一校验规则），`users.timezone` 默认 `UTC`；`Register` 先确定并写入 `users.locale`，再按该 locale 置备默认实体。`GET /api/v1/auth/me` 与注册/登录返回的 `user` 包含 `locale` 与 `timezone`。
+- Inertia：`bootstrap/app.go` 的 `share` 为所有页面（含 Auth/Error 游客页）注入共享 prop `locale`（游客默认 `zh-CN`）与 `timezone`（游客/空值回退 `UTC`）；`LocaleViewDataMiddleware` 在 Inertia 状态建立后通过 `inertia.ViewData` 写入根模板 `locale` / `title`，`resources/views/app.html` 用其渲染 `<html lang>` 与 `<title>`。
+- 切换语言或时区调用偏好接口后整页刷新；已置备的默认/preset 实体名称不重命名，新置备实体按当前 `TenantContext.UserLocale` 生成。服务端时间字段/存储/哈希仍为 UTC，前端 `formatDateTime` 按用户 `timezone` 转换展示。
+- 前端字典（`resources/js/lib/i18n/`）：以 `en-US.ts` 为基准/默认字典与 key 源（语义化英文 key）；`zh-CN.ts` 扩展外围语言，缺失 key 回退英文；`t(key, params)` 与日期/数字 formatter 读取响应式 `locale` 与 `timezone`。
 
-资料管理补齐（2026-12-15）：`PATCH /api/v1/documents/{document}`（改 `title`/`content`）与 `DELETE /api/v1/documents/{document}`。资料是可变的当前知识；已冻结的 Run 清单持有自身副本，删除或修改资料不影响历史执行。
+资料管理补齐（V1.6/V1.8）：`PATCH /api/v1/documents/{document}`（改 `title`/`content`，同事务追加不可变版本）、`DELETE /api/v1/documents/{document}`（归档：设置 `archived_at`，列表/检索隐藏，版本历史仍可读）与版本查询：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/v1/documents/{document}/versions` | 按租户返回该资料的版本列表（`items`，含 `version_number`/`title`/`content_sha256`/`created_by_user_id`/`created_at` 等）；归档资料仍可读 |
+| `GET` | `/api/v1/documents/{document}/versions/{version}` | 返回单个历史版本（含正文）；跨租户/跨资料返回 404 |
+
+资料是当前知识头，已冻结的 Run 清单持有自身副本，归档或修改资料不影响历史执行。
 
 ### 8.8b 前端主题与配色扩展约定（2026-12-15 增量）
 
@@ -465,9 +472,11 @@ Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。�
 - **新增一套配色（护眼、高对比等）要改四处，缺一不可**：① `app.css` 复制 `.dark` 变量块并换选择器（如 `.sepia`，相应补透明度覆盖）；② `useTheme.ts` 的 `ThemeMode` 联合类型与 `applyTheme` 的 class 切换（改成集合/映射，别写成 if-else 堆叠）；③ `app.html` 脚本的判定分支；④ Settings 外观 tab 的 `themeOptions` 加一项并补 i18n key。漏 ④ 用户点不到，漏 ③ 首屏会闪。
 - 若要把主题跟账号绑定：按 8.8 扩展 `users` 偏好字段与 `GET/PATCH /api/v1/auth/me/preferences`，并由 Inertia 共享 prop 下发，即可让 `app.html` 直接按服务端值渲染 `<html class>`，内联脚本可退化为兜底。
 
-### 8.9 上下文继承 API（V1.6-B 增量）
+### 8.9 上下文继承 API（V1.6-B 增量，V1.8 选择器增强）
 
 执行器在拼提示词时附上该 Run 已冻结的清单节选（有长度上限）。计划生成器不读取上下文。向导里这一步可选，默认收起；界面只显示资料标题和交付物名称。
+
+上下文选择器（V1.8）复用现有列表 API，不新增聚合端点：资料候选来自 `GET /api/v1/documents?project_id=&q=`（已排除归档资料），交付物候选来自 `GET /api/v1/artifacts?project_id=&limit=&q=`（`q` 按交付物名称或来源任务标题过滤）；搜索在服务端按 `q` 过滤，候选严格限定当前租户与当前项目；「最近使用」仅由前端 localStorage 按项目/用户记录选择历史，不作为事实源；「按任务分组」使用交付物读模型已有的 `mission_title` 标签；Token/配额提示由前端按资料正文长度或交付物 `size_bytes` 估算并在 UI 明确标注“估算”，不改变 `context_refs` 既有提交协议与后端冻结逻辑。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|

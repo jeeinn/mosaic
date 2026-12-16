@@ -41,6 +41,7 @@ type userRow struct {
 	Email     string    `db:"email"`
 	Password  string    `db:"password"`
 	Locale    string    `db:"locale"`
+	Timezone  string    `db:"timezone"`
 	CreatedAt time.Time `db:"created_at"`
 	UpdatedAt time.Time `db:"updated_at"`
 }
@@ -50,12 +51,17 @@ func (r userRow) toDomain() tenancy.User {
 	if locale == "" {
 		locale = tenancy.DefaultLocale
 	}
+	timezone := r.Timezone
+	if timezone == "" {
+		timezone = tenancy.DefaultTimezone
+	}
 	return tenancy.User{
 		ID:           r.ID,
 		Name:         r.Name,
 		Email:        r.Email,
 		PasswordHash: r.Password,
 		Locale:       locale,
+		Timezone:     timezone,
 		CreatedAt:    r.CreatedAt.UTC(),
 		UpdatedAt:    r.UpdatedAt.UTC(),
 	}
@@ -66,9 +72,13 @@ func (UserRepository) Create(ctx context.Context, u tenancy.User) error {
 	if locale == "" {
 		locale = tenancy.DefaultLocale
 	}
+	timezone := u.Timezone
+	if timezone == "" {
+		timezone = tenancy.DefaultTimezone
+	}
 	_, err := db.Exec(ctx,
-		`INSERT INTO users (id, name, email, password, locale, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		u.ID, u.Name, u.Email, u.PasswordHash, locale, u.CreatedAt.UTC(), u.UpdatedAt.UTC(),
+		`INSERT INTO users (id, name, email, password, locale, timezone, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		u.ID, u.Name, u.Email, u.PasswordHash, locale, timezone, u.CreatedAt.UTC(), u.UpdatedAt.UTC(),
 	)
 	if err != nil {
 		if db.FailureOf(err) == db.UniqueViolation {
@@ -81,7 +91,7 @@ func (UserRepository) Create(ctx context.Context, u tenancy.User) error {
 
 func (UserRepository) FindByEmail(ctx context.Context, email string) (tenancy.User, error) {
 	row, err := db.SelectOne[userRow](ctx,
-		`SELECT id, name, email, password, locale, created_at, updated_at FROM users WHERE email = ?`, email)
+		`SELECT id, name, email, password, locale, timezone, created_at, updated_at FROM users WHERE email = ?`, email)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
 			return tenancy.User{}, shared.ErrNotFound
@@ -93,7 +103,7 @@ func (UserRepository) FindByEmail(ctx context.Context, email string) (tenancy.Us
 
 func (UserRepository) FindByID(ctx context.Context, id string) (tenancy.User, error) {
 	row, err := db.SelectOne[userRow](ctx,
-		`SELECT id, name, email, password, locale, created_at, updated_at FROM users WHERE id = ?`, id)
+		`SELECT id, name, email, password, locale, timezone, created_at, updated_at FROM users WHERE id = ?`, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
 			return tenancy.User{}, shared.ErrNotFound
@@ -107,6 +117,23 @@ func (UserRepository) UpdateLocale(ctx context.Context, userID, locale string, u
 	res, err := db.Exec(ctx,
 		`UPDATE users SET locale = ?, updated_at = ? WHERE id = ?`,
 		locale, updatedAt.UTC(), userID)
+	if err != nil {
+		return err
+	}
+	aff, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if aff == 0 {
+		return shared.ErrNotFound
+	}
+	return nil
+}
+
+func (UserRepository) UpdatePreferences(ctx context.Context, userID, locale, timezone string, updatedAt time.Time) error {
+	res, err := db.Exec(ctx,
+		`UPDATE users SET locale = ?, timezone = ?, updated_at = ? WHERE id = ?`,
+		locale, timezone, updatedAt.UTC(), userID)
 	if err != nil {
 		return err
 	}

@@ -33,10 +33,11 @@ func (h *SystemHandlers) pageProps(r *web.Request) inertia.Props {
 	}
 	if u := models.CurrentUser(r); u != nil {
 		props["user"] = map[string]any{
-			"id":     u.ID,
-			"name":   u.Name,
-			"email":  u.Email,
-			"locale": tenancy.ResolveLocale(u.Locale),
+			"id":       u.ID,
+			"name":     u.Name,
+			"email":    u.Email,
+			"locale":   tenancy.ResolveLocale(u.Locale),
+			"timezone": tenancy.ResolveTimezone(u.Timezone),
 		}
 	}
 	if r.HasSession() {
@@ -226,6 +227,7 @@ func (h *AuthHandlers) Register(r *web.Request) *web.Response {
 		Email:     res.User.Email,
 		Password:  res.User.PasswordHash,
 		Locale:    res.User.Locale,
+		Timezone:  tenancy.ResolveTimezone(res.User.Timezone),
 		CreatedAt: res.User.CreatedAt,
 		UpdatedAt: res.User.UpdatedAt,
 	}
@@ -260,6 +262,7 @@ func (h *AuthHandlers) Login(r *web.Request) *web.Response {
 		Email:     res.User.Email,
 		Password:  res.User.PasswordHash,
 		Locale:    res.User.Locale,
+		Timezone:  tenancy.ResolveTimezone(res.User.Timezone),
 		CreatedAt: res.User.CreatedAt,
 		UpdatedAt: res.User.UpdatedAt,
 	}
@@ -286,15 +289,17 @@ func (h *AuthHandlers) Me(r *web.Request) *web.Response {
 		return FailKey(r, http.StatusUnauthorized, CodeUnauthenticated, "api.auth_required", nil)
 	}
 	return OK(r, map[string]any{
-		"id":     u.ID,
-		"name":   u.Name,
-		"email":  u.Email,
-		"locale": tenancy.ResolveLocale(u.Locale),
+		"id":       u.ID,
+		"name":     u.Name,
+		"email":    u.Email,
+		"locale":   tenancy.ResolveLocale(u.Locale),
+		"timezone": tenancy.ResolveTimezone(u.Timezone),
 	})
 }
 
 type updatePreferencesReq struct {
-	Locale string `json:"locale"`
+	Locale   *string `json:"locale"`
+	Timezone *string `json:"timezone"`
 }
 
 // GetPreferences returns the authenticated user's user-level preferences.
@@ -310,7 +315,7 @@ func (h *AuthHandlers) GetPreferences(r *web.Request) *web.Response {
 	return OK(r, prefs)
 }
 
-// UpdatePreferences updates the authenticated user's locale preference (user-scoped, not tenant-scoped).
+// UpdatePreferences updates the authenticated user's locale/timezone preference (user-scoped, not tenant-scoped).
 func (h *AuthHandlers) UpdatePreferences(r *web.Request) *web.Response {
 	u := models.CurrentUser(r)
 	if u == nil {
@@ -320,7 +325,7 @@ func (h *AuthHandlers) UpdatePreferences(r *web.Request) *web.Response {
 	if err != nil {
 		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
-	prefs, err := h.id.UpdatePreferences(r, u.ID, req.Locale)
+	prefs, err := h.id.UpdatePreferences(r, u.ID, req.Locale, req.Timezone)
 	if err != nil {
 		return MapDomainError(r, err)
 	}

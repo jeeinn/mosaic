@@ -28,18 +28,21 @@
 - **读模型标签**：`artifacts` 列表视图附带 `mission_title` / `project_name`（JOIN 派生，非存储列），仅供界面展示溯源，不参与任何一致性校验。
 - **项目生命周期（`projects.status`）**：`active` / `archived`。归档保留全部历史与证据（可读可下载）但拒绝新建任务（`shared.ErrStateConflict`）；删除仅当项目无任何 `missions`/`documents`/`artifacts`/`project_repos` 引用（D1），且 bootstrap 默认项目只可归档、不可删除。工作区仅 `name` 可改。
 - **用户级 locale（`users.locale`，V1.7）**：`TEXT NOT NULL DEFAULT 'zh-CN'`；仅允许精确的 `zh-CN` / `en-US`（trim 后空串回退 `zh-CN`，不做大小写折叠）。归属用户账号，不进入组织/租户设置；`GET/PATCH /api/v1/auth/me/preferences` 仅操作会话用户。
+- **用户级时区（`users.timezone`，V1.8）**：`TEXT NOT NULL DEFAULT 'UTC'`；IANA 时区名（由 Go `time.LoadLocation` 校验，二进制内嵌 `time/tzdata`；trim 后空串回退 `UTC`）。归属用户账号，经同一 preferences 接口只读写会话用户；服务端存储/哈希/审计时间仍为 UTC，仅前端展示按该时区转换。
+- **文档版本与归档（`documents.archived_at` / `document_versions`，V1.8）**：`documents` 保存当前最新内容与 `archived_at`（NULL=active；`DELETE /api/v1/documents/{document}` 改为归档）；每次新建或内容修改在同一事务向 `document_versions`（Append-Only）追加不可变快照（`version_number` 从 1 递增，含 `title`/`content`/`content_sha256`/`created_by_user_id`）。归档后列表/检索默认隐藏且不可用于新上下文引用，但版本历史仍可读；已冻结 Run Manifest 不受影响。
 - **系统种子键（`seed_key`，V1.7）**：`agents`、`teams`、`workflow_templates` 各增可空 `seed_key TEXT` 与部分唯一索引 `(organization_id, seed_key) WHERE seed_key IS NOT NULL`（组织内共享，用户自建资源为 `NULL`）。系统置备先按 `seed_key` 复用（含已归档行），未命中则在 `seed_key IS NULL` 行中按系统已知名（英文原名 / zh-CN / en-US）打键复用（active 优先、同状态最小 id，不改名），均未命中才插入当前 locale 新行；`instructions` 与 `stages_json` 不翻译、不参与 `seed_key`。
 
 ### 2.2 核心实体术语与 ID 前缀表
 
 | 领域模块 | 实体名 | 表名 | ID 前缀 | 职责定义 |
 |---|---|---|---|---|
-| Identity & Tenancy | `User` | `users` | `usr_` | 平台登录账号（含 `locale`：`zh-CN` / `en-US`） |
+| Identity & Tenancy | `User` | `users` | `usr_` | 平台登录账号（含 `locale`：`zh-CN` / `en-US`；`timezone`：IANA 时区名，默认 `UTC`） |
 | Identity & Tenancy | `Organization` | `organizations` | `org_` | 租户、隔离与配额主边界 |
 | Identity & Tenancy | `OrganizationMember` | `organization_members` | `mem_` | 用户在组织中的角色成员关系 |
 | Identity & Tenancy | `Workspace` | `workspaces` | `ws_` | 组织内的项目与智能体团队容器 |
 | Project & Knowledge | `Project` | `projects` | `prj_` | 工作上下文、资料与成果容器（含 `kind`） |
-| Project & Knowledge | `Document` | `documents` | `doc_` | 项目参考资料与文本上下文 |
+| Project & Knowledge | `Document` | `documents` | `doc_` | 项目参考资料与文本上下文的当前头（含 `archived_at` 归档/软删时间） |
+| Project & Knowledge | `DocumentVersion` | `document_versions` | `dvr_` | 文档不可变版本快照（Append-Only；`version_number` 从 1 递增） |
 | Project & Knowledge | `ProjectRepo` | `project_repos` | `rep_` | 项目关联代码仓（V1.4-B 主路径为 SSH URL）；可选 `deploy_credential_id`；历史 `secret_id` HTTPS 只读可暂存 |
 | Project & Knowledge | `DeployCredential` | `deploy_credentials` | `dk_` | 项目/工作区作用域 SSH Deploy Key 元数据（公钥可展示；私钥经 `secret_id` 密存） |
 | Project & Knowledge | `Artifact` | `artifacts` | `art_` | 独立可追溯的交付成果对象 |
@@ -278,7 +281,15 @@ Organization (org_)
 - **`mission_context_refs`**：Mission 还没有任何 MissionRun 时可以增删。出现 Run 之后拒绝增删。`usage` 只写 `context`。`source_hash` 对 Document 可空（正文在冻结时读取）；Artifact 记录其已有 `content_sha256`。
 - **`mission_relationships`**：`relation_type` 只写 `derived_from`（`source_mission_id` 是被延续的任务，`target_mission_id` 是新任务）。同一套两段式：目标 Mission 尚无 Run 时可删。不驱动执行，也不叫 `depends_on`。
 - **`run_context_manifests`**：Append-Only。正文是 Canonical JSON：`documents[]` 含当时的 `id/title/content/content_sha256`，`artifacts[]` 只含 `id/name/content_sha256`。`manifest_hash` 是这份正文的 SHA-256。不把正文写入 `evidence_ledger`。之后修改 Document 不影响已写入的清单。
-- **交付物存成资料（AC-19）**：复制 Artifact 当时的 UTF-8 正文，新建一条同项目 `documents` 行。不建 `document_versions`，不改已有快照。
+- **交付物存成资料（AC-19）**：复制 Artifact 当时的 UTF-8 正文，新建一条同项目 `documents` 行并写入 version 1（V1.8 起）。不改已有快照。
+- **文档版本与归档（V1.8 / §6.1b）**：修改资料只追加版本；删除资料 = 归档（列表隐藏、版本历史仍可读），冻结 Manifest 不受影响。
+
+### 6.1b 文档版本与资料归档（V1.8）
+
+- **当前头与归档**：`documents` 保存最新 `title`/`content` 与 `archived_at`（可空）；`DELETE /api/v1/documents/{document}` 语义为归档（设置 `archived_at`），不再物理删除当前资料行。归档后资料列表/检索默认隐藏、不可新增为草稿上下文引用；`GET/PATCH` 当前资料返回 404。
+- **不可变版本**：`document_versions` 记录 `id`（`dvr_`）、`organization_id`、`document_id`、`project_id`、`version_number`、`title`、`content`、`content_sha256`、`created_by_user_id`、`created_at`；`UNIQUE (organization_id, id)` 与 `UNIQUE (organization_id, document_id, version_number)`，复合外键指向 `documents (organization_id, id)`；挂 SQLite/PG Append-Only 触发器（§6.3）。
+- **写入规则**：新建资料（含「交付物存成资料」）写 `version_number=1`；`PATCH` 更新在同一事务追加 `version_number+1`；版本列表/详情仍按租户隔离读取，归档资料可读历史版本。
+- **迁移回填**：存量 `documents` 按当时 `title`/`content` 回填 version 1，`content_sha256 = SHA256(content)`；历史行无创建者记录，`created_by_user_id` 回填空字符串。历史 Run 的 `run_context_manifests` 保持不变。
 
 ### 6.2 执行快照与 Run 内局部哈希链
 
@@ -305,7 +316,7 @@ Organization (org_)
 ### 6.3 数据库层 Append-Only 触发器保护
 
 以下表受 **强 Append-Only** 约束，数据库迁移必须同步创建保护触发器：
-- `agent_versions`、`team_versions`、`workflow_versions`
+- `agent_versions`、`team_versions`、`workflow_versions`、`document_versions`
 - `run_snapshots`、`evidence_ledger`、`run_context_manifests`、`run_revisions`
 - `audit_logs`
 

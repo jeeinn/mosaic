@@ -2,9 +2,12 @@ package mission
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	appgov "mosaic/application/governance"
 	"mosaic/application/ports"
@@ -789,6 +792,27 @@ func normalizeEntrySource(raw string) string {
 	}
 }
 
+func documentContentSHA256(content string) string {
+	sum := sha256.Sum256([]byte(content))
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *Service) appendDocumentVersion(ctx context.Context, tc tenancy.TenantContext, doc dommsn.Document, versionNumber int, userID string, now time.Time) error {
+	version := dommsn.DocumentVersion{
+		ID:              shared.NewID(shared.PrefixDocumentVersion),
+		OrganizationID:  tc.OrganizationID,
+		DocumentID:      doc.ID,
+		ProjectID:       doc.ProjectID,
+		VersionNumber:   versionNumber,
+		Title:           doc.Title,
+		Content:         doc.Content,
+		ContentSHA256:   documentContentSHA256(doc.Content),
+		CreatedByUserID: userID,
+		CreatedAt:       now.UTC(),
+	}
+	return s.docs.AppendVersion(ctx, tc, version)
+}
+
 func (s *Service) CreateDocument(ctx context.Context, tc tenancy.TenantContext, projectID, title, content string) (dommsn.Document, error) {
 	if !tc.Role.CanWriteResources() {
 		return dommsn.Document{}, shared.ErrForbidden
@@ -806,7 +830,13 @@ func (s *Service) CreateDocument(ctx context.Context, tc tenancy.TenantContext, 
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
-	if err := s.docs.Create(ctx, tc, doc); err != nil {
+	err := s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		if err := s.docs.Create(txCtx, tc, doc); err != nil {
+			return err
+		}
+		return s.appendDocumentVersion(txCtx, tc, doc, 1, tc.UserID, now)
+	})
+	if err != nil {
 		return dommsn.Document{}, err
 	}
 	return doc, nil
@@ -819,7 +849,8 @@ func (s *Service) SearchDocuments(ctx context.Context, tc tenancy.TenantContext,
 	return s.docs.Search(ctx, tc, projectID, query, 20)
 }
 
-// UpdateDocument edits title/content of a project document (current knowledge, not evidence).
+// UpdateDocument edits title/content of a project document (current head, not evidence) and
+// appends an immutable document_versions snapshot in the same transaction (V1.8).
 func (s *Service) UpdateDocument(ctx context.Context, tc tenancy.TenantContext, docID, title, content string) (dommsn.Document, error) {
 	if !tc.Role.CanWriteResources() {
 		return dommsn.Document{}, shared.ErrForbidden
@@ -828,17 +859,68 @@ func (s *Service) UpdateDocument(ctx context.Context, tc tenancy.TenantContext, 
 	if title == "" {
 		return dommsn.Document{}, fmt.Errorf("%w: title is required", shared.ErrInvalidArgument)
 	}
-	if err := s.docs.Update(ctx, tc, docID, title, content, s.clock.NowUTC()); err != nil {
+	now := s.clock.NowUTC()
+	var updated dommsn.Document
+	err := s.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		existing, err := s.docs.FindByID(txCtx, tc, docID)
+		if err != nil {
+			return err
+		}
+		if err := s.docs.Update(txCtx, tc, docID, title, content, now); err != nil {
+			return err
+		}
+		next, err := s.docs.NextVersionNumber(txCtx, tc, docID)
+		if err != nil {
+			return err
+		}
+		updated = existing
+		updated.Title = title
+		updated.Content = content
+		updated.UpdatedAt = now
+		return s.appendDocumentVersion(txCtx, tc, updated, next+1, tc.UserID, now)
+	})
+	if err != nil {
 		return dommsn.Document{}, err
 	}
-	return s.docs.FindByID(ctx, tc, docID)
+	return updated, nil
 }
 
-// DeleteDocument removes a project document. Frozen run manifests keep their own copy,
-// so historical runs stay verifiable after deletion.
+// DeleteDocument archives a project document: lists/search hide it and new context refs reject
+// it, while document_versions stay readable and frozen manifests keep their own copy (DOMAIN-MODEL §6.1b).
 func (s *Service) DeleteDocument(ctx context.Context, tc tenancy.TenantContext, docID string) error {
 	if !tc.Role.CanWriteResources() {
 		return shared.ErrForbidden
 	}
-	return s.docs.Delete(ctx, tc, docID)
+	return s.docs.Archive(ctx, tc, docID, s.clock.NowUTC())
+}
+
+// ListDocumentVersions returns immutable versions for one document (archived documents included).
+func (s *Service) ListDocumentVersions(ctx context.Context, tc tenancy.TenantContext, docID string) ([]dommsn.DocumentVersion, error) {
+	if !tc.Role.CanRead() {
+		return nil, shared.ErrForbidden
+	}
+	docID = strings.TrimSpace(docID)
+	if docID == "" {
+		return nil, fmt.Errorf("%w: document_id is required", shared.ErrInvalidArgument)
+	}
+	versions, err := s.docs.ListVersions(ctx, tc, docID)
+	if err != nil {
+		return nil, err
+	}
+	if len(versions) == 0 {
+		return nil, shared.ErrNotFound
+	}
+	return versions, nil
+}
+
+// GetDocumentVersion returns one immutable version for one document (tenant-scoped).
+func (s *Service) GetDocumentVersion(ctx context.Context, tc tenancy.TenantContext, docID string, versionNumber int) (dommsn.DocumentVersion, error) {
+	if !tc.Role.CanRead() {
+		return dommsn.DocumentVersion{}, shared.ErrForbidden
+	}
+	docID = strings.TrimSpace(docID)
+	if docID == "" || versionNumber <= 0 {
+		return dommsn.DocumentVersion{}, fmt.Errorf("%w: valid document_id and version_number are required", shared.ErrInvalidArgument)
+	}
+	return s.docs.FindVersion(ctx, tc, docID, versionNumber)
 }

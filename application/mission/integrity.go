@@ -180,11 +180,11 @@ func (s *Service) VerifyRunIntegrity(ctx context.Context, tc tenancy.TenantConte
 	return report, nil
 }
 
-func (s *Service) ListArtifacts(ctx context.Context, tc tenancy.TenantContext, projectID string, limit int) ([]dommsn.Artifact, error) {
+func (s *Service) ListArtifacts(ctx context.Context, tc tenancy.TenantContext, projectID, query string, limit int) ([]dommsn.Artifact, error) {
 	if !tc.Role.CanRead() {
 		return nil, shared.ErrForbidden
 	}
-	return s.artifacts.ListByOrg(ctx, tc, projectID, limit)
+	return s.artifacts.ListByOrg(ctx, tc, projectID, query, limit)
 }
 
 // GetArtifactDetail returns tenant-verified artifact metadata + UTF-8 preview and logs artifact_view(view) to events.
@@ -220,7 +220,7 @@ func (s *Service) GetArtifactDetail(ctx context.Context, tc tenancy.TenantContex
 }
 
 // SaveArtifactAsDocument copies the artifact's current UTF-8 bytes into a new project document (AC-19).
-// It does not version the document and does not touch run snapshots.
+// Creating the document writes document_versions version 1 (V1.8) and does not touch run snapshots.
 func (s *Service) SaveArtifactAsDocument(ctx context.Context, tc tenancy.TenantContext, artifactID string) (dommsn.Document, error) {
 	if !tc.Role.CanWriteResources() {
 		return dommsn.Document{}, shared.ErrForbidden

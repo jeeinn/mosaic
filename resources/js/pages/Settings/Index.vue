@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import AppShell from '@/layouts/AppShell.vue';
 import { apiFetch } from '@/lib/api';
 import { useToast } from '@/composables/useToast';
@@ -41,6 +41,28 @@ const providerModel = ref('gpt-4o-mini');
 const providerSecretID = ref('');
 const providerIsDefault = ref(true);
 const switchingLocale = ref('');
+const switchingTimezone = ref(false);
+const timezoneInput = ref(props.timezone || 'UTC');
+const timezoneOptions = [
+    'UTC',
+    'Asia/Shanghai',
+    'Asia/Hong_Kong',
+    'Asia/Tokyo',
+    'Asia/Singapore',
+    'Europe/London',
+    'Europe/Berlin',
+    'America/New_York',
+    'America/Chicago',
+    'America/Los_Angeles',
+    'Australia/Sydney',
+];
+
+watch(
+    () => props.timezone,
+    (tz) => {
+        timezoneInput.value = tz || 'UTC';
+    },
+);
 
 async function switchLocale(next: string) {
     if (next === props.locale || switchingLocale.value) return;
@@ -55,6 +77,22 @@ async function switchLocale(next: string) {
     }
     toast.error(json.message || t('failed_to_switch_language'));
     switchingLocale.value = '';
+}
+
+async function saveTimezone() {
+    const next = timezoneInput.value.trim() || 'UTC';
+    if (next === props.timezone || switchingTimezone.value) return;
+    switchingTimezone.value = true;
+    const json = await apiFetch('/api/v1/auth/me/preferences', {
+        method: 'PATCH',
+        body: JSON.stringify({ timezone: next }),
+    });
+    if (json.code === 0) {
+        window.location.reload();
+        return;
+    }
+    toast.error(json.message || t('failed_to_save_timezone'));
+    switchingTimezone.value = false;
 }
 
 const members = ref<MemberRow[]>([]);
@@ -517,6 +555,29 @@ function statusLabel(status: string): string {
                     {{ opt.label }}
                 </button>
                 <span v-if="switchingLocale" class="self-center text-xs text-zinc-400">{{ t('switching') }}</span>
+            </div>
+            <div class="mt-6 border-t border-zinc-100 pt-4">
+                <h2 class="text-sm font-semibold">{{ t('timezone') }}</h2>
+                <p class="mt-1 text-[11px] text-zinc-500">{{ t('timezone_hint') }}</p>
+                <div class="mt-3 flex flex-wrap items-center gap-2">
+                    <input
+                        v-model="timezoneInput"
+                        list="timezone-options"
+                        class="w-64 rounded border border-zinc-300 px-3 py-1.5 text-xs"
+                        placeholder="UTC"
+                    />
+                    <datalist id="timezone-options">
+                        <option v-for="tz in timezoneOptions" :key="tz" :value="tz" />
+                    </datalist>
+                    <button
+                        type="button"
+                        class="rounded bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+                        :disabled="!!switchingTimezone || timezoneInput.trim() === props.timezone"
+                        @click="saveTimezone"
+                    >
+                        {{ switchingTimezone ? t('saving') : t('save') }}
+                    </button>
+                </div>
             </div>
         </section>
 

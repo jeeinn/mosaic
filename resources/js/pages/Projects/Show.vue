@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { Link } from '@inertiajs/vue3';
 import AppShell from '@/layouts/AppShell.vue';
 import NewMissionWizard from '@/components/NewMissionWizard.vue';
+import DocumentHistoryModal from '@/components/DocumentHistoryModal.vue';
 import { apiFetch } from '@/lib/api';
 import { kindLabel } from '@/lib/labels';
 import { useToast } from '@/composables/useToast';
@@ -43,6 +44,7 @@ const docBusy = ref(false);
 const editingDocID = ref('');
 const editDocTitle = ref('');
 const editDocContent = ref('');
+const historyDoc = ref<ProjectDocument | null>(null);
 
 const wizardOpen = ref(false);
 
@@ -437,6 +439,7 @@ async function init() {
                             <div class="flex items-start justify-between gap-2">
                                 <p class="font-medium text-zinc-900">{{ doc.title }}</p>
                                 <span class="flex shrink-0 gap-2 text-[11px]">
+                                    <button type="button" class="text-zinc-500 underline decoration-dotted hover:text-zinc-800" @click="historyDoc = doc">{{ t('view_history') }}</button>
                                     <button type="button" class="text-zinc-500 underline decoration-dotted hover:text-zinc-800" @click="startEditDoc(doc)">{{ t('edit') }}</button>
                                     <button type="button" class="text-zinc-400 underline decoration-dotted hover:text-red-600" :disabled="docBusy" @click="removeDoc(doc)">{{ t('delete') }}</button>
                                 </span>
@@ -468,5 +471,12 @@ async function init() {
 
             <NewMissionWizard :open="wizardOpen" :project-id="project_id" @close="wizardOpen = false" @submitted="wizardOpen = false; init()" />
         </section>
+
+        <DocumentHistoryModal
+            :open="!!historyDoc"
+            :document-id="historyDoc?.id || ''"
+            :document-title="historyDoc?.title || ''"
+            @close="historyDoc = null"
+        />
     </AppShell>
 </template>

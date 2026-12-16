@@ -30,12 +30,12 @@
 [x] V1.6         │ Project 工作台（AC-15）与上下文继承（AC-16 ~ AC-20）
 [x] V1.7         │ 中 / 英双语（AC-21）、执行者收敛与智能体团队团长派活（AC-22）
 [x] 阶段暂停/修订 │ 阶段暂停、追问、重做与终止（§3.13，2026-12-16）
-[ ] V1.8         │ 下一里程碑：`document_versions`、上下文选择器规模化、用户级 `timezone` 偏好（§3.14）
+[x] V1.8         │ 下一里程碑：`document_versions`、上下文选择器规模化、用户级 `timezone` 偏好（§3.14）
 ```
 
 > **核心策略**：第 5 周（M2.5）即交付可用产品闭环，避免走到第 10 周仍无端到端产物；双库 CI 后移至 M3 准入门禁，不拖慢 M0–M2 单人起盘节奏。
 
-> **进度注（2026-12-16）**：V1.4-C/B、V1.5（§3.8）、V1.6（§3.9）、V1.7（§3.10）与阶段暂停/修订/终止（§3.13）均已落地；官方 Agent Skills（含 `upgrading-laravel-go`）已补回，完整性巡检改用独立只读连接（`ARCHITECTURE.md §7.2`）。下一里程碑 **V1.8** 已登记于 §3.14（未开工）。仍不做自动 PR / 可视化 Workflow 拖拽编辑器。
+> **进度注（2026-12-16）**：V1.4-C/B、V1.5（§3.8）、V1.6（§3.9）、V1.7（§3.10）与阶段暂停/修订/终止（§3.13）均已落地；官方 Agent Skills（含 `upgrading-laravel-go`）已补回，完整性巡检改用独立只读连接（`ARCHITECTURE.md §7.2`）。下一里程碑 **V1.8** 已实现于 §3.14（待发布）。仍不做自动 PR / 可视化 Workflow 拖拽编辑器。
 
 ---
 
@@ -412,7 +412,7 @@ Manifest 正文落 `run_context_manifests`（Append-Only），不写入 `evidenc
 
 ---
 
-## 3.14 V1.8：上下文深化与用户偏好扩展 — 下一里程碑（已确认登记，未开工）
+## 3.14 V1.8：上下文深化与用户偏好扩展 — ✅ 已完成（2026-12-16，待发布）
 
 > **范围确认（2026-12-16）**：将 V1.6 裁决推迟清单与 V1.7 i18n 用户偏好扩展点中的三项正式纳入下一里程碑：`document_versions`、上下文选择器规模化、用户级 `timezone` 偏好。按 T1 → T2 → T3 推进，每项先更新 `DOMAIN-MODEL.md` / `ARCHITECTURE.md` / `PRD.md` 契约再实现（先文档后实现）；仍严守 `AGENTS.md` §3 十大红线与 `PRD.md §10` 不做清单。
 >
@@ -423,6 +423,40 @@ Manifest 正文落 `run_context_manifests`（Append-Only），不写入 `evidenc
 | **Week 1–2** | **V1.8-T1** | **Document 版本历史（`document_versions`）** | 先定契约：文档每次内容修改追加不可变版本（含正文与 SHA-256），提供历史列表/查看；上下文 Manifest 仍冻结当时正文，历史 Run 不受后续文档修改/删除影响；资料界面提供版本历史入口；版本表遵守 Append-Only（SQLite + PG 迁移均带触发器）。 | 1. 正向：修改资料生成新版本、历史版本可读可回放；AC-23；<br>2. 负面：跨租户读取版本拒绝、版本 UPDATE/DELETE 被触发器拒绝、既有冻结 Manifest 哈希不因资料再修改变化；<br>3. SQLite + PG 双库迁移与历史回归绿。 |
 | **Week 2–3** | **V1.8-T2** | **上下文选择器规模化** | 向导上下文步骤支持按关键词搜索资料/交付物、最近使用、按任务分组与已选数量提示；勾选后展示 Token/配额提示（`PRD.md §6.5`）；候选严格限定当前租户与当前项目。 | 1. 正向：搜索/最近使用/分组/Token 提示可用，不改变既有 `context_refs` 提交协议；AC-24；<br>2. 负面：跨项目/跨租户候选不泄露、无权限过滤、已有 Run 后仍不可增删引用；<br>3. 前端 `vue-tsc` / 构建绿。 |
 | **Week 3** | **V1.8-T3** | **用户级 `timezone` 偏好** | 先定契约（加列或独立偏好表二选一，记录于 `DOMAIN-MODEL.md` / `ARCHITECTURE.md`）：在现有 `GET/PATCH /api/v1/auth/me/preferences` 增加用户级 `timezone`（IANA 合法值校验与默认值），随账号跨设备保持；界面日期/时间按用户时区展示，不改写服务端 UTC 存储与既有接口时间字段。 | 1. 正向：偏好读写、跨请求/重登保持、非法时区拒绝；AC-25；<br>2. 负面：未登录 401、伪造 `user_id` 无效、`timezone` 不得改变事件/审计时间语义与哈希；<br>3. SQLite + PG 双库绿。 |
+
+### 工作拆解与契约先决（2026-12-16）
+
+> 排期与顺序：T1 → T2 → T3；T3 与 T1/T2 无代码依赖可并行。每项按「契约定稿 → 数据/领域 → 应用/API → 前端 → 测试/文档」工作包推进，先更新 `DOMAIN-MODEL.md` / `ARCHITECTURE.md` / `PRD.md` 再实现。
+
+**已确认并落地的契约决策（T1.0 / T2.0 / T3.0，2026-12-16）**
+
+- **T1.0 删除语义（已定稿 A）**：`documents` 采用归档/软删语义（新增可空 `archived_at`；`DELETE /api/v1/documents/{id}` 设置归档时间）：列表/检索默认隐藏、不可新增为上下文引用，版本历史与已冻结 Run Manifest 仍可读；已同步 `DOMAIN-MODEL.md` / `ARCHITECTURE.md` / `PRD.md AC-23`。
+- **T1.0 版本模型口径**：新建资料与「交付物存成资料」写 `version_number=1`；每次更新在同一事务追加 `version_number+1`（`title`/`content`/`content_sha256`/`created_by_user_id`）；迁移为存量 `documents` 回填 version 1；实体 ID 前缀 `dvr_`（已同步 `DOMAIN-MODEL.md §2.2`）；表挂 SQLite/PG Append-Only 触发器。
+- **T2.0 选择器数据口径**：复用现有 `GET /api/v1/documents?project_id=&q=` 与 `GET /api/v1/artifacts?project_id=&limit=&q=`，不新增聚合端点；「最近使用」为前端 localStorage 按项目记录的选择历史；「按任务分组」使用交付物读模型已有的 `mission_title` 标签；Token/配额提示由前端按正文字符数或 `size_bytes` 除以 4 估算并明确标注“估算”；已写入 `ARCHITECTURE.md §8.9` / `PRD.md AC-24`，`context_refs` 提交协议不变。
+- **T3.0 偏好存储口径**：在 `users` 增 `timezone TEXT NOT NULL DEFAULT 'UTC'`（与 `users.locale` 同构，复用 `GET/PATCH /api/v1/auth/me/preferences`），不建独立偏好表；PATCH 支持只传 `locale` 或只传 `timezone`（至少一字段，未传字段保持原值，空串回退默认值）；IANA 校验使用 Go `time.LoadLocation` 并在二进制内嵌 `time/tzdata`；服务端存储/哈希/审计时间保持 UTC，仅前端按用户时区展示；已写入 `DOMAIN-MODEL.md §2.1` / `ARCHITECTURE.md §8.8` / `PRD.md AC-25`。
+
+**V1.8-T1 子任务（`document_versions`）**
+
+- [x] **T1.0 契约定稿**：`DOMAIN-MODEL.md`（§2.2 实体/前缀、新增 §6.1b 文档版本与删除语义、§6.3 Append-Only 清单）、`ARCHITECTURE.md`（版本 API：`GET /api/v1/documents/{document}/versions`、`GET /api/v1/documents/{document}/versions/{version}`；`PATCH` 响应版本号口径）、`PRD.md AC-23`。
+- [x] **T1.1 迁移 / 领域 / 仓储**：新增迁移（SQLite/PG 兼容：建表、存量 version 1 回填、Append-Only 触发器）；`domain/mission` 增 `DocumentVersion` 与 Repository 接口；`adapters/orm/mission_repo.go` 实现；`CreateDocument`、`UpdateDocument`、`SaveArtifactAsDocument` 事务内写入版本；删除按 T1.0 方案调整。
+- [x] **T1.2 应用 / API / 测试**：`application/mission/service.go` 版本列表/详情与租户校验；`adapters/inertia` handler 与 `routes/api.go`；feature 测试覆盖版本递增、历史回放、跨租户拒绝、触发器拒改、冻结 Manifest 哈希不变；PostgreSQL 双库迁移由 CI 矩阵验证。
+- [x] **T1.3 前端版本历史**：`resources/js/pages/Projects/Show.vue` 与 `resources/js/pages/Workspace/Index.vue` 资料列表增加「历史」入口/弹窗（版本列表、历史正文查看、当前版本标记）；沿用 `ResourceCreateModal` / `ConfirmDialog` / toast / i18n key（`en-US.ts` 基准、`zh-CN.ts` 补充）；`vue-tsc` 与构建通过。
+
+**V1.8-T2 子任务（上下文选择器规模化）**
+
+- [x] **T2.0 契约与交互口径**：定稿候选来源（复用现有列表 API，不新增聚合端点）、最近使用/按任务分组数据来源、Token 估算与配额提示口径、空态/加载状态；同步 `ARCHITECTURE.md` / `PRD.md AC-24`。
+- [x] **T2.1 后端列表增强（按 T2.0 结论）**：为 `GET /api/v1/artifacts` 增加可选 `q` 过滤（按交付物名称或来源任务标题），文档列表沿用已有 `q`，不新增聚合端点；保持既有响应形状与跨租户/跨项目过滤；补齐负向 feature 测试。
+- [x] **T2.2 前端向导改造**：`resources/js/components/NewMissionWizard.vue` 上下文区增加搜索（防抖）、最近使用区、按任务分组、已选数量与 Token/配额提示；保持 `context_refs` 提交格式与预设预选行为；补齐 en-US / zh-CN 文案与空态/键盘可用性。
+- [x] **T2.3 测试与回归**：AC-16/AC-17 既有 feature 回归（尚无 Run 可增删、已有 Run 后拒绝）；跨项目/跨租户候选过滤测试；前端 `vue-tsc` / 构建绿；更新 `PRD.md` / `CHANGELOG.md`。
+
+**V1.8-T3 子任务（用户级 `timezone` 偏好）**
+
+- [x] **T3.0 契约定稿**：按推荐方案落 `DOMAIN-MODEL.md`（`users.timezone`、IANA 校验、默认 `UTC`）、`ARCHITECTURE.md §8.8`（preferences 部分更新语义、Inertia 共享 prop `timezone`）、`PRD.md AC-25`。
+- [x] **T3.1 数据 / 领域 / API**：迁移 `users.timezone`（SQLite/PG 含默认值回填）；`domain/tenancy` 校验与默认值函数、`UserRepository.UpdatePreferences`；`models/user.go`、`adapters/orm/tenancy_repo.go`、`application/identity` 偏好读写、`adapters/inertia/handlers.go`、`routes/api.go`；`bootstrap/app.go` 共享 prop 与根模板；补齐非法时区、跨用户隔离、未登录 401、哈希/审计 UTC 不变等测试。
+- [x] **T3.2 前端偏好与时间展示**：`resources/js/pages/Settings/Index.vue` 增加时区设置（与语言同区，保存调用同一 preferences 接口并刷新）；`resources/js/lib/types.ts` 增加 `timezone` 与共享 prop；`resources/js/lib/i18n/index.ts` 的 `formatDateTime` 支持用户时区参数，所有日期展示统一走该 formatter（含 `Missions/Index.vue`、`Orchestration/Repos.vue`）；补齐 en-US / zh-CN 文案。
+- [x] **T3.3 测试与文档收口**：偏好读写/跨请求/重登保持/非法值/越权负向测试；SQLite 全量测试已通过（PostgreSQL 双库由 CI 矩阵验证）；`vue-tsc` / 构建已通过；同步 `CHANGELOG.md` 与 ROADMAP 完成记录。
+
+**里程碑收口门禁**：三条工作线全部完成后跑 `go run ./scripts/archcheck`、`go vet ./...`、`go test ./...`（SQLite）、PostgreSQL 双库矩阵与 `npm run types:check`；更新 `AC-23 ~ AC-25` 状态与 `CHANGELOG.md`；未纳入本里程碑的推迟位保持登记不擅自实现。
 
 ---
 

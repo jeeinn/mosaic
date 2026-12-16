@@ -383,6 +383,34 @@ func (h *MissionHandlers) DeleteDocument(r *web.Request) *web.Response {
 	return OK(r, map[string]any{"deleted": true})
 }
 
+func (h *MissionHandlers) ListDocumentVersions(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	versions, err := h.svc.ListDocumentVersions(r, tc, r.PathValue("document"))
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, map[string]any{"items": versions})
+}
+
+func (h *MissionHandlers) GetDocumentVersion(r *web.Request) *web.Response {
+	tc, err := tenancy.FromContext(r)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	versionNumber, err := strconv.Atoi(r.PathValue("version"))
+	if err != nil || versionNumber <= 0 {
+		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "error.invalid_argument", nil)
+	}
+	version, err := h.svc.GetDocumentVersion(r, tc, r.PathValue("document"), versionNumber)
+	if err != nil {
+		return MapDomainError(r, err)
+	}
+	return OK(r, version)
+}
+
 func (h *MissionHandlers) SearchDocuments(r *web.Request) *web.Response {
 	tc, err := tenancy.FromContext(r)
 	if err != nil {
@@ -450,7 +478,8 @@ func (h *MissionHandlers) ListArtifacts(r *web.Request) *web.Response {
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	projectID := strings.TrimSpace(r.URL.Query().Get("project_id"))
-	items, err := h.svc.ListArtifacts(r, tc, projectID, limit)
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	items, err := h.svc.ListArtifacts(r, tc, projectID, query, limit)
 	if err != nil {
 		return MapDomainError(r, err)
 	}

@@ -99,8 +99,8 @@ func (ContextRepository) Resolve(ctx context.Context, tc tenancy.TenantContext, 
 	switch sourceType {
 	case dommsn.ContextSourceDocument:
 		row, err := db.SelectOne[docRow](ctx,
-			`SELECT id, organization_id, project_id, title, content, created_at, updated_at
-			 FROM documents WHERE organization_id = ? AND id = ?`, tc.OrganizationID, sourceID)
+			`SELECT id, organization_id, project_id, title, content, archived_at, created_at, updated_at
+			 FROM documents WHERE organization_id = ? AND id = ? AND archived_at IS NULL`, tc.OrganizationID, sourceID)
 		if err != nil {
 			if isNotFound(err) || errors.Is(err, sql.ErrNoRows) {
 				return dommsn.ResolvedSource{}, shared.ErrNotFound

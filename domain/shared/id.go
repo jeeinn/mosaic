@@ -15,6 +15,7 @@ const (
 	PrefixWorkspace        = "ws"
 	PrefixProject          = "prj"
 	PrefixDocument         = "doc"
+	PrefixDocumentVersion  = "dvr"
 	PrefixProjectRepo      = "rep"
 	PrefixDeployCredential = "dk"
 	PrefixArtifact         = "art"

@@ -655,13 +655,14 @@ type DocumentRepository struct{}
 var _ mission.DocumentRepository = DocumentRepository{}
 
 type docRow struct {
-	ID             string    `db:"id"`
-	OrganizationID string    `db:"organization_id"`
-	ProjectID      string    `db:"project_id"`
-	Title          string    `db:"title"`
-	Content        string    `db:"content"`
-	CreatedAt      time.Time `db:"created_at"`
-	UpdatedAt      time.Time `db:"updated_at"`
+	ID             string     `db:"id"`
+	OrganizationID string     `db:"organization_id"`
+	ProjectID      string     `db:"project_id"`
+	Title          string     `db:"title"`
+	Content        string     `db:"content"`
+	ArchivedAt     *time.Time `db:"archived_at"`
+	CreatedAt      time.Time  `db:"created_at"`
+	UpdatedAt      time.Time  `db:"updated_at"`
 }
 
 func (DocumentRepository) Create(ctx context.Context, tc tenancy.TenantContext, doc mission.Document) error {
@@ -679,13 +680,22 @@ func (DocumentRepository) Create(ctx context.Context, tc tenancy.TenantContext, 
 
 func (DocumentRepository) FindByID(ctx context.Context, tc tenancy.TenantContext, docID string) (mission.Document, error) {
 	row, err := db.SelectOne[docRow](ctx,
-		`SELECT id, organization_id, project_id, title, content, created_at, updated_at
-		 FROM documents WHERE organization_id = ? AND id = ?`, tc.OrganizationID, docID)
+		`SELECT id, organization_id, project_id, title, content, archived_at, created_at, updated_at
+		 FROM documents WHERE organization_id = ? AND id = ? AND archived_at IS NULL`, tc.OrganizationID, docID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
 			return mission.Document{}, shared.ErrNotFound
 		}
 		return mission.Document{}, err
+	}
+	return docRowToDomain(row), nil
+}
+
+func docRowToDomain(row docRow) mission.Document {
+	var archivedAt *time.Time
+	if row.ArchivedAt != nil {
+		v := row.ArchivedAt.UTC()
+		archivedAt = &v
 	}
 	return mission.Document{
 		ID:             row.ID,
@@ -693,9 +703,10 @@ func (DocumentRepository) FindByID(ctx context.Context, tc tenancy.TenantContext
 		ProjectID:      row.ProjectID,
 		Title:          row.Title,
 		Content:        row.Content,
+		ArchivedAt:     archivedAt,
 		CreatedAt:      row.CreatedAt.UTC(),
 		UpdatedAt:      row.UpdatedAt.UTC(),
-	}, nil
+	}
 }
 
 func (DocumentRepository) Search(ctx context.Context, tc tenancy.TenantContext, projectID, query string, limit int) ([]mission.Document, error) {
@@ -704,24 +715,16 @@ func (DocumentRepository) Search(ctx context.Context, tc tenancy.TenantContext, 
 	}
 	pattern := "%" + strings.TrimSpace(query) + "%"
 	rows, err := db.Select[docRow](ctx,
-		`SELECT id, organization_id, project_id, title, content, created_at, updated_at
+		`SELECT id, organization_id, project_id, title, content, archived_at, created_at, updated_at
 		 FROM documents
-		 WHERE organization_id = ? AND project_id = ? AND (title LIKE ? OR content LIKE ?)
+		 WHERE organization_id = ? AND project_id = ? AND archived_at IS NULL AND (title LIKE ? OR content LIKE ?)
 		 ORDER BY id DESC LIMIT ?`, tc.OrganizationID, projectID, pattern, pattern, limit)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]mission.Document, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, mission.Document{
-			ID:             r.ID,
-			OrganizationID: r.OrganizationID,
-			ProjectID:      r.ProjectID,
-			Title:          r.Title,
-			Content:        r.Content,
-			CreatedAt:      r.CreatedAt.UTC(),
-			UpdatedAt:      r.UpdatedAt.UTC(),
-		})
+		out = append(out, docRowToDomain(r))
 	}
 	return out, nil
 }
@@ -729,7 +732,7 @@ func (DocumentRepository) Search(ctx context.Context, tc tenancy.TenantContext, 
 func (DocumentRepository) Update(ctx context.Context, tc tenancy.TenantContext, docID, title, content string, updatedAt time.Time) error {
 	res, err := db.Exec(ctx,
 		`UPDATE documents SET title = ?, content = ?, updated_at = ?
-		 WHERE organization_id = ? AND id = ?`,
+		 WHERE organization_id = ? AND id = ? AND archived_at IS NULL`,
 		title, content, updatedAt.UTC(), tc.OrganizationID, docID)
 	if err != nil {
 		return err
@@ -744,9 +747,14 @@ func (DocumentRepository) Update(ctx context.Context, tc tenancy.TenantContext, 
 	return nil
 }
 
-func (DocumentRepository) Delete(ctx context.Context, tc tenancy.TenantContext, docID string) error {
+// Archive soft-deletes a document: it disappears from lists/search and cannot be used as new
+// context, while document_versions remain readable (DOMAIN-MODEL §6.1b).
+func (DocumentRepository) Archive(ctx context.Context, tc tenancy.TenantContext, docID string, archivedAt time.Time) error {
+	at := archivedAt.UTC()
 	res, err := db.Exec(ctx,
-		`DELETE FROM documents WHERE organization_id = ? AND id = ?`, tc.OrganizationID, docID)
+		`UPDATE documents SET archived_at = ?, updated_at = ?
+		 WHERE organization_id = ? AND id = ? AND archived_at IS NULL`,
+		at, at, tc.OrganizationID, docID)
 	if err != nil {
 		return err
 	}
@@ -758,6 +766,88 @@ func (DocumentRepository) Delete(ctx context.Context, tc tenancy.TenantContext, 
 		return shared.ErrNotFound
 	}
 	return nil
+}
+
+func (DocumentRepository) NextVersionNumber(ctx context.Context, tc tenancy.TenantContext, docID string) (int, error) {
+	n, err := db.SelectOne[int64](ctx,
+		`SELECT COALESCE(MAX(version_number), 0) FROM document_versions
+		 WHERE organization_id = ? AND document_id = ?`, tc.OrganizationID, docID)
+	if err != nil {
+		return 0, err
+	}
+	return int(n), nil
+}
+
+func (DocumentRepository) AppendVersion(ctx context.Context, tc tenancy.TenantContext, v mission.DocumentVersion) error {
+	if v.OrganizationID != tc.OrganizationID {
+		return shared.ErrCrossTenantAccess
+	}
+	_, err := db.Exec(ctx,
+		`INSERT INTO document_versions (
+			id, organization_id, document_id, project_id, version_number, title, content, content_sha256, created_by_user_id, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		v.ID, tc.OrganizationID, v.DocumentID, v.ProjectID, v.VersionNumber, v.Title, v.Content, v.ContentSHA256, v.CreatedByUserID, v.CreatedAt.UTC())
+	if err != nil && db.FailureOf(err) == db.ForeignKeyViolation {
+		return shared.ErrCrossTenantAccess
+	}
+	return err
+}
+
+type docVersionRow struct {
+	ID              string    `db:"id"`
+	OrganizationID  string    `db:"organization_id"`
+	DocumentID      string    `db:"document_id"`
+	ProjectID       string    `db:"project_id"`
+	VersionNumber   int64     `db:"version_number"`
+	Title           string    `db:"title"`
+	Content         string    `db:"content"`
+	ContentSHA256   string    `db:"content_sha256"`
+	CreatedByUserID string    `db:"created_by_user_id"`
+	CreatedAt       time.Time `db:"created_at"`
+}
+
+func (r docVersionRow) toDomain() mission.DocumentVersion {
+	return mission.DocumentVersion{
+		ID:              r.ID,
+		OrganizationID:  r.OrganizationID,
+		DocumentID:      r.DocumentID,
+		ProjectID:       r.ProjectID,
+		VersionNumber:   int(r.VersionNumber),
+		Title:           r.Title,
+		Content:         r.Content,
+		ContentSHA256:   r.ContentSHA256,
+		CreatedByUserID: r.CreatedByUserID,
+		CreatedAt:       r.CreatedAt.UTC(),
+	}
+}
+
+func (DocumentRepository) ListVersions(ctx context.Context, tc tenancy.TenantContext, docID string) ([]mission.DocumentVersion, error) {
+	rows, err := db.Select[docVersionRow](ctx,
+		`SELECT id, organization_id, document_id, project_id, version_number, title, content, content_sha256, created_by_user_id, created_at
+		 FROM document_versions WHERE organization_id = ? AND document_id = ?
+		 ORDER BY version_number DESC`, tc.OrganizationID, docID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]mission.DocumentVersion, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.toDomain())
+	}
+	return out, nil
+}
+
+func (DocumentRepository) FindVersion(ctx context.Context, tc tenancy.TenantContext, docID string, versionNumber int) (mission.DocumentVersion, error) {
+	row, err := db.SelectOne[docVersionRow](ctx,
+		`SELECT id, organization_id, document_id, project_id, version_number, title, content, content_sha256, created_by_user_id, created_at
+		 FROM document_versions WHERE organization_id = ? AND document_id = ? AND version_number = ?`,
+		tc.OrganizationID, docID, versionNumber)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
+			return mission.DocumentVersion{}, shared.ErrNotFound
+		}
+		return mission.DocumentVersion{}, err
+	}
+	return row.toDomain(), nil
 }
 
 // --- ArtifactRepository ---
@@ -843,7 +933,7 @@ func (ArtifactRepository) ListByRun(ctx context.Context, tc tenancy.TenantContex
 	return out, nil
 }
 
-func (ArtifactRepository) ListByOrg(ctx context.Context, tc tenancy.TenantContext, projectID string, limit int) ([]mission.Artifact, error) {
+func (ArtifactRepository) ListByOrg(ctx context.Context, tc tenancy.TenantContext, projectID, query string, limit int) ([]mission.Artifact, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
@@ -852,6 +942,11 @@ func (ArtifactRepository) ListByOrg(ctx context.Context, tc tenancy.TenantContex
 	if p := strings.TrimSpace(projectID); p != "" {
 		where += ` AND a.project_id = ?`
 		args = append(args, p)
+	}
+	if q := strings.TrimSpace(query); q != "" {
+		pattern := "%" + q + "%"
+		where += ` AND (a.name LIKE ? OR m.title LIKE ?)`
+		args = append(args, pattern, pattern)
 	}
 	args = append(args, limit)
 	rows, err := db.Select[artifactRow](ctx,

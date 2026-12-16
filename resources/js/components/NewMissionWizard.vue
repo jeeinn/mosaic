@@ -24,13 +24,90 @@ const projectRepoCount = ref(0);
 const executeNow = ref(false);
 const submitting = ref(false);
 const showContext = ref(false);
-const docChoices = ref<{ id: string; title: string }[]>([]);
-const artChoices = ref<{ id: string; name: string; mission_title?: string }[]>([]);
+type RecentContext = { key: string; label: string; type: string; chars: number };
+const docChoices = ref<{ id: string; title: string; content?: string }[]>([]);
+const artChoices = ref<{ id: string; name: string; mission_title?: string; size_bytes?: number }[]>([]);
 const picked = ref<string[]>([]);
+const pickedMeta = ref<Record<string, { label: string; chars: number }>>({});
+const recentContext = ref<RecentContext[]>([]);
+const contextQuery = ref('');
+const contextLoading = ref(false);
 const loadingOptions = ref(false);
+let contextSearchTimer: ReturnType<typeof setTimeout> | undefined;
+let contextReqSeq = 0;
 
 const selectedProject = computed(() => projects.value.find((p) => p.id === selectedProjectID.value));
 const selectedWorkflow = computed(() => workflows.value.find((w) => w.id === selectedWorkflowID.value));
+
+const artifactGroups = computed(() => {
+    const groups: { title: string; items: typeof artChoices.value }[] = [];
+    const byMission = new Map<string, typeof artChoices.value>();
+    for (const art of artChoices.value) {
+        const key = art.mission_title || '';
+        if (!byMission.has(key)) byMission.set(key, []);
+        byMission.get(key)!.push(art);
+    }
+    for (const [title, items] of byMission.entries()) groups.push({ title, items });
+    return groups;
+});
+
+const estimatedContextTokens = computed(() => {
+    let chars = 0;
+    for (const key of picked.value) {
+        chars += pickedMeta.value[key]?.chars || 0;
+    }
+    return Math.ceil(chars / 4);
+});
+
+function recentStorageKey(): string {
+    return `mosaic-context-recent:${selectedProjectID.value}`;
+}
+
+function loadRecentContext() {
+    recentContext.value = [];
+    if (!selectedProjectID.value || typeof window === 'undefined') return;
+    try {
+        const raw = window.localStorage.getItem(recentStorageKey());
+        if (!raw) return;
+        const parsed: unknown = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+            recentContext.value = parsed
+                .filter((x): x is RecentContext => !!x && typeof x.key === 'string' && typeof x.label === 'string')
+                .map((x) => ({ key: x.key, label: x.label, type: x.type || x.key.split(':')[0], chars: Number(x.chars) || 0 }))
+                .slice(0, 8);
+        }
+    } catch {
+        recentContext.value = [];
+    }
+}
+
+function rememberRecentContext() {
+    if (!selectedProjectID.value || typeof window === 'undefined' || picked.value.length === 0) return;
+    const added = picked.value.map((key) => {
+        const meta = pickedMeta.value[key];
+        const [type, id] = key.split(':');
+        const fallback =
+            type === 'document'
+                ? docChoices.value.find((d) => d.id === id)?.title || id
+                : artChoices.value.find((a) => a.id === id)?.name || id;
+        return { key, type, label: meta?.label || fallback, chars: meta?.chars || 0 };
+    });
+    const rest = recentContext.value.filter((x) => !picked.value.includes(x.key));
+    const next = [...added, ...rest].slice(0, 8);
+    recentContext.value = next;
+    try {
+        window.localStorage.setItem(recentStorageKey(), JSON.stringify(next));
+    } catch {
+        // localStorage is best-effort only.
+    }
+}
+
+function onContextQueryInput() {
+    if (contextSearchTimer) clearTimeout(contextSearchTimer);
+    contextSearchTimer = setTimeout(() => {
+        void loadContextChoices(false, contextQuery.value);
+    }, 250);
+}
 
 const needsRepos = computed(() => {
     const kind = selectedProject.value?.kind || '';
@@ -64,6 +141,7 @@ async function loadOptions() {
         if (!selectedWorkflowID.value && workflows.value.length) {
             selectedWorkflowID.value = workflows.value[0].id;
         }
+        loadRecentContext();
         await refreshRepoCount();
         await loadContextChoices(true);
     } finally {
@@ -71,29 +149,65 @@ async function loadOptions() {
     }
 }
 
-async function loadContextChoices(applyPreset = false) {
-    docChoices.value = [];
-    artChoices.value = [];
-    if (!selectedProjectID.value) return;
-    const [docs, arts] = await Promise.all([
-        apiFetch<{ items: { id: string; title: string }[] }>(
-            `/api/v1/documents?project_id=${encodeURIComponent(selectedProjectID.value)}`,
-        ),
-        apiFetch<{ items: { id: string; name: string }[] }>(
-            `/api/v1/artifacts?project_id=${encodeURIComponent(selectedProjectID.value)}`,
-        ),
-    ]);
-    if (docs.code === 0 && docs.data) docChoices.value = docs.data.items;
-    if (arts.code === 0 && arts.data) artChoices.value = arts.data.items;
-    if (applyPreset) {
-        const want = new Set(props.preselectArtifactIds || []);
-        picked.value = artChoices.value.filter((a) => want.has(a.id)).map((a) => `artifact:${a.id}`);
-        if (picked.value.length) showContext.value = true;
+async function loadContextChoices(applyPreset = false, query = '') {
+    if (!selectedProjectID.value) {
+        docChoices.value = [];
+        artChoices.value = [];
+        return;
+    }
+    const seq = ++contextReqSeq;
+    const projectID = selectedProjectID.value;
+    const q = encodeURIComponent(query.trim());
+    contextLoading.value = true;
+    try {
+        const [docs, arts] = await Promise.all([
+            apiFetch<{ items: { id: string; title: string; content?: string }[] }>(
+                `/api/v1/documents?project_id=${encodeURIComponent(projectID)}&q=${q}`,
+            ),
+            apiFetch<{ items: { id: string; name: string; mission_title?: string; size_bytes?: number }[] }>(
+                `/api/v1/artifacts?project_id=${encodeURIComponent(projectID)}&limit=50&q=${q}`,
+            ),
+        ]);
+        if (seq !== contextReqSeq) return;
+        docChoices.value = docs.code === 0 && docs.data ? docs.data.items || [] : [];
+        artChoices.value = arts.code === 0 && arts.data ? arts.data.items || [] : [];
+        // Refresh metadata for already-selected items so token estimates survive search.
+        const meta = { ...pickedMeta.value };
+        for (const d of docChoices.value) {
+            const key = `document:${d.id}`;
+            if (picked.value.includes(key)) meta[key] = { label: d.title, chars: d.content?.length || 0 };
+        }
+        for (const a of artChoices.value) {
+            const key = `artifact:${a.id}`;
+            if (picked.value.includes(key)) meta[key] = { label: a.name, chars: a.size_bytes || 0 };
+        }
+        pickedMeta.value = meta;
+        if (applyPreset) {
+            const want = new Set(props.preselectArtifactIds || []);
+            picked.value = artChoices.value.filter((a) => want.has(a.id)).map((a) => `artifact:${a.id}`);
+            pickedMeta.value = Object.fromEntries(
+                artChoices.value
+                    .filter((a) => want.has(a.id))
+                    .map((a) => [`artifact:${a.id}`, { label: a.name, chars: a.size_bytes || 0 }]),
+            );
+            if (picked.value.length) showContext.value = true;
+        }
+    } finally {
+        if (seq === contextReqSeq) contextLoading.value = false;
     }
 }
 
-function togglePick(key: string) {
-    picked.value = picked.value.includes(key) ? picked.value.filter((k) => k !== key) : [...picked.value, key];
+function togglePick(key: string, label = '', chars = 0) {
+    if (picked.value.includes(key)) {
+        picked.value = picked.value.filter((k) => k !== key);
+        return;
+    }
+    const fallbackLabel = label || pickedMeta.value[key]?.label || key;
+    picked.value = [...picked.value, key];
+    pickedMeta.value = {
+        ...pickedMeta.value,
+        [key]: { label: fallbackLabel, chars: chars || pickedMeta.value[key]?.chars || 0 },
+    };
 }
 
 async function refreshRepoCount() {
@@ -136,6 +250,7 @@ async function submit() {
             },
         );
         if (json.code !== 0 || !json.data) throw new Error(json.message || t('submit_failed'));
+        rememberRecentContext();
         const missionID = json.data.mission?.id || '';
         const started = executeNow.value;
         emit('submitted', missionID);
@@ -157,6 +272,8 @@ watch(
         if (v) {
             executeNow.value = false;
             picked.value = [];
+            pickedMeta.value = {};
+            contextQuery.value = '';
             showContext.value = !!props.derivedFromMissionId || (props.preselectArtifactIds?.length ?? 0) > 0;
             selectedProjectID.value = props.projectId || '';
             void loadOptions();
@@ -165,8 +282,10 @@ watch(
 );
 
 watch(selectedProjectID, () => {
+    loadRecentContext();
     void refreshRepoCount();
-    void loadContextChoices(false);
+    contextQuery.value = '';
+    void loadContextChoices(false, '');
 });
 
 onMounted(() => {
@@ -246,19 +365,60 @@ onMounted(() => {
                         {{ showContext ? t('hide_existing_context') : t('use_existing_context_optional') }}
                     </button>
                     <p v-if="props.derivedFromMissionId" class="mt-1 text-[11px] text-zinc-500">{{ t('recorded_as_continuing_from_this_mission_you_can_change_the_context') }}</p>
-                    <div v-if="showContext" class="mt-2 space-y-1 text-xs text-zinc-700">
-                        <label v-for="doc in docChoices" :key="doc.id" class="flex items-center gap-2">
-                            <input type="checkbox" :checked="picked.includes('document:' + doc.id)" @change="togglePick('document:' + doc.id)" />
-                            <span class="shrink-0 rounded bg-zinc-100 px-1 text-[10px] text-zinc-500">{{ t('documents') }}</span>
-                            <span class="truncate">{{ doc.title }}</span>
-                        </label>
-                        <label v-for="art in artChoices" :key="art.id" class="flex items-center gap-2">
-                            <input type="checkbox" :checked="picked.includes('artifact:' + art.id)" @change="togglePick('artifact:' + art.id)" />
-                            <span class="shrink-0 rounded bg-zinc-100 px-1 text-[10px] text-zinc-500">{{ t('artifact') }}</span>
-                            <span class="truncate">{{ art.name }}</span>
-                            <span v-if="art.mission_title" class="truncate text-[10px] text-zinc-400">· {{ art.mission_title }}</span>
-                        </label>
-                        <p v-if="docChoices.length + artChoices.length === 0" class="text-zinc-400">{{ t('this_project_has_no_documents_or_artifacts_yet') }}</p>
+                    <div v-if="showContext" class="mt-2 space-y-2 text-xs text-zinc-700">
+                        <input
+                            v-model="contextQuery"
+                            type="search"
+                            class="w-full rounded border border-zinc-300 px-2 py-1.5 text-xs"
+                            :placeholder="t('search_context_items')"
+                            @input="onContextQueryInput"
+                        />
+                        <p v-if="picked.length" class="text-[11px] text-zinc-500">
+                            {{ t('selected_count', { n: picked.length }) }} · {{ t('estimated_context_tokens', { tokens: estimatedContextTokens }) }} · {{ t('context_quota_hint') }}
+                        </p>
+                        <div v-if="recentContext.length" class="space-y-1">
+                            <p class="text-[11px] font-medium text-zinc-500">{{ t('recently_used') }}</p>
+                            <div class="flex flex-wrap gap-1">
+                                <button
+                                    v-for="item in recentContext"
+                                    :key="item.key"
+                                    type="button"
+                                    class="max-w-full truncate rounded-md border px-2 py-0.5 text-[11px]"
+                                    :class="picked.includes(item.key) ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-zinc-50 text-zinc-600 hover:bg-zinc-100'"
+                                    @click="togglePick(item.key, item.label, item.chars)"
+                                >
+                                    {{ item.label }}
+                                </button>
+                            </div>
+                        </div>
+                        <p v-if="contextLoading" class="text-[11px] text-zinc-400">{{ t('loading') }}</p>
+                        <div v-if="docChoices.length" class="space-y-1">
+                            <p class="text-[11px] font-medium text-zinc-500">{{ t('documents') }}</p>
+                            <label v-for="doc in docChoices" :key="doc.id" class="flex items-center gap-2">
+                                <input
+                                    type="checkbox"
+                                    :checked="picked.includes('document:' + doc.id)"
+                                    @change="togglePick('document:' + doc.id, doc.title, doc.content?.length || 0)"
+                                />
+                                <span class="shrink-0 rounded bg-zinc-100 px-1 text-[10px] text-zinc-500">{{ t('documents') }}</span>
+                                <span class="truncate">{{ doc.title }}</span>
+                            </label>
+                        </div>
+                        <div v-for="group in artifactGroups" :key="group.title || 'other'" class="space-y-1">
+                            <p class="text-[11px] font-medium text-zinc-500">{{ group.title || t('artifact_group_other') }}</p>
+                            <label v-for="art in group.items" :key="art.id" class="flex items-center gap-2">
+                                <input
+                                    type="checkbox"
+                                    :checked="picked.includes('artifact:' + art.id)"
+                                    @change="togglePick('artifact:' + art.id, art.name, art.size_bytes || 0)"
+                                />
+                                <span class="shrink-0 rounded bg-zinc-100 px-1 text-[10px] text-zinc-500">{{ t('artifact') }}</span>
+                                <span class="truncate">{{ art.name }}</span>
+                            </label>
+                        </div>
+                        <p v-if="!contextLoading && docChoices.length + artChoices.length === 0" class="text-zinc-400">
+                            {{ contextQuery.trim() ? t('no_matching_context_items') : t('this_project_has_no_documents_or_artifacts_yet') }}
+                        </p>
                     </div>
                 </div>
 

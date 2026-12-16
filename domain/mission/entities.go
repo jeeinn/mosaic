@@ -119,13 +119,28 @@ type Execution struct {
 }
 
 type Document struct {
-	ID             string    `json:"id"`
-	OrganizationID string    `json:"organization_id"`
-	ProjectID      string    `json:"project_id"`
-	Title          string    `json:"title"`
-	Content        string    `json:"content"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	ID             string     `json:"id"`
+	OrganizationID string     `json:"organization_id"`
+	ProjectID      string     `json:"project_id"`
+	Title          string     `json:"title"`
+	Content        string     `json:"content"`
+	ArchivedAt     *time.Time `json:"archived_at,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+}
+
+// DocumentVersion is an immutable snapshot of a project document (DOMAIN-MODEL §6.1b).
+type DocumentVersion struct {
+	ID              string    `json:"id"`
+	OrganizationID  string    `json:"organization_id"`
+	DocumentID      string    `json:"document_id"`
+	ProjectID       string    `json:"project_id"`
+	VersionNumber   int       `json:"version_number"`
+	Title           string    `json:"title"`
+	Content         string    `json:"content"`
+	ContentSHA256   string    `json:"content_sha256"`
+	CreatedByUserID string    `json:"created_by_user_id"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 type Artifact struct {
@@ -194,13 +209,17 @@ type DocumentRepository interface {
 	FindByID(ctx context.Context, tc tenancy.TenantContext, docID string) (Document, error)
 	Search(ctx context.Context, tc tenancy.TenantContext, projectID, query string, limit int) ([]Document, error)
 	Update(ctx context.Context, tc tenancy.TenantContext, docID, title, content string, updatedAt time.Time) error
-	Delete(ctx context.Context, tc tenancy.TenantContext, docID string) error
+	Archive(ctx context.Context, tc tenancy.TenantContext, docID string, archivedAt time.Time) error
+	NextVersionNumber(ctx context.Context, tc tenancy.TenantContext, docID string) (int, error)
+	AppendVersion(ctx context.Context, tc tenancy.TenantContext, version DocumentVersion) error
+	ListVersions(ctx context.Context, tc tenancy.TenantContext, docID string) ([]DocumentVersion, error)
+	FindVersion(ctx context.Context, tc tenancy.TenantContext, docID string, versionNumber int) (DocumentVersion, error)
 }
 
 type ArtifactRepository interface {
 	Create(ctx context.Context, tc tenancy.TenantContext, art Artifact) error
 	ListByRun(ctx context.Context, tc tenancy.TenantContext, runID string) ([]Artifact, error)
-	ListByOrg(ctx context.Context, tc tenancy.TenantContext, projectID string, limit int) ([]Artifact, error)
+	ListByOrg(ctx context.Context, tc tenancy.TenantContext, projectID, query string, limit int) ([]Artifact, error)
 	FindByID(ctx context.Context, tc tenancy.TenantContext, artifactID string) (Artifact, error)
 	UpdateProjectByMission(ctx context.Context, tc tenancy.TenantContext, missionID, projectID string) error
 }

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Document versions & archive (V1.8)**: append-only `document_versions` snapshots on document create/update and artifact-to-document save (legacy documents backfilled as version 1); `DELETE /api/v1/documents/{id}` now archives (hidden from lists/search/new context refs, history remains readable); version list/detail endpoints and UI history modal.
+- **Context picker scale (V1.8)**: wizard context step adds debounced search across existing document/artifact list APIs (artifacts gain `q`), localStorage recent-use chips, artifact grouping by source mission, selected count and estimated token/quota hint; `context_refs` protocol unchanged.
+- **User timezone preference (V1.8)**: `users.timezone` (IANA validated, default `UTC`) on `GET/PATCH /api/v1/auth/me/preferences` with partial updates; shared Inertia `timezone` prop, Settings timezone control, and timezone-aware date/time display while storage/hashes stay UTC.
+
 ## [0.4.0] - 2026-12-16
 
 Product milestones **V1.4–V1.7** plus stage pause/revise/cancel. Run `go run . migrate` before upgrading.

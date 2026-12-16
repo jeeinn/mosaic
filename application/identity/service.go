@@ -21,8 +21,9 @@ type RegisterInput struct {
 	Locale   string
 }
 
-type LocalePreferences struct {
-	Locale string `json:"locale"`
+type UserPreferences struct {
+	Locale   string `json:"locale"`
+	Timezone string `json:"timezone"`
 }
 
 type AuthResult struct {
@@ -80,6 +81,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthResult, e
 		Email:        email,
 		PasswordHash: hashed,
 		Locale:       locale,
+		Timezone:     tenancy.DefaultTimezone,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
@@ -324,26 +326,44 @@ func defaultWorkflowSeed(orgID, agentID string, now time.Time, locale string) (t
 	}, nil
 }
 
-// GetPreferences returns the authenticated user's locale preference.
-func (s *Service) GetPreferences(ctx context.Context, userID string) (LocalePreferences, error) {
+// GetPreferences returns the authenticated user's locale and timezone preferences.
+func (s *Service) GetPreferences(ctx context.Context, userID string) (UserPreferences, error) {
 	user, err := s.users.FindByID(ctx, userID)
 	if err != nil {
-		return LocalePreferences{}, err
+		return UserPreferences{}, err
 	}
-	return LocalePreferences{Locale: tenancy.ResolveLocale(user.Locale)}, nil
+	return UserPreferences{
+		Locale:   tenancy.ResolveLocale(user.Locale),
+		Timezone: tenancy.ResolveTimezone(user.Timezone),
+	}, nil
 }
 
-// UpdatePreferences validates and persists the authenticated user's locale preference.
-func (s *Service) UpdatePreferences(ctx context.Context, userID, rawLocale string) (LocalePreferences, error) {
-	locale, err := tenancy.NormalizeLocale(rawLocale)
+// UpdatePreferences validates and persists the authenticated user's locale/timezone preference.
+// At least one field must be provided; omitted fields keep their current value (V1.8).
+func (s *Service) UpdatePreferences(ctx context.Context, userID string, rawLocale, rawTimezone *string) (UserPreferences, error) {
+	if rawLocale == nil && rawTimezone == nil {
+		return UserPreferences{}, fmt.Errorf("%w: locale or timezone is required", shared.ErrInvalidArgument)
+	}
+	user, err := s.users.FindByID(ctx, userID)
 	if err != nil {
-		return LocalePreferences{}, err
+		return UserPreferences{}, err
 	}
-	if _, err := s.users.FindByID(ctx, userID); err != nil {
-		return LocalePreferences{}, err
+	locale := tenancy.ResolveLocale(user.Locale)
+	if rawLocale != nil {
+		locale, err = tenancy.NormalizeLocale(*rawLocale)
+		if err != nil {
+			return UserPreferences{}, err
+		}
 	}
-	if err := s.users.UpdateLocale(ctx, userID, locale, s.clock.NowUTC()); err != nil {
-		return LocalePreferences{}, err
+	timezone := tenancy.ResolveTimezone(user.Timezone)
+	if rawTimezone != nil {
+		timezone, err = tenancy.NormalizeTimezone(*rawTimezone)
+		if err != nil {
+			return UserPreferences{}, err
+		}
 	}
-	return LocalePreferences{Locale: locale}, nil
+	if err := s.users.UpdatePreferences(ctx, userID, locale, timezone, s.clock.NowUTC()); err != nil {
+		return UserPreferences{}, err
+	}
+	return UserPreferences{Locale: locale, Timezone: timezone}, nil
 }

@@ -182,6 +182,12 @@ func API(route *routing.Router, cfg *config.Config) {
 			scoped.Get("/documents", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).SearchDocuments(r)
 			})
+			scoped.Get("/documents/{document}/versions", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).ListDocumentVersions(r)
+			})
+			scoped.Get("/documents/{document}/versions/{version}", func(r *web.Request) *web.Response {
+				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).GetDocumentVersion(r)
+			})
 			scoped.Post("/documents", func(r *web.Request) *web.Response {
 				return inertiaadapter.NewMissionHandlers(services.From(r).Mission).CreateDocument(r)
 			})

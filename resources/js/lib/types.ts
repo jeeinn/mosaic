@@ -11,6 +11,7 @@ export interface UserSummary {
     name: string;
     email: string;
     locale?: string;
+    timezone?: string;
 }
 
 export interface Organization {
@@ -304,6 +305,21 @@ export interface ProjectDocument {
     id: string;
     title: string;
     content: string;
+    archived_at?: string;
+    created_at?: string;
+    updated_at?: string;
+}
+
+export interface DocumentVersion {
+    id: string;
+    document_id: string;
+    project_id?: string;
+    version_number: number;
+    title: string;
+    content: string;
+    content_sha256: string;
+    created_by_user_id?: string;
+    created_at: string;
 }
 
 export interface ApiEnvelope<T = unknown> {
@@ -316,6 +332,7 @@ export interface AppPageProps {
     system: SystemInfo;
     user?: UserSummary;
     locale: string;
+    timezone: string;
     active_organization_id?: string;
     active_workspace_id?: string;
 }
