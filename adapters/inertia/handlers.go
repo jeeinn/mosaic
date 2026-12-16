@@ -33,11 +33,12 @@ func (h *SystemHandlers) pageProps(r *web.Request) inertia.Props {
 	}
 	if u := models.CurrentUser(r); u != nil {
 		props["user"] = map[string]any{
-			"id":       u.ID,
-			"name":     u.Name,
-			"email":    u.Email,
-			"locale":   tenancy.ResolveLocale(u.Locale),
-			"timezone": tenancy.ResolveTimezone(u.Timezone),
+			"id":         u.ID,
+			"name":       u.Name,
+			"email":      u.Email,
+			"locale":     tenancy.ResolveLocale(u.Locale),
+			"timezone":   tenancy.ResolveTimezone(u.Timezone),
+			"appearance": tenancy.ResolveAppearance(u.Appearance),
 		}
 	}
 	if r.HasSession() {
@@ -175,6 +176,13 @@ func (h *SystemHandlers) SettingsIndex(r *web.Request) *web.Response {
 	return h.renderAppPage(r, "Settings/Index")
 }
 
+func (h *SystemHandlers) PreferencesIndex(r *web.Request) *web.Response {
+	if res := h.requireUser(r); res != nil {
+		return res
+	}
+	return h.renderAppPage(r, "Preferences/Index")
+}
+
 func (h *SystemHandlers) Health(r *web.Request) *web.Response {
 	return OK(r, map[string]string{
 		"status": "ok",
@@ -222,14 +230,15 @@ func (h *AuthHandlers) Register(r *web.Request) *web.Response {
 	}
 
 	modelUser := models.User{
-		ID:        res.User.ID,
-		Name:      res.User.Name,
-		Email:     res.User.Email,
-		Password:  res.User.PasswordHash,
-		Locale:    res.User.Locale,
-		Timezone:  tenancy.ResolveTimezone(res.User.Timezone),
-		CreatedAt: res.User.CreatedAt,
-		UpdatedAt: res.User.UpdatedAt,
+		ID:         res.User.ID,
+		Name:       res.User.Name,
+		Email:      res.User.Email,
+		Password:   res.User.PasswordHash,
+		Locale:     res.User.Locale,
+		Timezone:   tenancy.ResolveTimezone(res.User.Timezone),
+		Appearance: tenancy.ResolveAppearance(res.User.Appearance),
+		CreatedAt:  res.User.CreatedAt,
+		UpdatedAt:  res.User.UpdatedAt,
 	}
 	if err := auth.Login(r, &modelUser, false); err != nil {
 		return FailKeyWithLocale(r, respLocale, http.StatusInternalServerError, CodeInternalError, "api.session_failed", nil)
@@ -257,14 +266,15 @@ func (h *AuthHandlers) Login(r *web.Request) *web.Response {
 	}
 
 	modelUser := models.User{
-		ID:        res.User.ID,
-		Name:      res.User.Name,
-		Email:     res.User.Email,
-		Password:  res.User.PasswordHash,
-		Locale:    res.User.Locale,
-		Timezone:  tenancy.ResolveTimezone(res.User.Timezone),
-		CreatedAt: res.User.CreatedAt,
-		UpdatedAt: res.User.UpdatedAt,
+		ID:         res.User.ID,
+		Name:       res.User.Name,
+		Email:      res.User.Email,
+		Password:   res.User.PasswordHash,
+		Locale:     res.User.Locale,
+		Timezone:   tenancy.ResolveTimezone(res.User.Timezone),
+		Appearance: tenancy.ResolveAppearance(res.User.Appearance),
+		CreatedAt:  res.User.CreatedAt,
+		UpdatedAt:  res.User.UpdatedAt,
 	}
 	if err := auth.Login(r, &modelUser, false); err != nil {
 		return FailKey(r, http.StatusInternalServerError, CodeInternalError, "api.session_failed", nil)
@@ -289,17 +299,19 @@ func (h *AuthHandlers) Me(r *web.Request) *web.Response {
 		return FailKey(r, http.StatusUnauthorized, CodeUnauthenticated, "api.auth_required", nil)
 	}
 	return OK(r, map[string]any{
-		"id":       u.ID,
-		"name":     u.Name,
-		"email":    u.Email,
-		"locale":   tenancy.ResolveLocale(u.Locale),
-		"timezone": tenancy.ResolveTimezone(u.Timezone),
+		"id":         u.ID,
+		"name":       u.Name,
+		"email":      u.Email,
+		"locale":     tenancy.ResolveLocale(u.Locale),
+		"timezone":   tenancy.ResolveTimezone(u.Timezone),
+		"appearance": tenancy.ResolveAppearance(u.Appearance),
 	})
 }
 
 type updatePreferencesReq struct {
-	Locale   *string `json:"locale"`
-	Timezone *string `json:"timezone"`
+	Locale     *string `json:"locale"`
+	Timezone   *string `json:"timezone"`
+	Appearance *string `json:"appearance"`
 }
 
 // GetPreferences returns the authenticated user's user-level preferences.
@@ -315,7 +327,7 @@ func (h *AuthHandlers) GetPreferences(r *web.Request) *web.Response {
 	return OK(r, prefs)
 }
 
-// UpdatePreferences updates the authenticated user's locale/timezone preference (user-scoped, not tenant-scoped).
+// UpdatePreferences updates the authenticated user's locale/timezone/appearance preference (user-scoped, not tenant-scoped).
 func (h *AuthHandlers) UpdatePreferences(r *web.Request) *web.Response {
 	u := models.CurrentUser(r)
 	if u == nil {
@@ -325,7 +337,7 @@ func (h *AuthHandlers) UpdatePreferences(r *web.Request) *web.Response {
 	if err != nil {
 		return FailKey(r, http.StatusBadRequest, CodeInvalidParam, "api.invalid_json", nil)
 	}
-	prefs, err := h.id.UpdatePreferences(r, u.ID, req.Locale, req.Timezone)
+	prefs, err := h.id.UpdatePreferences(r, u.ID, req.Locale, req.Timezone, req.Appearance)
 	if err != nil {
 		return MapDomainError(r, err)
 	}

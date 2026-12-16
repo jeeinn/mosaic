@@ -3,9 +3,9 @@ import { ref } from 'vue';
 export type ThemeMode = 'auto' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
 
-// Stored per browser (localStorage), not per account: appearance is a
-// device-level preference and must apply before the first paint, which is
-// handled by the inline script in resources/views/app.html using the same key.
+// Guest fallback cache; logged-in users use the account's appearance preference
+// from the server. Keep the key and 'auto' fallback in sync with
+// resources/views/app.html (first-paint inline script).
 const STORAGE_KEY = 'mosaic-theme';
 
 function readStoredMode(): ThemeMode {
@@ -30,13 +30,29 @@ export function applyTheme(): void {
     document.documentElement.style.colorScheme = resolved;
 }
 
-export function setThemeMode(next: ThemeMode): void {
-    themeMode.value = next;
+function cacheMode(next: ThemeMode): void {
     try {
         localStorage.setItem(STORAGE_KEY, next);
     } catch {
         // Private mode / quota: the theme still applies for this page view.
     }
+}
+
+// Applies a mode chosen by the user (optimistic local update; caller persists to the account API).
+export function setThemeMode(next: ThemeMode): void {
+    themeMode.value = next;
+    cacheMode(next);
+    applyTheme();
+}
+
+// Syncs the reactive mode with the account preference delivered in Inertia shared props.
+export function syncThemeMode(next: ThemeMode): void {
+    if (themeMode.value === next) {
+        applyTheme();
+        return;
+    }
+    themeMode.value = next;
+    cacheMode(next);
     applyTheme();
 }
 

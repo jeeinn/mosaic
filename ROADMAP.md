@@ -453,7 +453,7 @@ Manifest 正文落 `run_context_manifests`（Append-Only），不写入 `evidenc
 
 - [x] **T3.0 契约定稿**：按推荐方案落 `DOMAIN-MODEL.md`（`users.timezone`、IANA 校验、默认 `UTC`）、`ARCHITECTURE.md §8.8`（preferences 部分更新语义、Inertia 共享 prop `timezone`）、`PRD.md AC-25`。
 - [x] **T3.1 数据 / 领域 / API**：迁移 `users.timezone`（SQLite/PG 含默认值回填）；`domain/tenancy` 校验与默认值函数、`UserRepository.UpdatePreferences`；`models/user.go`、`adapters/orm/tenancy_repo.go`、`application/identity` 偏好读写、`adapters/inertia/handlers.go`、`routes/api.go`；`bootstrap/app.go` 共享 prop 与根模板；补齐非法时区、跨用户隔离、未登录 401、哈希/审计 UTC 不变等测试。
-- [x] **T3.2 前端偏好与时间展示**：`resources/js/pages/Settings/Index.vue` 增加时区设置（与语言同区，保存调用同一 preferences 接口并刷新）；`resources/js/lib/types.ts` 增加 `timezone` 与共享 prop；`resources/js/lib/i18n/index.ts` 的 `formatDateTime` 支持用户时区参数，所有日期展示统一走该 formatter（含 `Missions/Index.vue`、`Orchestration/Repos.vue`）；补齐 en-US / zh-CN 文案。
+- [x] **T3.2 前端偏好与时间展示**：`resources/js/pages/Settings/Index.vue` 增加时区设置（与语言同区，保存调用同一 preferences 接口并刷新）；`resources/js/lib/types.ts` 增加 `timezone` 与共享 prop；`resources/js/lib/i18n/index.ts` 的 `formatDateTime` 支持用户时区参数，所有日期展示统一走该 formatter（含 `Missions/Index.vue`、`Orchestration/Repos.vue`）；补齐 en-US / zh-CN 文案。（2026-12-16 改进：时区与外观迁至独立偏好设置页 `/preferences`，入口为侧栏左下角用户菜单，Settings 不再承载时区/外观；外观由 `users.appearance` 存入账户并跨浏览器生效，`localStorage['mosaic-theme']` 仅作游客首屏兜底。）
 - [x] **T3.3 测试与文档收口**：偏好读写/跨请求/重登保持/非法值/越权负向测试；SQLite 全量测试已通过（PostgreSQL 双库由 CI 矩阵验证）；`vue-tsc` / 构建已通过；同步 `CHANGELOG.md` 与 ROADMAP 完成记录。
 
 **里程碑收口门禁**：三条工作线全部完成后跑 `go run ./scripts/archcheck`、`go vet ./...`、`go test ./...`（SQLite）、PostgreSQL 双库矩阵与 `npm run types:check`；更新 `AC-23 ~ AC-25` 状态与 `CHANGELOG.md`；未纳入本里程碑的推迟位保持登记不擅自实现。

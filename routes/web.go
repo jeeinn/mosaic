@@ -61,6 +61,9 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/settings", func(r *web.Request) *web.Response {
 		return inertiaadapter.NewSystemHandlers(services.From(r).System).SettingsIndex(r)
 	})
+	route.Get("/preferences", func(r *web.Request) *web.Response {
+		return inertiaadapter.NewSystemHandlers(services.From(r).System).PreferencesIndex(r)
+	})
 	route.Get("/login", func(r *web.Request) *web.Response {
 		return inertia.Render("Auth/Login", inertia.Props{})
 	})

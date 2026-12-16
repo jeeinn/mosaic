@@ -355,7 +355,7 @@ V1.0 自部署默认使用 SQLite，必须配置：
 
 ### 8.1 路由分工
 
-- **Inertia 页面路由**（`/`、`/missions/{id}`、`/artifacts`、`/workspace`、`/orchestration/*`、`/settings` 等）：用于页面首屏导航与服务端 Props 渲染。
+- **Inertia 页面路由**（`/`、`/missions/{id}`、`/artifacts`、`/workspace`、`/orchestration/*`、`/settings`、`/preferences` 等）：用于页面首屏导航与服务端 Props 渲染。
 - **版本化 JSON API**（前缀 **`/api/v1`**）：用于异步动作（Quick Ask 提交、Mission 控制、Approval 审批、完整性校验触发、轮询/流式状态拉取、编排配置、未来外部集成与退路 SPA 复用）。
 
 ### 8.2 统一 JSON 响应信封
@@ -441,13 +441,14 @@ Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。�
 
 `GET /api/v1/documents?project_id=&q=&include_archived=` 已存在：默认排除归档资料；显式传 `include_archived=1` 时包含归档资料并返回 `archived_at`，供资料页/工作区「显示已归档」查看版本历史（仍受租户/项目隔离与 `q` 过滤）。上下文选择器不传该参数。V1.6 列表增量均零新表、零迁移。
 
-### 8.8 用户级偏好与本地化约定（V1.7 增量，V1.8 扩展时区）
+### 8.8 用户级偏好与本地化约定（V1.7 增量，V1.8 扩展时区与外观）
 
-- `GET /api/v1/auth/me/preferences`（需登录，用户级 `RequireAuthMiddleware`，不走租户中间件）→ `data: { "locale": "zh-CN", "timezone": "UTC" }`；`timezone` 为用户级 IANA 时区名，默认 `UTC`。
-- `PATCH /api/v1/auth/me/preferences`，body 可只传 `{"locale":"en-US"}`、只传 `{"timezone":"Asia/Shanghai"}` 或同时传两者（至少一个字段；未传字段保持原值，全空/缺字段返回 `CodeInvalidParam`）。`locale` trim 后空串回退 `zh-CN`，仅接受精确 `zh-CN` / `en-US`（`en-us`、`fr-FR` 返回 `CodeInvalidParam`）；`timezone` trim 后空串回退 `UTC`，需为合法 IANA 名称（非法值返回 `CodeInvalidParam`）。只更新会话用户；成功响应使用更新后的 locale。
-- `POST /api/v1/auth/register` 请求体增加可选 `locale`（默认 `zh-CN`，同一校验规则），`users.timezone` 默认 `UTC`；`Register` 先确定并写入 `users.locale`，再按该 locale 置备默认实体。`GET /api/v1/auth/me` 与注册/登录返回的 `user` 包含 `locale` 与 `timezone`。
-- Inertia：`bootstrap/app.go` 的 `share` 为所有页面（含 Auth/Error 游客页）注入共享 prop `locale`（游客默认 `zh-CN`）与 `timezone`（游客/空值回退 `UTC`）；`LocaleViewDataMiddleware` 在 Inertia 状态建立后通过 `inertia.ViewData` 写入根模板 `locale` / `title`，`resources/views/app.html` 用其渲染 `<html lang>` 与 `<title>`。
-- 切换语言或时区调用偏好接口后整页刷新；已置备的默认/preset 实体名称不重命名，新置备实体按当前 `TenantContext.UserLocale` 生成。服务端时间字段/存储/哈希仍为 UTC，前端 `formatDateTime` 按用户 `timezone` 转换展示。
+- `GET /api/v1/auth/me/preferences`（需登录，用户级 `RequireAuthMiddleware`，不走租户中间件）→ `data: { "locale": "zh-CN", "timezone": "UTC", "appearance": "auto" }`；`timezone` 为用户级 IANA 时区名，默认 `UTC`；`appearance` 为用户级外观取值 `auto | light | dark`，默认 `auto`。
+- `PATCH /api/v1/auth/me/preferences`，body 可只传 `locale`、`timezone`、`appearance` 中的任意一个或多个（至少一个字段；未传字段保持原值，全空/缺字段返回 `CodeInvalidParam`）。`locale` trim 后空串回退 `zh-CN`，仅接受精确 `zh-CN` / `en-US`（`en-us`、`fr-FR` 返回 `CodeInvalidParam`）；`timezone` trim 后空串回退 `UTC`，需为合法 IANA 名称；`appearance` trim + 小写归一后空串回退 `auto`，仅接受 `auto` / `light` / `dark`；非法值返回 `CodeInvalidParam`。只更新会话用户；成功响应使用更新后的 locale。
+- `POST /api/v1/auth/register` 请求体增加可选 `locale`（默认 `zh-CN`，同一校验规则），`users.timezone` 默认 `UTC`、`users.appearance` 默认 `auto`；`Register` 先确定并写入 `users.locale`，再按该 locale 置备默认实体。`GET /api/v1/auth/me` 与注册/登录返回的 `user` 包含 `locale`、`timezone` 与 `appearance`。
+- Inertia：`bootstrap/app.go` 的 `share` 为所有页面（含 Auth/Error 游客页）注入共享 prop `locale`（游客默认 `zh-CN`）、`timezone`（游客/空值回退 `UTC`）与 `appearance`（游客默认 `auto`，登录用户由 `users.appearance` 解析）；`LocaleViewDataMiddleware` 在 Inertia 状态建立后通过 `inertia.ViewData` 写入根模板 `locale` / `title` / `appearance`（游客为空串，由前端回退本地缓存），`resources/views/app.html` 用其渲染 `<html lang>`、`<title>` 与首屏外观 class。
+- 切换语言或时区调用偏好接口后整页刷新；外观在 `/preferences` 点击后即时应用并 PATCH 持久化到账户（失败回滚并 toast），后续页面/刷新按共享 prop `appearance` 同步。已置备的默认/preset 实体名称不重命名，新置备实体按当前 `TenantContext.UserLocale` 生成。服务端时间字段/存储/哈希仍为 UTC，前端 `formatDateTime` 按用户 `timezone` 转换展示。
+- 前端入口：侧栏左下角用户信息点击弹出菜单（偏好设置 / 登出）；「偏好设置」为独立页面 `/preferences`（`Preferences/Index`，`requireUser`），仅包含时区与外观；`/settings` 保留组织级模型/治理/集成/巡检配置与语言切换，不再承载时区/外观。
 - 前端字典（`resources/js/lib/i18n/`）：以 `en-US.ts` 为基准/默认字典与 key 源（语义化英文 key）；`zh-CN.ts` 扩展外围语言，缺失 key 回退英文；`t(key, params)` 与日期/数字 formatter 读取响应式 `locale` 与 `timezone`。
 
 资料管理补齐（V1.6/V1.8）：`PATCH /api/v1/documents/{document}`（改 `title`/`content`，同事务追加不可变版本）、`DELETE /api/v1/documents/{document}`（归档：设置 `archived_at`，列表/检索隐藏，版本历史仍可读）与版本查询：
@@ -463,14 +464,14 @@ Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。�
 
 没有语义 token，也没有逐页 `dark:` 变体。整站换肤靠**重映射调色板变量**：`resources/css/app.css` 在 `.dark` 作用域内改写 Tailwind v4 的 `--color-zinc-*` / `--color-white` / `--color-emerald-*` / `--color-red-*` / `--color-amber-*`，而所有工具类（`.bg-white`、`.text-zinc-900`、`.border-zinc-200`）都编译成 `var(--color-…)`，因此模板一行不改即完成明暗切换。**这条机制依赖“颜色只从调色板取”**：新增 UI 禁止写死色值（`style="background:#fff"`、`bg-[#ffffff]`、内联 SVG 里硬编码 fill 都会脱出主题，深色下变成白块）。
 
-- 三态取值 `auto | light | dark`，默认 `auto`（跟随 `prefers-color-scheme`，系统切换时实时跟随）；只存于 `localStorage['mosaic-theme']`，**不跟账号走**（跨设备需另行扩偏好字段）。
-- 唯一入口是 `resources/js/composables/useTheme.ts`（`themeMode` / `setThemeMode` / `initTheme`）；`resources/js/app.ts` 在建 Inertia 应用前调用 `initTheme()`。控制入口在 Settings 的「外观」tab。
-- 防闪烁靠 `resources/views/app.html` `<head>` 内联脚本：在 CSS 之前读同一个 key 决定是否给 `<html>` 加 `.dark` 并设 `color-scheme`。**存储 key 与默认值在 `app.html` 和 `useTheme.ts` 各写了一份，必须同步改**。`@custom-variant dark (&:where(.dark, .dark *))` 让 `dark:` 变体也按 class 判定，避免与媒体查询冲突。
+- 三态取值 `auto | light | dark`，默认 `auto`（跟随 `prefers-color-scheme`，系统切换时实时跟随）；账号级持久化在 `users.appearance`（经 `GET/PATCH /api/v1/auth/me/preferences`，跨浏览器/设备生效）；`localStorage['mosaic-theme']` 仅作为未登录页面的首屏兜底缓存。
+- 唯一入口是 `resources/js/composables/useTheme.ts`（`themeMode` / `setThemeMode` / `syncThemeMode` / `initTheme`）；`resources/js/app.ts` 在建 Inertia 应用前调用 `initTheme()`；`AppShell` 监听共享 prop `appearance` 调用 `syncThemeMode`。控制入口在偏好设置页 `/preferences` 的「外观」区块。
+- 防闪烁靠 `resources/views/app.html` `<head>` 内联脚本：在 CSS 之前优先读取服务端注入的 `appearance`（登录用户），未登录时读 `localStorage['mosaic-theme']` 兜底，决定是否给 `<html>` 加 `.dark` 并设 `color-scheme`。**存储 key 与默认值在 `app.html` 和 `useTheme.ts` 各写了一份，必须同步改**。`@custom-variant dark (&:where(.dark, .dark *))` 让 `dark:` 变体也按 class 判定，避免与媒体查询冲突。
 - 透明度变体是显式例外：`bg-white/95`、`bg-zinc-900/40` 编译成字面 hex，不随变量翻转，已在 `app.css` 用 `.dark .xxx` 单独给出深色值。新增透明度工具类时必须同样补一条覆盖，否则深色下会露出浅色。
 - 原生表单控件（`select` / `option` / `optgroup`）的浏览器默认弹层背景不跟随工具类变量；`app.css` 已在 `@layer base` 统一使用 `--color-white` / `--color-zinc-900` 设置背景与文字色，避免深色模式下白底白字或白底不可读。新增原生控件样式不得写死颜色。
 - 强调色深色取值偏浅（`emerald-700`→`#34d399`、`red-700`→`#fca5a5`、`amber-800`→`#fcd34d`）。因此 600/700 只允许两种用法：浅色 tint 上的文字，或浅色底配深色文字（`bg-emerald-700 text-white` 反转后正好成立）。不要在深色语境里把 700 当“深色底 + 白字”使用。
-- **新增一套配色（护眼、高对比等）要改四处，缺一不可**：① `app.css` 复制 `.dark` 变量块并换选择器（如 `.sepia`，相应补透明度覆盖）；② `useTheme.ts` 的 `ThemeMode` 联合类型与 `applyTheme` 的 class 切换（改成集合/映射，别写成 if-else 堆叠）；③ `app.html` 脚本的判定分支；④ Settings 外观 tab 的 `themeOptions` 加一项并补 i18n key。漏 ④ 用户点不到，漏 ③ 首屏会闪。
-- 若要把主题跟账号绑定：按 8.8 扩展 `users` 偏好字段与 `GET/PATCH /api/v1/auth/me/preferences`，并由 Inertia 共享 prop 下发，即可让 `app.html` 直接按服务端值渲染 `<html class>`，内联脚本可退化为兜底。
+- **新增一套配色（护眼、高对比等）要改四处，缺一不可**：① `app.css` 复制 `.dark` 变量块并换选择器（如 `.sepia`，相应补透明度覆盖）；② `useTheme.ts` 的 `ThemeMode` 联合类型与 `applyTheme` 的 class 切换（改成集合/映射，别写成 if-else 堆叠）；③ `app.html` 脚本的判定分支；④ 偏好设置页 `/preferences` 的 `appearanceOptions` 加一项并补 i18n key、同步 `domain/tenancy/appearance.go` 白名单与 `DOMAIN-MODEL.md`。漏 ④ 用户点不到/后端拒绝，漏 ③ 首屏会闪。
+- 主题已绑定账号：`users.appearance` + `GET/PATCH /api/v1/auth/me/preferences` + Inertia 共享 prop `appearance`；`app.html` 登录后按服务端值渲染首屏，内联脚本仅对游客退化为本项目地缓存兜底。
 
 ### 8.9 上下文继承 API（V1.6-B 增量，V1.8 选择器增强）
 

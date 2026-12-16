@@ -22,8 +22,9 @@ type RegisterInput struct {
 }
 
 type UserPreferences struct {
-	Locale   string `json:"locale"`
-	Timezone string `json:"timezone"`
+	Locale     string `json:"locale"`
+	Timezone   string `json:"timezone"`
+	Appearance string `json:"appearance"`
 }
 
 type AuthResult struct {
@@ -82,6 +83,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthResult, e
 		PasswordHash: hashed,
 		Locale:       locale,
 		Timezone:     tenancy.DefaultTimezone,
+		Appearance:   tenancy.DefaultAppearance,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
@@ -326,23 +328,24 @@ func defaultWorkflowSeed(orgID, agentID string, now time.Time, locale string) (t
 	}, nil
 }
 
-// GetPreferences returns the authenticated user's locale and timezone preferences.
+// GetPreferences returns the authenticated user's locale, timezone, and appearance preferences.
 func (s *Service) GetPreferences(ctx context.Context, userID string) (UserPreferences, error) {
 	user, err := s.users.FindByID(ctx, userID)
 	if err != nil {
 		return UserPreferences{}, err
 	}
 	return UserPreferences{
-		Locale:   tenancy.ResolveLocale(user.Locale),
-		Timezone: tenancy.ResolveTimezone(user.Timezone),
+		Locale:     tenancy.ResolveLocale(user.Locale),
+		Timezone:   tenancy.ResolveTimezone(user.Timezone),
+		Appearance: tenancy.ResolveAppearance(user.Appearance),
 	}, nil
 }
 
-// UpdatePreferences validates and persists the authenticated user's locale/timezone preference.
-// At least one field must be provided; omitted fields keep their current value (V1.8).
-func (s *Service) UpdatePreferences(ctx context.Context, userID string, rawLocale, rawTimezone *string) (UserPreferences, error) {
-	if rawLocale == nil && rawTimezone == nil {
-		return UserPreferences{}, fmt.Errorf("%w: locale or timezone is required", shared.ErrInvalidArgument)
+// UpdatePreferences validates and persists the authenticated user's locale/timezone/appearance preferences.
+// At least one field must be provided; omitted fields keep their current value.
+func (s *Service) UpdatePreferences(ctx context.Context, userID string, rawLocale, rawTimezone, rawAppearance *string) (UserPreferences, error) {
+	if rawLocale == nil && rawTimezone == nil && rawAppearance == nil {
+		return UserPreferences{}, fmt.Errorf("%w: locale, timezone, or appearance is required", shared.ErrInvalidArgument)
 	}
 	user, err := s.users.FindByID(ctx, userID)
 	if err != nil {
@@ -362,8 +365,15 @@ func (s *Service) UpdatePreferences(ctx context.Context, userID string, rawLocal
 			return UserPreferences{}, err
 		}
 	}
-	if err := s.users.UpdatePreferences(ctx, userID, locale, timezone, s.clock.NowUTC()); err != nil {
+	appearance := tenancy.ResolveAppearance(user.Appearance)
+	if rawAppearance != nil {
+		appearance, err = tenancy.NormalizeAppearance(*rawAppearance)
+		if err != nil {
+			return UserPreferences{}, err
+		}
+	}
+	if err := s.users.UpdatePreferences(ctx, userID, locale, timezone, appearance, s.clock.NowUTC()); err != nil {
 		return UserPreferences{}, err
 	}
-	return UserPreferences{Locale: locale, Timezone: timezone}, nil
+	return UserPreferences{Locale: locale, Timezone: timezone, Appearance: appearance}, nil
 }

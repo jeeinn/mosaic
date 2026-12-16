@@ -12,6 +12,7 @@ export interface UserSummary {
     email: string;
     locale?: string;
     timezone?: string;
+    appearance?: string;
 }
 
 export interface Organization {
@@ -333,6 +334,7 @@ export interface AppPageProps {
     user?: UserSummary;
     locale: string;
     timezone: string;
+    appearance: string;
     active_organization_id?: string;
     active_workspace_id?: string;
 }

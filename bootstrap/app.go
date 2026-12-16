@@ -75,14 +75,17 @@ func Options() laravel.Options {
 func share(r *web.Request) (inertia.Props, error) {
 	locale := tenancy.DefaultLocale
 	timezone := tenancy.DefaultTimezone
+	appearance := tenancy.DefaultAppearance
 	if u := models.CurrentUser(r); u != nil {
 		locale = tenancy.ResolveLocale(u.Locale)
 		timezone = tenancy.ResolveTimezone(u.Timezone)
+		appearance = tenancy.ResolveAppearance(u.Appearance)
 	}
 	return inertia.Props{
-		"name":     config.From(r).App.Name,
-		"status":   r.Session().Get("status"),
-		"locale":   locale,
-		"timezone": timezone,
+		"name":       config.From(r).App.Name,
+		"status":     r.Session().Get("status"),
+		"locale":     locale,
+		"timezone":   timezone,
+		"appearance": appearance,
 	}, nil
 }

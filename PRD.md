@@ -119,7 +119,8 @@ Mosaic
   ├── Artifacts（/artifacts：成果库、预览、下载与 SHA-256 校验状态）
   ├── Workspace（/workspace：Workspace / Project / 项目资料）
   ├── 编排（/orchestration：二级 Agents · 智能体团队 · Workflows · 仓库）
-  └── Settings（/settings：模型提供商、Secret、成员邀请与 RBAC、Webhook、巡检）
+  ├── Settings（/settings：模型提供商、Secret、成员邀请与 RBAC、Webhook、巡检、语言）
+  └── 用户菜单（侧栏左下角用户信息点击弹出：偏好设置 /preferences（时区、外观）、登出）
 ```
 
 核心页面清单（MVP）：
@@ -279,7 +280,7 @@ MVP 不做复杂拖拽式可视化 Workflow 编辑器，统一用**清晰的状�
 | **AC-22** | 工作流阶段执行者是单智能体或智能体团队：单智能体阶段钉 `agent_id`，团队阶段钉 `team_id`；团长按本次上游派活或拒绝，编排器校验后冻结子工单；成员不看团长全文，收尾缺成员产出则失败 | V1.7 修订 | P1 | ✅ 已完成 | 见 `ROADMAP.md §3.12`；负面测试：缺执行者、拒绝派发、非成员、成环、超过 8 节点、团长自派、收尾缺产出 |
 | **AC-23** | 文档支持不可变版本历史（`document_versions`）：修改资料经 `PATCH` 追加新版本（新建/交付物转资料写 version 1），历史版本可读可回放；删除资料为归档（默认列表隐藏、版本历史仍可读；勾选「显示已归档」可在界面查看归档资料历史）；冻结的 Run 上下文 Manifest 不受后续文档修改/归档影响 | V1.8 | P1 | ✅ 已完成 | 见 `ROADMAP.md §3.14` T1；`GET /documents/{document}/versions` 与 `.../versions/{version}`；`GET /documents?include_archived=1`；负面测试含跨租户拒绝、Append-Only 触发器拒改 |
 | **AC-24** | 上下文选择器支持搜索、最近使用、按任务分组与 Token/配额提示，复用现有文档/交付物列表 API，候选严格限定当前项目与当前租户，不改变既有 `context_refs` 提交协议 | V1.8 | P1 | ✅ 已完成 | 见 `ROADMAP.md §3.14` T2；最近使用为前端本地记录，Token 为前端估算并标注；负面测试含跨项目/跨租户候选不泄露 |
-| **AC-25** | 用户级 `timezone` 偏好（`users.timezone`，IANA 合法值校验、默认 `UTC`、跨设备保持）通过现有偏好接口读写，`PATCH` 可只改 `locale` 或只改 `timezone`；界面按用户时区展示，不影响服务端 UTC 存储与既有哈希/事件时间语义 | V1.8 | P1 | ✅ 已完成 | 见 `ROADMAP.md §3.14` T3；负面测试含非法时区、未登录/跨用户隔离 |
+| **AC-25** | 用户级偏好（`users.locale`、`users.timezone`、`users.appearance`）跨设备保持：`timezone` 为 IANA 合法值、默认 `UTC`，`appearance` 为 `auto`/`light`/`dark`、默认 `auto`；通过现有偏好接口读写，`PATCH` 可只改任一字段；界面按用户时区展示，不影响服务端 UTC 存储与既有哈希/事件时间语义；外观登录后首屏按账户值渲染 | V1.8 | P1 | ✅ 已完成 | 见 `ROADMAP.md §3.14` T3；负面测试含非法时区/外观、未登录/跨用户隔离 |
 
 ---
 

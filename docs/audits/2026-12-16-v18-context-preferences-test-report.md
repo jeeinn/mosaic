@@ -323,3 +323,31 @@ function formatTime(v?: string): string {
 ---
 
 *报告生成：2026-12-16 · 测试基于分支 `feat/v1.8-context-preferences` @ `75b897d`（基线 `main` @ `5de3bce`），修复改动为工作区未提交变更。PASS 项均有实际输出/UI 状态佐证；`scripts/test-v18-e2e.ps1` 与本报告均未提交 git。*
+## 9. 2026-12-16 改进功能复测：偏好设置页与账户级外观
+
+### 9.1 变更摘要
+
+- 侧栏左下角用户信息改为菜单入口：弹出「偏好设置」（`/preferences`）与「退出登录」；顶栏移除重复 Logout；折叠侧栏保留头像入口。
+- 新增独立页面 `Preferences/Index`（`GET /preferences`，`requireUser`）：时区设置 + 「外观」设置；Settings 移除时区与外观 tab，保留组织级配置与语言切换。
+- 外观从浏览器本地改为账户级：`users.appearance`（`auto | light | dark`，默认 `auto`）经 `GET/PATCH /api/v1/auth/me/preferences` 读写；Inertia 共享 prop `appearance` 与根模板 `ViewData.appearance` 保证登录后首屏按账户值渲染，`localStorage['mosaic-theme']` 仅作游客兜底。
+
+### 9.2 测试与结果
+
+| 检查 | 结果 |
+|---|---|
+| `npx vue-tsc --noEmit` | ✅ PASS（修复 i18n 重复 `appearance` key 后） |
+| `npm run build` | ✅ PASS |
+| `go test ./...` | ✅ PASS（含 `TestV18TimezonePreference` 新增 appearance 默认值/部分更新/非法值/重置/跨登录持久化/首屏 serverMode 断言） |
+| `go run ./scripts/archcheck` / `go vet ./...` | ✅ PASS |
+| `scripts/test-v18-e2e.ps1` | ✅ **61/61 PASS**（由 57 条新增 4 条 appearance 相关断言） |
+| UI：用户菜单 / 折叠侧栏 | ✅ 仅「偏好设置」「退出登录」；点击外部与 Esc 关闭；折叠侧栏头像仍可打开菜单 |
+| UI：`/preferences` 外观 | ✅ 切换 Light/Dark 即时生效，API 返回 updated appearance；清除 localStorage 后刷新仍按账户值恢复（首屏注入 `var serverMode = "light"`）；Inertia 导航不回退 |
+| UI：时区 / i18n / Settings | ✅ 时区保存后刷新回显；中英文文案均生效；Settings 仅保留模型/治理/集成/巡检/语言 5 个 tab |
+
+### 9.3 发现并修复的问题
+
+- 前端 i18n 已存在 `appearance` key，新增同义 key 触发 `vue-tsc` TS1117 → 合并保留单一 key（中英文同步）。
+- feature 测试中游客访问 `/preferences` 默认跟随重定向 → 改为 `WithoutRedirects()` 断言 302。
+- 偏好设置页副标题原写“仅当前账号和当前浏览器生效”，与外观账户级不符 → 中英文均改为“保存在账户中，登录任意浏览器或设备都会生效”。
+
+*复测结论：改进功能通过自动化与真实浏览器验证，未引入既有 V1.8 回归；测试后已恢复测试账号默认语言/时区/外观并停止本地服务。*

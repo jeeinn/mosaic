@@ -48,6 +48,7 @@ type User struct {
 	PasswordHash string    `json:"-"`
 	Locale       string    `json:"locale"`
 	Timezone     string    `json:"timezone"`
+	Appearance   string    `json:"appearance"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
 }
@@ -221,7 +222,7 @@ type UserRepository interface {
 	FindByEmail(ctx context.Context, email string) (User, error)
 	FindByID(ctx context.Context, id string) (User, error)
 	UpdateLocale(ctx context.Context, userID, locale string, updatedAt time.Time) error
-	UpdatePreferences(ctx context.Context, userID, locale, timezone string, updatedAt time.Time) error
+	UpdatePreferences(ctx context.Context, userID, locale, timezone, appearance string, updatedAt time.Time) error
 }
 
 type TenancyRepository interface {

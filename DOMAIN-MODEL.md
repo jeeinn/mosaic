@@ -29,6 +29,7 @@
 - **项目生命周期（`projects.status`）**：`active` / `archived`。归档保留全部历史与证据（可读可下载）但拒绝新建任务（`shared.ErrStateConflict`）；删除仅当项目无任何 `missions`/`documents`/`artifacts`/`project_repos` 引用（D1），且 bootstrap 默认项目只可归档、不可删除。工作区仅 `name` 可改。
 - **用户级 locale（`users.locale`，V1.7）**：`TEXT NOT NULL DEFAULT 'zh-CN'`；仅允许精确的 `zh-CN` / `en-US`（trim 后空串回退 `zh-CN`，不做大小写折叠）。归属用户账号，不进入组织/租户设置；`GET/PATCH /api/v1/auth/me/preferences` 仅操作会话用户。
 - **用户级时区（`users.timezone`，V1.8）**：`TEXT NOT NULL DEFAULT 'UTC'`；IANA 时区名（由 Go `time.LoadLocation` 校验，二进制内嵌 `time/tzdata`；trim 后空串回退 `UTC`）。归属用户账号，经同一 preferences 接口只读写会话用户；服务端存储/哈希/审计时间仍为 UTC，仅前端展示按该时区转换。
+- **用户级外观（`users.appearance`，V1.8 改进）**：`TEXT NOT NULL DEFAULT 'auto'`；仅允许 `auto` / `light` / `dark`（trim + 小写归一，空串回退 `auto`；`auto` 跟随系统）。归属用户账号，经同一 preferences 接口只读写会话用户，跨浏览器/设备生效；`localStorage['mosaic-theme']` 仅作为游客首屏兜底缓存。
 - **文档版本与归档（`documents.archived_at` / `document_versions`，V1.8）**：`documents` 保存当前最新内容与 `archived_at`（NULL=active；`DELETE /api/v1/documents/{document}` 改为归档）；每次新建或内容修改在同一事务向 `document_versions`（Append-Only）追加不可变快照（`version_number` 从 1 递增，含 `title`/`content`/`content_sha256`/`created_by_user_id`）。归档后列表/检索默认隐藏（`include_archived=1` 可显式查看归档资料及历史版本）且不可用于新上下文引用，但版本历史仍可读；已冻结 Run Manifest 不受影响。
 - **系统种子键（`seed_key`，V1.7）**：`agents`、`teams`、`workflow_templates` 各增可空 `seed_key TEXT` 与部分唯一索引 `(organization_id, seed_key) WHERE seed_key IS NOT NULL`（组织内共享，用户自建资源为 `NULL`）。系统置备先按 `seed_key` 复用（含已归档行），未命中则在 `seed_key IS NULL` 行中按系统已知名（英文原名 / zh-CN / en-US）打键复用（active 优先、同状态最小 id，不改名），均未命中才插入当前 locale 新行；`instructions` 与 `stages_json` 不翻译、不参与 `seed_key`。
 
@@ -36,7 +37,7 @@
 
 | 领域模块 | 实体名 | 表名 | ID 前缀 | 职责定义 |
 |---|---|---|---|---|
-| Identity & Tenancy | `User` | `users` | `usr_` | 平台登录账号（含 `locale`：`zh-CN` / `en-US`；`timezone`：IANA 时区名，默认 `UTC`） |
+| Identity & Tenancy | `User` | `users` | `usr_` | 平台登录账号（含 `locale`：`zh-CN` / `en-US`；`timezone`：IANA 时区名，默认 `UTC`；`appearance`：`auto` / `light` / `dark`，默认 `auto`） |
 | Identity & Tenancy | `Organization` | `organizations` | `org_` | 租户、隔离与配额主边界 |
 | Identity & Tenancy | `OrganizationMember` | `organization_members` | `mem_` | 用户在组织中的角色成员关系 |
 | Identity & Tenancy | `Workspace` | `workspaces` | `ws_` | 组织内的项目与智能体团队容器 |

@@ -311,12 +311,14 @@ Record 'TC-14 guest preferences -> 401' ($guestGet.Status -eq 401 -and $guestPat
 
 $meReg = Invoke-Api GET '/auth/me' -Session $session -ExtraHeaders $h
 $prefs0 = Invoke-Api GET '/auth/me/preferences' -Session $session -ExtraHeaders $h
-Record 'TC-15 register defaults locale/timezone' ($reg.Json.data.user.locale -eq 'zh-CN' -and $reg.Json.data.user.timezone -eq 'UTC' -and $meReg.Json.data.timezone -eq 'UTC' -and $prefs0.Json.data.locale -eq 'zh-CN' -and $prefs0.Json.data.timezone -eq 'UTC') "locale=$($reg.Json.data.user.locale) tz=$($reg.Json.data.user.timezone) me_tz=$($meReg.Json.data.timezone)"
+Record 'TC-15 register defaults locale/timezone' ($reg.Json.data.user.locale -eq 'zh-CN' -and $reg.Json.data.user.timezone -eq 'UTC' -and $reg.Json.data.user.appearance -eq 'auto' -and $meReg.Json.data.timezone -eq 'UTC' -and $meReg.Json.data.appearance -eq 'auto' -and $prefs0.Json.data.locale -eq 'zh-CN' -and $prefs0.Json.data.timezone -eq 'UTC' -and $prefs0.Json.data.appearance -eq 'auto') "locale=$($reg.Json.data.user.locale) tz=$($reg.Json.data.user.timezone) appearance=$($reg.Json.data.user.appearance) me_tz=$($meReg.Json.data.timezone)"
 
 $p1 = Invoke-Api PATCH '/auth/me/preferences' -Session $session -ExtraHeaders $h -Body @{ timezone = 'Asia/Shanghai' }
-Record 'TC-16 PATCH timezone keeps locale' ($p1.Status -eq 200 -and $p1.Json.data.timezone -eq 'Asia/Shanghai' -and $p1.Json.data.locale -eq 'zh-CN') "status=$($p1.Status) tz=$($p1.Json.data.timezone) locale=$($p1.Json.data.locale)"
+Record 'TC-16 PATCH timezone keeps locale' ($p1.Status -eq 200 -and $p1.Json.data.timezone -eq 'Asia/Shanghai' -and $p1.Json.data.locale -eq 'zh-CN' -and $p1.Json.data.appearance -eq 'auto') "status=$($p1.Status) tz=$($p1.Json.data.timezone) locale=$($p1.Json.data.locale)"
 $p2 = Invoke-Api PATCH '/auth/me/preferences' -Session $session -ExtraHeaders $h -Body @{ locale = 'en-US' }
-Record 'TC-16 PATCH locale keeps timezone' ($p2.Status -eq 200 -and $p2.Json.data.locale -eq 'en-US' -and $p2.Json.data.timezone -eq 'Asia/Shanghai') "status=$($p2.Status) tz=$($p2.Json.data.timezone) locale=$($p2.Json.data.locale)"
+Record 'TC-16 PATCH locale keeps timezone' ($p2.Status -eq 200 -and $p2.Json.data.locale -eq 'en-US' -and $p2.Json.data.timezone -eq 'Asia/Shanghai' -and $p2.Json.data.appearance -eq 'auto') "status=$($p2.Status) tz=$($p2.Json.data.timezone) locale=$($p2.Json.data.locale)"
+$p3 = Invoke-Api PATCH '/auth/me/preferences' -Session $session -ExtraHeaders $h -Body @{ appearance = 'dark' }
+Record 'TC-16 PATCH appearance keeps locale/timezone' ($p3.Status -eq 200 -and $p3.Json.data.appearance -eq 'dark' -and $p3.Json.data.locale -eq 'en-US' -and $p3.Json.data.timezone -eq 'Asia/Shanghai') "status=$($p3.Status) appearance=$($p3.Json.data.appearance) tz=$($p3.Json.data.timezone)"
 
 $emptyBody = Invoke-Api PATCH '/auth/me/preferences' -Session $session -ExtraHeaders $h -Body @{}
 Record 'TC-17 empty body -> 400' ($emptyBody.Status -eq 400) "status=$($emptyBody.Status) code=$($emptyBody.Json.code)"
@@ -327,29 +329,41 @@ foreach ($bad in @('Mars/Olympus', 'Local', 'asia/shanghai', 'Asia/Shangai')) {
   if ($r.Status -ne 400 -or $r.Json.code -ne 20001) { $badAll = $false }
 }
 Record 'TC-17 invalid timezones -> 400 code 20001' $badAll ($badTrace -join ' ')
+$badAppearAll = $true; $badAppearTrace = @()
+foreach ($bad in @('sepia', 'system-dark')) {
+  $r = Invoke-Api PATCH '/auth/me/preferences' -Session $session -ExtraHeaders $h -Body @{ appearance = $bad }
+  $badAppearTrace += "$bad=$($r.Status)/$($r.Json.code)"
+  if ($r.Status -ne 400 -or $r.Json.code -ne 20001) { $badAppearAll = $false }
+}
+Record 'TC-17 invalid appearance -> 400 code 20001' $badAppearAll ($badAppearTrace -join ' ')
 $badLocale = Invoke-Api PATCH '/auth/me/preferences' -Session $session -ExtraHeaders $h -Body @{ locale = 'en-us' }
 Record 'TC-17 invalid locale en-us -> 400' ($badLocale.Status -eq 400) "status=$($badLocale.Status) code=$($badLocale.Json.code)"
 
 $blankTz = Invoke-Api PATCH '/auth/me/preferences' -Session $session -ExtraHeaders $h -Body @{ timezone = '   ' }
-Record 'TC-18 blank timezone resets UTC' ($blankTz.Status -eq 200 -and $blankTz.Json.data.timezone -eq 'UTC') "status=$($blankTz.Status) tz=$($blankTz.Json.data.timezone)"
+Record 'TC-18 blank timezone resets UTC' ($blankTz.Status -eq 200 -and $blankTz.Json.data.timezone -eq 'UTC' -and $blankTz.Json.data.appearance -eq 'dark') "status=$($blankTz.Status) tz=$($blankTz.Json.data.timezone)"
 $blankLocale = Invoke-Api PATCH '/auth/me/preferences' -Session $session -ExtraHeaders $h -Body @{ locale = '' }
 Record 'TC-18 blank locale resets zh-CN' ($blankLocale.Status -eq 200 -and $blankLocale.Json.data.locale -eq 'zh-CN') "status=$($blankLocale.Status) locale=$($blankLocale.Json.data.locale)"
-$null = Invoke-Api PATCH '/auth/me/preferences' -Session $session -ExtraHeaders $h -Body @{ timezone = 'Asia/Shanghai'; locale = 'en-US' }
+$blankAppear = Invoke-Api PATCH '/auth/me/preferences' -Session $session -ExtraHeaders $h -Body @{ appearance = '   ' }
+Record 'TC-18 blank appearance resets auto' ($blankAppear.Status -eq 200 -and $blankAppear.Json.data.appearance -eq 'auto') "status=$($blankAppear.Status) appearance=$($blankAppear.Json.data.appearance)"
+$null = Invoke-Api PATCH '/auth/me/preferences' -Session $session -ExtraHeaders $h -Body @{ timezone = 'Asia/Shanghai'; locale = 'en-US'; appearance = 'dark' }
 
-# Inertia shared prop reflects timezone (server-rendered data-page)
+# Inertia shared prop reflects timezone/appearance (server-rendered data-page)
 $settingsPage = Get-Page '/settings' $session
-$pageOk = ($settingsPage.Status -eq 200 -and $settingsPage.Raw.Contains('Asia/Shanghai') -and $settingsPage.Raw.Contains('en-US'))
-Record 'TC-19 Inertia shared page prop carries timezone' $pageOk "status=$($settingsPage.Status) hasTz=$($settingsPage.Raw.Contains('Asia/Shanghai'))"
+$pageOk = ($settingsPage.Status -eq 200 -and $settingsPage.Raw.Contains('Asia/Shanghai') -and $settingsPage.Raw.Contains('en-US') -and $settingsPage.Raw.Contains('dark'))
+Record 'TC-19 Inertia shared page prop carries timezone/appearance' $pageOk "status=$($settingsPage.Status) hasTz=$($settingsPage.Raw.Contains('Asia/Shanghai'))"
+$prefsPage = Get-Page '/preferences' $session
+$prefsOk = ($prefsPage.Status -eq 200 -and $prefsPage.Raw.Contains('Preferences/Index') -and $prefsPage.Raw.Contains('var serverMode = "dark"'))
+Record 'TC-19 /preferences renders Appearance/Index with first-paint appearance' $prefsOk "status=$($prefsPage.Status) boot=$($prefsPage.Raw.Contains('var serverMode = "dark"'))"
 
 # Persist across logout/login
 $null = Invoke-Api POST '/auth/logout' -Session $session -Body @{}
 $login = Invoke-Api POST '/auth/login' -Session $session -Body @{ email = $email; password = 'password123' }
 $afterLogin = Invoke-Api GET '/auth/me/preferences' -Session $session -ExtraHeaders $h
-Record 'TC-20 persists across logout/login' ($login.Status -eq 200 -and $afterLogin.Json.data.locale -eq 'en-US' -and $afterLogin.Json.data.timezone -eq 'Asia/Shanghai') "login=$($login.Status) locale=$($afterLogin.Json.data.locale) tz=$($afterLogin.Json.data.timezone)"
+Record 'TC-20 persists across logout/login' ($login.Status -eq 200 -and $afterLogin.Json.data.locale -eq 'en-US' -and $afterLogin.Json.data.timezone -eq 'Asia/Shanghai' -and $afterLogin.Json.data.appearance -eq 'dark') "login=$($login.Status) locale=$($afterLogin.Json.data.locale) tz=$($afterLogin.Json.data.timezone) appearance=$($afterLogin.Json.data.appearance)"
 
 # Second user default isolated
 $bPrefs = Invoke-Api GET '/auth/me/preferences' -Session $sessionB -ExtraHeaders $hB
-Record 'TC-21 other user has default timezone' ($bPrefs.Json.data.timezone -eq 'UTC' -and $bPrefs.Json.data.locale -eq 'zh-CN') "tz=$($bPrefs.Json.data.timezone) locale=$($bPrefs.Json.data.locale)"
+Record 'TC-21 other user has default timezone/appearance' ($bPrefs.Json.data.timezone -eq 'UTC' -and $bPrefs.Json.data.locale -eq 'zh-CN' -and $bPrefs.Json.data.appearance -eq 'auto') "tz=$($bPrefs.Json.data.timezone) locale=$($bPrefs.Json.data.locale) appearance=$($bPrefs.Json.data.appearance)"
 $bPatch = Invoke-Api PATCH '/auth/me/preferences' -Session $sessionB -ExtraHeaders $hB -Body @{ timezone = 'Europe/London'; user_id = $userId }
 $aPrefs = Invoke-Api GET '/auth/me/preferences' -Session $session -ExtraHeaders $h
 Record 'TC-21 forged user_id does not alter actor A' ($bPatch.Status -eq 200 -and $bPatch.Json.data.timezone -eq 'Europe/London' -and $aPrefs.Json.data.timezone -eq 'Asia/Shanghai') "b_tz=$($bPatch.Json.data.timezone) a_tz=$($aPrefs.Json.data.timezone)"

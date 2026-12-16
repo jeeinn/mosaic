@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Link } from '@inertiajs/vue3';
 import ToastHost from '@/components/ui/ToastHost.vue';
 import { useTenant } from '@/composables/useTenant';
+import { syncThemeMode, type ThemeMode } from '@/composables/useTheme';
 import type { AppPageProps } from '@/lib/types';
 import { t, setTimezone } from '@/lib/i18n';
 
@@ -12,6 +13,15 @@ const emit = defineEmits<{ contextChanged: []; ready: [] }>();
 watch(
     () => props.timezone,
     (tz) => setTimezone(tz),
+    { immediate: true },
+);
+
+watch(
+    () => props.appearance,
+    (appearance) => {
+        const mode: ThemeMode = appearance === 'light' || appearance === 'dark' ? appearance : 'auto';
+        syncThemeMode(mode);
+    },
     { immediate: true },
 );
 
@@ -31,6 +41,28 @@ const mobileOpen = ref(false);
 const contextError = ref('');
 const selectedOrg = ref('');
 const selectedWs = ref('');
+const userMenuOpen = ref(false);
+const userMenuRef = ref<HTMLElement | null>(null);
+
+const userInitials = computed(() => {
+    const name = props.user?.name?.trim() || '';
+    if (!name) return '?';
+    const parts = name.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    return name.slice(0, 2).toUpperCase();
+});
+
+function onDocumentClick(event: MouseEvent) {
+    if (!userMenuOpen.value) return;
+    const target = event.target as Node | null;
+    if (target && userMenuRef.value && !userMenuRef.value.contains(target)) {
+        userMenuOpen.value = false;
+    }
+}
+
+function onDocumentKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape') userMenuOpen.value = false;
+}
 
 const currentPath = computed(() => {
     if (typeof window === 'undefined') return '/';
@@ -81,6 +113,8 @@ async function onWsChange() {
 }
 
 onMounted(async () => {
+    document.addEventListener('click', onDocumentClick);
+    document.addEventListener('keydown', onDocumentKeydown);
     if (!props.user) {
         emit('ready');
         return;
@@ -89,6 +123,11 @@ onMounted(async () => {
     selectedOrg.value = currentOrgID();
     selectedWs.value = currentWorkspaceID();
     emit('ready');
+});
+
+onBeforeUnmount(() => {
+    document.removeEventListener('click', onDocumentClick);
+    document.removeEventListener('keydown', onDocumentKeydown);
 });
 
 watch(ready, (v) => {
@@ -100,6 +139,11 @@ watch(ready, (v) => {
 
 watch(currentPath, (path) => {
     if (path.startsWith('/orchestration')) orchOpen.value = true;
+    userMenuOpen.value = false;
+});
+
+watch(sidebarCollapsed, () => {
+    userMenuOpen.value = false;
 });
 </script>
 
@@ -209,9 +253,55 @@ watch(currentPath, (path) => {
                 </Link>
             </nav>
 
-            <div v-if="user && !sidebarCollapsed" class="border-t border-zinc-200 p-3 text-xs text-zinc-500">
-                <p class="truncate font-medium text-zinc-700">{{ user.name }}</p>
-                <p class="truncate">{{ user.email }}</p>
+            <div v-if="user" ref="userMenuRef" class="relative border-t border-zinc-200 p-2">
+                <div
+                    v-if="userMenuOpen"
+                    role="menu"
+                    class="absolute z-50 rounded-lg border border-zinc-200 bg-white p-1 shadow-lg"
+                    :class="sidebarCollapsed ? 'bottom-0 left-full ml-2 w-44' : 'bottom-full left-2 right-2 mb-1'"
+                >
+                    <Link
+                        href="/preferences"
+                        role="menuitem"
+                        class="flex items-center gap-2 rounded-md px-2.5 py-2 text-xs text-zinc-700 hover:bg-zinc-100"
+                        @click="userMenuOpen = false"
+                    >
+                        <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h6M14 18h6" />
+                            <circle cx="16" cy="6" r="2" />
+                            <circle cx="8" cy="12" r="2" />
+                            <circle cx="12" cy="18" r="2" />
+                        </svg>
+                        <span>{{ t('preferences') }}</span>
+                    </Link>
+                    <button
+                        type="button"
+                        role="menuitem"
+                        class="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-xs text-zinc-700 hover:bg-zinc-100"
+                        @click="userMenuOpen = false; logout()"
+                    >
+                        <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M10 17l5-5-5-5M15 12H3M21 19V5a2 2 0 0 0-2-2h-6" />
+                        </svg>
+                        <span>{{ t('log_out') }}</span>
+                    </button>
+                </div>
+                <button
+                    type="button"
+                    class="flex w-full items-center gap-2 rounded-md p-1.5 text-left hover:bg-zinc-100"
+                    :class="sidebarCollapsed ? 'justify-center' : ''"
+                    :title="sidebarCollapsed ? user.name : undefined"
+                    aria-haspopup="menu"
+                    :aria-expanded="userMenuOpen"
+                    @click="userMenuOpen = !userMenuOpen"
+                >
+                    <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-[11px] font-medium text-white">{{ userInitials }}</span>
+                    <span v-if="!sidebarCollapsed" class="min-w-0 flex-1">
+                        <span class="block truncate text-xs font-medium text-zinc-700">{{ user.name }}</span>
+                        <span class="block truncate text-[11px] text-zinc-500">{{ user.email }}</span>
+                    </span>
+                    <span v-if="!sidebarCollapsed" class="text-[10px] text-zinc-400">{{ userMenuOpen ? '▾' : '▴' }}</span>
+                </button>
             </div>
         </aside>
 
@@ -245,7 +335,6 @@ watch(currentPath, (path) => {
                         <option v-for="ws in workspaces" :key="ws.id" :value="ws.id">{{ ws.name }}</option>
                     </select>
                     <span v-else class="hidden max-w-[12rem] truncate text-xs text-zinc-500 sm:inline">{{ workspaces[0]?.name }}</span>
-                    <button type="button" class="text-xs text-zinc-500 underline" @click="logout">{{ t('log_out') }}</button>
                 </template>
                 <template v-else>
                     <a href="/login" class="text-xs font-medium underline">{{ t('log_in') }}</a>

@@ -403,6 +403,8 @@ export const enUS = {
     "connection_ok_n_models_available": "Connection OK · {n} models available",
     "connection_ok_but_the_gateway_returned_no_model_list": "Connection OK, but the gateway returned no model list",
     "log_out": "Log out",
+    "preferences": "Preferences",
+    "preferences_page_hint": "These settings are saved to your account and apply across browsers and devices.",
     "teams_create_help": "Select multiple agents and assign responsibilities; deleting archives them. Publishing happens on a dedicated page.",
     "select_workspace": "Select workspace",
     "select_provider": "Select provider",
@@ -456,11 +458,10 @@ export const enUS = {
     "secret_saved": "Secret saved",
     "model_provider_saved": "Model provider saved",
     "appearance": "Appearance",
-    "theme": "Theme",
-    "theme_auto": "System",
-    "theme_light": "Light",
-    "theme_dark": "Dark",
-    "theme_hint": "System follows your operating system's light or dark setting. The choice is stored in this browser.",
+    "appearance_system": "System",
+    "appearance_light": "Light",
+    "appearance_dark": "Dark",
+    "appearance_hint": "System follows your operating system's light or dark setting. Your choice is saved to your account and applies across browsers and devices.",
     "select_agent": "Select an existing agent",
     "human_gate_no_agent": "No agent needed for human approval",
     "each_non_approval_stage_must_select_an_agent": "Every non-approval stage must select an existing agent",
@@ -509,6 +510,7 @@ export const enUS = {
     "timezone": "Timezone",
     "timezone_hint": "IANA timezone used to display dates and times; the server still stores UTC.",
     "failed_to_save_timezone": "Could not save timezone",
+    "failed_to_save_appearance": "Could not save appearance",
 } as const;
 
 export type MessageKey = keyof typeof enUS;

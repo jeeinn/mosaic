@@ -32,4 +32,5 @@ var All = []db.Migration{
 	{Name: "2026_12_16_000200_add_stage_pause_and_revisions", Run: addStagePauseAndRevisions},
 	{Name: "2026_12_16_000210_add_document_versions", Run: addDocumentVersions},
 	{Name: "2026_12_16_000220_add_user_timezone", Run: addUserTimezone},
+	{Name: "2026_12_16_000230_add_user_appearance", Run: addUserAppearance},
 }

@@ -6,10 +6,12 @@
         <title>{{with .Data.title}}{{.}}{{else}}Mosaic — AI Collaboration Platform{{end}}</title>
         <script>
             // Runs before first paint so a dark-themed visit never flashes light.
-            // Keep the key and the 'auto' fallback in sync with composables/useTheme.ts.
+            // Logged-in pages use the account's appearance from the server; guests
+            // fall back to the browser cache (keep key/fallback in sync with useTheme.ts).
             (function () {
                 try {
-                    var mode = localStorage.getItem('mosaic-theme') || 'auto';
+                    var serverMode = {{if .Data.appearance}}"{{.Data.appearance}}"{{else}}""{{end}};
+                    var mode = serverMode || localStorage.getItem('mosaic-theme') || 'auto';
                     var dark =
                         mode === 'dark' ||
                         (mode !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);

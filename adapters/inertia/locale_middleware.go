@@ -5,6 +5,8 @@ import (
 	"go.laravel.com/web"
 
 	"mosaic/application/localization"
+	"mosaic/domain/tenancy"
+	"mosaic/models"
 )
 
 // LocaleViewDataMiddleware attaches root-template locale/title data after inertia.Middleware
@@ -17,5 +19,10 @@ func (LocaleViewDataMiddleware) Handle(r *web.Request, next web.Next) *web.Respo
 	locale := RequestLocale(r)
 	inertia.ViewData(r, "locale", locale)
 	inertia.ViewData(r, "title", localization.AppTitle(locale))
+	appearance := ""
+	if u := models.CurrentUser(r); u != nil {
+		appearance = tenancy.ResolveAppearance(u.Appearance)
+	}
+	inertia.ViewData(r, "appearance", appearance)
 	return next(r)
 }

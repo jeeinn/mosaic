@@ -36,14 +36,15 @@ type UserRepository struct{}
 var _ tenancy.UserRepository = UserRepository{}
 
 type userRow struct {
-	ID        string    `db:"id"`
-	Name      string    `db:"name"`
-	Email     string    `db:"email"`
-	Password  string    `db:"password"`
-	Locale    string    `db:"locale"`
-	Timezone  string    `db:"timezone"`
-	CreatedAt time.Time `db:"created_at"`
-	UpdatedAt time.Time `db:"updated_at"`
+	ID         string    `db:"id"`
+	Name       string    `db:"name"`
+	Email      string    `db:"email"`
+	Password   string    `db:"password"`
+	Locale     string    `db:"locale"`
+	Timezone   string    `db:"timezone"`
+	Appearance string    `db:"appearance"`
+	CreatedAt  time.Time `db:"created_at"`
+	UpdatedAt  time.Time `db:"updated_at"`
 }
 
 func (r userRow) toDomain() tenancy.User {
@@ -55,6 +56,10 @@ func (r userRow) toDomain() tenancy.User {
 	if timezone == "" {
 		timezone = tenancy.DefaultTimezone
 	}
+	appearance := r.Appearance
+	if appearance == "" {
+		appearance = tenancy.DefaultAppearance
+	}
 	return tenancy.User{
 		ID:           r.ID,
 		Name:         r.Name,
@@ -62,6 +67,7 @@ func (r userRow) toDomain() tenancy.User {
 		PasswordHash: r.Password,
 		Locale:       locale,
 		Timezone:     timezone,
+		Appearance:   appearance,
 		CreatedAt:    r.CreatedAt.UTC(),
 		UpdatedAt:    r.UpdatedAt.UTC(),
 	}
@@ -76,9 +82,13 @@ func (UserRepository) Create(ctx context.Context, u tenancy.User) error {
 	if timezone == "" {
 		timezone = tenancy.DefaultTimezone
 	}
+	appearance := u.Appearance
+	if appearance == "" {
+		appearance = tenancy.DefaultAppearance
+	}
 	_, err := db.Exec(ctx,
-		`INSERT INTO users (id, name, email, password, locale, timezone, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		u.ID, u.Name, u.Email, u.PasswordHash, locale, timezone, u.CreatedAt.UTC(), u.UpdatedAt.UTC(),
+		`INSERT INTO users (id, name, email, password, locale, timezone, appearance, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		u.ID, u.Name, u.Email, u.PasswordHash, locale, timezone, appearance, u.CreatedAt.UTC(), u.UpdatedAt.UTC(),
 	)
 	if err != nil {
 		if db.FailureOf(err) == db.UniqueViolation {
@@ -91,7 +101,7 @@ func (UserRepository) Create(ctx context.Context, u tenancy.User) error {
 
 func (UserRepository) FindByEmail(ctx context.Context, email string) (tenancy.User, error) {
 	row, err := db.SelectOne[userRow](ctx,
-		`SELECT id, name, email, password, locale, timezone, created_at, updated_at FROM users WHERE email = ?`, email)
+		`SELECT id, name, email, password, locale, timezone, appearance, created_at, updated_at FROM users WHERE email = ?`, email)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
 			return tenancy.User{}, shared.ErrNotFound
@@ -103,7 +113,7 @@ func (UserRepository) FindByEmail(ctx context.Context, email string) (tenancy.Us
 
 func (UserRepository) FindByID(ctx context.Context, id string) (tenancy.User, error) {
 	row, err := db.SelectOne[userRow](ctx,
-		`SELECT id, name, email, password, locale, timezone, created_at, updated_at FROM users WHERE id = ?`, id)
+		`SELECT id, name, email, password, locale, timezone, appearance, created_at, updated_at FROM users WHERE id = ?`, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isNotFound(err) {
 			return tenancy.User{}, shared.ErrNotFound
@@ -130,10 +140,10 @@ func (UserRepository) UpdateLocale(ctx context.Context, userID, locale string, u
 	return nil
 }
 
-func (UserRepository) UpdatePreferences(ctx context.Context, userID, locale, timezone string, updatedAt time.Time) error {
+func (UserRepository) UpdatePreferences(ctx context.Context, userID, locale, timezone, appearance string, updatedAt time.Time) error {
 	res, err := db.Exec(ctx,
-		`UPDATE users SET locale = ?, timezone = ?, updated_at = ? WHERE id = ?`,
-		locale, timezone, updatedAt.UTC(), userID)
+		`UPDATE users SET locale = ?, timezone = ?, appearance = ?, updated_at = ? WHERE id = ?`,
+		locale, timezone, appearance, updatedAt.UTC(), userID)
 	if err != nil {
 		return err
 	}
