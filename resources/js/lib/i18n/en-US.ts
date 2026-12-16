@@ -489,6 +489,8 @@ export const enUS = {
     "follow_up": "Send a follow-up",
     "redo_from_here": "Redo from here",
     "revise_failed": "Could not revise",
+    "round_n": "· round {n}",
+    "previous_round": "Previous round",
 } as const;
 
 export type MessageKey = keyof typeof enUS;
