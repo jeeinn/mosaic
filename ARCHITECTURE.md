@@ -461,6 +461,7 @@ Inertia 页面：`/projects/{project}`（概览 / 任务 / 资料三 Tab）。�
 - 唯一入口是 `resources/js/composables/useTheme.ts`（`themeMode` / `setThemeMode` / `initTheme`）；`resources/js/app.ts` 在建 Inertia 应用前调用 `initTheme()`。控制入口在 Settings 的「外观」tab。
 - 防闪烁靠 `resources/views/app.html` `<head>` 内联脚本：在 CSS 之前读同一个 key 决定是否给 `<html>` 加 `.dark` 并设 `color-scheme`。**存储 key 与默认值在 `app.html` 和 `useTheme.ts` 各写了一份，必须同步改**。`@custom-variant dark (&:where(.dark, .dark *))` 让 `dark:` 变体也按 class 判定，避免与媒体查询冲突。
 - 透明度变体是显式例外：`bg-white/95`、`bg-zinc-900/40` 编译成字面 hex，不随变量翻转，已在 `app.css` 用 `.dark .xxx` 单独给出深色值。新增透明度工具类时必须同样补一条覆盖，否则深色下会露出浅色。
+- 原生表单控件（`select` / `option` / `optgroup`）的浏览器默认弹层背景不跟随工具类变量；`app.css` 已在 `@layer base` 统一使用 `--color-white` / `--color-zinc-900` 设置背景与文字色，避免深色模式下白底白字或白底不可读。新增原生控件样式不得写死颜色。
 - 强调色深色取值偏浅（`emerald-700`→`#34d399`、`red-700`→`#fca5a5`、`amber-800`→`#fcd34d`）。因此 600/700 只允许两种用法：浅色 tint 上的文字，或浅色底配深色文字（`bg-emerald-700 text-white` 反转后正好成立）。不要在深色语境里把 700 当“深色底 + 白字”使用。
 - **新增一套配色（护眼、高对比等）要改四处，缺一不可**：① `app.css` 复制 `.dark` 变量块并换选择器（如 `.sepia`，相应补透明度覆盖）；② `useTheme.ts` 的 `ThemeMode` 联合类型与 `applyTheme` 的 class 切换（改成集合/映射，别写成 if-else 堆叠）；③ `app.html` 脚本的判定分支；④ Settings 外观 tab 的 `themeOptions` 加一项并补 i18n key。漏 ④ 用户点不到，漏 ③ 首屏会闪。
 - 若要把主题跟账号绑定：按 8.8 扩展 `users` 偏好字段与 `GET/PATCH /api/v1/auth/me/preferences`，并由 Inertia 共享 prop 下发，即可让 `app.html` 直接按服务端值渲染 `<html class>`，内联脚本可退化为兜底。

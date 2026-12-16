@@ -62,3 +62,20 @@
 .dark .bg-zinc-900\/40 {
     background-color: rgb(0 0 0 / 0.6);
 }
+
+/* Native form controls do not always inherit palette variables for their popup
+   surfaces. Without an explicit option background, dark mode renders light
+   option text on the browser's default white list. Keep select/option on the
+   same remapped palette so light and dark themes stay readable. */
+@layer base {
+    select {
+        background-color: var(--color-white);
+        color: var(--color-zinc-900);
+    }
+
+    select option,
+    select optgroup {
+        background-color: var(--color-white);
+        color: var(--color-zinc-900);
+    }
+}
