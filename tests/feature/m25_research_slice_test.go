@@ -112,7 +112,7 @@ func TestM25ResearchVerticalSliceTamperDetectionAndTelemetry(t *testing.T) {
 	}
 
 	// Append-Only triggers forbid UPDATE and DELETE on run_snapshots and evidence_ledger
-	n, err := db.SelectOne[int64](ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'run_specs'`)
+	n, err := tests.CountTableTriggers(ctx, "run_specs")
 	if err != nil || n < 1 {
 		t.Fatalf("run_specs append-only trigger missing: n=%d err=%v", n, err)
 	}

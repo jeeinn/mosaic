@@ -303,7 +303,7 @@ func TestM1AppendOnlyTriggersEventSeparationAndIdempotency(t *testing.T) {
 		t.Fatalf("expected append_only_violation on DELETE audit_logs, got %v", err)
 	}
 	for _, tbl := range []string{"run_specs", "audit_logs"} {
-		n, err := db.SelectOne[int64](ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? AND name LIKE 'trg_%append%' OR (type = 'trigger' AND tbl_name = ? AND name LIKE 'trg_%no_%')`, tbl, tbl)
+		n, err := tests.CountTableTriggers(ctx, tbl)
 		if err != nil || n < 1 {
 			t.Fatalf("append-only triggers missing for %s: n=%d err=%v", tbl, n, err)
 		}

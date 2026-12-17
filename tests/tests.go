@@ -1,14 +1,26 @@
 package tests
 
 import (
+	"context"
 	"os"
 	"strings"
 	"testing"
 
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 
 	"mosaic/bootstrap"
 )
+
+// CountTableTriggers counts user-defined triggers bound to table across SQLite and PostgreSQL.
+func CountTableTriggers(ctx context.Context, table string) (int64, error) {
+	if db.From(ctx).Dialect() == db.Postgres {
+		return db.SelectOne[int64](ctx,
+			`SELECT COUNT(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal AND c.relname = ?`,
+			table)
+	}
+	return db.SelectOne[int64](ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?`, table)
+}
 
 func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 	dbURL := os.Getenv("MOSAIC_TEST_DATABASE_URL")

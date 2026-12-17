@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"go.laravel.com/db"
-
 	"mosaic/tests"
 )
 
@@ -81,7 +79,7 @@ func TestV18DocumentVersionsAppendReadAndArchive(t *testing.T) {
 	}).AssertStatus(http.StatusNotFound)
 
 	ctx := client.Context()
-	n, err := db.SelectOne[int64](ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'run_specs'`)
+	n, err := tests.CountTableTriggers(ctx, "run_specs")
 	if err != nil || n < 1 {
 		t.Fatalf("run_specs append-only trigger missing: n=%d err=%v", n, err)
 	}

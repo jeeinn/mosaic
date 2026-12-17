@@ -118,7 +118,7 @@ func withSSHIdentity(ctx context.Context, privatePEM string, fn func(sshCmd stri
 }
 
 func shellQuote(path string) string {
-	path = filepath.ToSlash(path)
+	path = strings.ReplaceAll(path, `\`, `/`)
 	return `"` + strings.ReplaceAll(path, `"`, `\"`) + `"`
 }
 
