@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend-sqlite:
+    name: Backend (Go 1.27 + Arch Gate + SQLite)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27'
+
+      - name: Architecture boundary gate (domain/ & application/ zero framework imports)
+        run: go run ./scripts/archcheck
+
+      - name: Go vet
+        run: go vet ./...
+
+      - name: gofmt (fail on unformatted files)
+        run: |
+          unformatted="$(gofmt -l $(git ls-files '*.go') || true)"
+          if [ -n "$unformatted" ]; then
+            echo "unformatted files:"; echo "$unformatted"; exit 1
+          fi
+
+      - name: Go tests (SQLite)
+        run: go test -v ./...
+
+  backend-postgres:
+    name: Backend Dual-DB Matrix (PostgreSQL 16 — AC-13)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: mosaic
+          POSTGRES_PASSWORD: mosaic_test_password
+          POSTGRES_DB: mosaic_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27'
+
+      - name: Go tests against PostgreSQL 16 (Migrations + Composite FKs + PG Triggers + CAS)
+        env:
+          MOSAIC_TEST_DATABASE_URL: postgres://mosaic:mosaic_test_password@127.0.0.1:5432/mosaic_test?sslmode=disable
+          MOSAIC_TEST_DB_MAX_CONNECTIONS: "4"
+        run: go test -v ./tests/feature/...
+
+      - name: PG runtime smoke (SESSION_DRIVER=database register/login)
+        env:
+          MOSAIC_TEST_DATABASE_URL: postgres://mosaic:mosaic_test_password@127.0.0.1:5432/mosaic_test?sslmode=disable
+          MOSAIC_TEST_DB_MAX_CONNECTIONS: "4"
+        run: go test -v ./tests/feature/ -run TestSessionDatabaseDriverSmoke -count=1
+
+  frontend:
+    name: Frontend (Vue 3 + TypeScript + Vite Plus)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+      - name: Vue TypeScript typecheck
+        run: npm run types:check
+
+      - name: Production Vite build
+        run: npm run build
